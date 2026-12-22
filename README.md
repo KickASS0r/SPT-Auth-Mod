@@ -10,13 +10,13 @@ Out of the box SPT has no passwords: anyone who can reach your server can open a
 
 ## Download
 
-| You are... | Package | The Forge | Version 1.9.1 |
+| You are... | Package | The Forge | Download |
 |---|---|---|---|
 | running the server | **SPT AUTH Host** | [Mod page](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.9.1/SPT.Auth.Host-1.9.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.9.1/SPT.Auth.Host-1.9.1-SPT4.1.zip) |
-| running it on Linux | **SPT AUTH for Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.9.1/SPT.Auth.Linux-1.9.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.9.1/SPT.Auth.Linux-1.9.1-SPT4.1.zip) |
+| running it on Linux | **SPT AUTH for Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.9.2/SPT.Auth.Linux-1.9.2.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.9.2/SPT.Auth.Linux-1.9.2-SPT4.1.zip) |
 | playing on it | **SPT AUTH Launcher** | [Mod page](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.9.1/SPT.Auth.Launcher-1.9.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.9.1/SPT.Auth.Launcher-1.9.1-SPT4.1.zip) |
 
-Doing both on one PC? Take both. Pick the package for your SPT version: a server mod for the wrong version makes SPT switch off all server mods. Keep all packages on the same version. Older and newer versions: [Releases](https://github.com/KickASS0r/SPT-Auth-Mod/releases).
+Doing both on one PC? Take both. Pick the package for your SPT version: a server mod for the wrong version makes SPT switch off all server mods. Keep host and launcher on the same version. Older and newer versions: [Releases](https://github.com/KickASS0r/SPT-Auth-Mod/releases).
 
 ## Features
 

@@ -12,6 +12,10 @@
   <PropertyGroup Condition="'$(SptTarget)' == '4.1'">
     <DefineConstants>$(DefineConstants);SPT41</DefineConstants>
   </PropertyGroup>
+  <!-- set by Auth Linux/build.ps1: own GUID for the Linux package -->
+  <PropertyGroup Condition="'$(LinuxPackage)' == 'true'">
+    <DefineConstants>$(DefineConstants);SPTAUTH_LINUX</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <!-- IHostApplicationLifetime for the stop command -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

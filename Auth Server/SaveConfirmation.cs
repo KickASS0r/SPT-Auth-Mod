@@ -12,10 +12,15 @@ public sealed record Metadata : IModMetadata
     static Metadata() => ConsoleWidth.Apply();
 
     // Forge rules: GUID com.<user>.<mod>, Name and Author letters and digits only, Version equal to Version.props
+    // The Forge takes every GUID only once, so the Linux package (own entry there) has its own. Folder and dll are the same everywhere.
+#if SPTAUTH_LINUX
+    public string ModGuid {get;init;}="com.kickass0r.sptauthlinux";
+#else
     public string ModGuid {get;init;}="com.kickass0r.sptauth";
+#endif
     public string Name {get;init;}="SptAuthServer";
     public string Author {get;init;}="KickASS0r";
-    public SemanticVersioning.Version Version {get;init;}=new("1.9.1",false);
+    public SemanticVersioning.Version Version {get;init;}=new("1.9.2",false);
 #if SPT41
     public SemanticVersioning.Range SptVersion {get;init;}=new("~4.1.6",false);
 #else

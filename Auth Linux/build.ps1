@@ -31,10 +31,15 @@ if (Test-Path -LiteralPath $obj) { Remove-Item -LiteralPath $obj -Recurse -Force
 dotnet publish (Join-Path $PSScriptRoot 'AuthLinux.csproj') -c Release -r linux-x64 "-p:SptTarget=$Spt" -o $tool
 if ($LASTEXITCODE) { throw 'Publish failed' }
 
-dotnet build (Join-Path $PSScriptRoot '../Auth Server/AuthServer.csproj') -c Release --no-incremental "-p:SptRuntime=$runtime" "-p:SptTarget=$Spt" -o (Join-Path $mods 'SptAuth.Server')
+dotnet build (Join-Path $PSScriptRoot '../Auth Server/AuthServer.csproj') -c Release --no-incremental "-p:SptRuntime=$runtime" "-p:SptTarget=$Spt" -p:LinuxPackage=true -o (Join-Path $mods 'SptAuth.Server')
 if ($LASTEXITCODE) { throw 'Server mod build failed' }
 & (Join-Path $PSScriptRoot '../Authenticator/build.ps1') -Spt $Spt -SptRuntime $runtime
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../Authenticator/dist/stage$suffix/SPT_Runtime/user/mods/Authenticator") -Destination $mods -Recurse
+
+# .NET stores string literals as UTF-16: the dll must carry the GUID of the Linux entry on the Forge
+$guidText = [System.Text.Encoding]::Unicode.GetBytes('com.kickass0r.sptauthlinux')
+$dllHex = [System.BitConverter]::ToString([System.IO.File]::ReadAllBytes((Join-Path $mods 'SptAuth.Server/SptAuth.Server.dll')))
+if (-not $dllHex.Contains([System.BitConverter]::ToString($guidText))) { throw 'SptAuth.Server.dll was built without the GUID of the Linux package' }
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 function Write-Unix([string]$path, [string]$text) { [System.IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n"), $utf8) }

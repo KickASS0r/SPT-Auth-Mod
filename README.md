@@ -2,20 +2,54 @@
 
 Deutsche Fassung: [README.de.md](README.de.md)
 
-Password sign-in, server host and launcher for SPT 5.0 (Bleeding Edge) and SPT 4.1 (4.1.6 or later) on Windows x64.
+**Password sign-in for your SPT server, a control panel for the person who runs it and a launcher for everyone who plays on it.** For SPT 5.0 and SPT 4.1 (4.1.6 or later) on Windows x64, works with Fika.
+
+Out of the box SPT has no passwords: anyone who can reach your server can open any profile. SPT AUTH closes that gap and takes care of the daily work around a shared server.
 
 ![SPT AUTH Host](Auth%20Host/showcase/host-01-console.png)
 
+## Download
+
+| You are... | Package | The Forge | Version 1.8.0 |
+|---|---|---|---|
+| running the server | **SPT AUTH Host** | [Mod page](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.8.0/SPT.Auth.Host-1.8.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.8.0/SPT.Auth.Host-1.8.0-SPT4.1.zip) |
+| playing on it | **SPT AUTH Launcher** | [Mod page](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.8.0/SPT.Auth.Launcher-1.8.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.8.0/SPT.Auth.Launcher-1.8.0-SPT4.1.zip) |
+
+Doing both on one PC? Take both. Pick the package for your SPT version: a server mod for the wrong version makes SPT switch off all server mods. Keep host and launcher on the same version. Older and newer versions: [Releases](https://github.com/KickASS0r/SPT-Auth-Mod/releases).
+
+## Features
+
+- **Password protection:** accounts with hashed passwords, one-time setup codes, session tokens instead of the profile ID, lockout after failed attempts. Optional, the host asks on first start.
+- **Server control:** live console with commands, start, stop and restart with save, players view, daily restart, performance monitor.
+- **Mod sync:** players get the server's client mods before the game starts, with file list, progress and SHA-256 check.
+- **Safety net:** profile history with rollback, full backups with restore, mod diagnosis.
+- **Fika headless clients:** create, set up, start and monitor them.
+- **Languages:** English, German, Russian and Chinese.
+
+## Quick start
+
+1. **Server owner:** stop the server, extract the host ZIP into the SPT folder (the one that contains `SPT_Runtime`) and run `SPT_Runtime\SPT.Auth.Host.exe`.
+2. **Players:** extract the launcher ZIP into the SPT folder, run `SPT_Runtime\SPT.Auth.Launcher.exe` and add the server address.
+3. With password protection on, every player signs in the first time with the setup code from the server owner. The official SPT launcher cannot sign in to such a server.
+
+Settings, network access and uninstall are described in the read-me of each part:
+
 | Folder | Content | Shipped in |
 |---|---|---|
-| [`Auth Host`](Auth%20Host/README.en.md) | **SPT AUTH Host**: runs the SPT server with a live console, players view, mod sync, backups, mod diagnosis and Fika headless clients | `SPT.Auth.Host-<version>.zip` |
-| [`Authenticator`](Authenticator/README.en.md) | Server mod: password sign-in with session tokens, profile history with rollback, admin page in the server's web console | `SPT.Auth.Host-<version>.zip` |
-| [`Auth Launcher`](Auth%20Launcher/README.en.md) | **SPT AUTH** launcher for the players: sign-in, mod sync, profile backups | `SPT.Auth.Launcher-<version>.zip` |
-| `Auth Server` | Server mod `SptAuth.Server`: console commands, clean stop, mod sync | both packages |
-
-The host package goes to the PC with the SPT server, the launcher package to every player. Packages for SPT 4.1 end in `-SPT4.1.zip`. All parts share one version.
+| [`Auth Host`](Auth%20Host/README.en.md) | Program for the server owner | Host |
+| [`Authenticator`](Authenticator/README.en.md) | Server mod for sign-in, profile history and the admin page | Host |
+| [`Auth Launcher`](Auth%20Launcher/README.en.md) | Launcher for the players | Launcher |
+| `Auth Server` | Server mod `SptAuth.Server`: console commands, clean stop, mod sync | both |
 
 ## Screenshots
+
+| | |
+|---|---|
+| Main window<br>![Main window](Auth%20Launcher/showcase/launcher-01-main.png) | Sign-in<br>![Sign-in](Auth%20Launcher/showcase/launcher-02-signin.png) |
+| Players: message, account, profile history<br>![Players: message, account, profile history](Auth%20Host/showcase/host-02-players.png) | Mod sync progress<br>![Mod sync progress](Auth%20Launcher/showcase/launcher-06-modsync-progress.png) |
+| Performance monitor<br>![Performance monitor](Auth%20Host/showcase/host-13-monitor.png) | Full backups<br>![Full backups](Auth%20Host/showcase/host-08-backups.png) |
+
+All views:
 
 <details>
 <summary><b>SPT AUTH Host</b> (13)</summary>
@@ -63,8 +97,6 @@ The host package goes to the PC with the SPT server, the launcher package to eve
 
 - Windows x64 and the .NET 10 x64 runtime.
 - SPT 5.0 or SPT 4.1 from 4.1.6, the game prepared once with the official SPT launcher.
-
-Installation, settings, network access and uninstall are described in the read-me of each folder.
 
 ## Building
 

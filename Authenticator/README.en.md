@@ -4,6 +4,8 @@ Deutsche Fassung: [README.md](README.md)
 
 Server mod that gives SPT a real password sign-in. Without the password there is no access to a profile, not even for traders, flea market, inventory or raids.
 
+![Accounts in the web console](showcase/authenticator-01-accounts.jpg)
+
 ## What the mod does
 - **Password sign-in.** Passwords are stored only as Argon2id hashes, in an SQLite database inside the mod folder.
 - **Session token instead of profile ID.**
@@ -19,7 +21,7 @@ Server mod that gives SPT a real password sign-in. Without the password there is
 - **Dangerous actions** (remove profile, wipe, change password) also require the current password.
 
 ## Requirements
-- SPT server 5.0 (mod range `~5.0.0-0`, tested with `5.0.0-BLEEDINGEDGEMODS`) or 4.1 from 4.1.6 (mod range `~4.1.6`, tested with `4.1.6-RELEASE` and Fika 2.4.2).
+- SPT server 5.0 (mod range `~5.0.0-0`, tested with `5.0.0`) or 4.1 from 4.1.6 (mod range `~4.1.6`, tested with `4.1.6-RELEASE` and Fika 2.4.2).
 - Since 1.7.0 the mod is part of the **SPT AUTH Host** package (`SPT.Auth.Host-<version>.zip` or `-SPT4.1.zip`) and has its version. There is no package of its own any more.
 
   No separate .NET install needed; the mod runs inside the server process.

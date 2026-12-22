@@ -2,7 +2,9 @@
 
 Deutsche Fassung: [README.md](README.md)
 
-Alternative launcher for Windows x64 and SPT 5.0 (Bleeding Edge) or SPT 4.1 (4.1.6 or later) with support for the server mod **Authenticator** (real password sign-in, game start with a session token instead of the profile ID).
+Alternative launcher for Windows x64 and SPT 5.0 or SPT 4.1 (4.1.6 or later) with support for the server mod **Authenticator** (real password sign-in, game start with a session token instead of the profile ID).
+
+![SPT AUTH Launcher](showcase/launcher-01-main.png)
 
 ## Origin (fork)
 
@@ -18,13 +20,13 @@ The launcher shows this note on its home page as well, in the GitHub tile ("fork
 
 ## What SPT AUTH changes compared to SPT Echo
 
-- Port to SPT 5.0 (Bleeding Edge, SPTushonka client, patching from `*.spt-bak` before the game starts).
+- Port to SPT 5.0 (SPTushonka client, patching from `*.spt-bak` before the game starts).
 - Sign-in to servers running the **Authenticator** mod: password dialog, setup code, change server password, sign out from the server. The game starts with a session token. Without Authenticator the launcher behaves like SPT Echo.
 - Clean server shutdown through its own server mod `SptAuth.Server` (the 5.0 server ignores Ctrl+C).
 
 ## Requirements
 - Windows x64.
-- SPT 5.0 (Bleeding Edge) or SPT 4.1 (4.1.6 or later) with a prepared game client. The launcher detects the line from the client plugin (`SPTushonka.Core.dll` or `spt/spt-core.dll`).
+- SPT 5.0 or SPT 4.1 (4.1.6 or later) with a prepared game client. The launcher detects the line from the client plugin (`SPTushonka.Core.dll` or `spt/spt-core.dll`).
 - .NET 10 x64 runtime (the launcher is not self-contained).
 - Servers with password sign-in must run the **Authenticator** mod; without it SPT AUTH signs in like the official launcher.
 - The bundled server mod `SptAuth.Server` comes per line: `SPT.Auth.Launcher-<version>.zip` for server 5.0 (`~5.0.0-0`), `SPT.Auth.Launcher-<version>-SPT4.1.zip` for server 4.1 (`~4.1.6`). The exe is the same in both.
@@ -32,13 +34,13 @@ The launcher shows this note on its home page as well, in the GitHub tile ("fork
 
 ## Installation
 
-Requirements: SPT 5.0 (Bleeding Edge) or SPT 4.1 (4.1.6 or later) with a prepared game client and the .NET 10 x64 runtime. The ZIP must match the server line (`-SPT4.1` for 4.1).
+Requirements: SPT 5.0 or SPT 4.1 (4.1.6 or later) with a prepared game client and the .NET 10 x64 runtime. The ZIP must match the server line (`-SPT4.1` for 4.1).
 
 1. Extract the `SPT_Runtime` folder from the ZIP into the SPT game folder and merge it with the existing `SPT_Runtime` (keep the folder structure including `user/mods`).
 2. Start `SPT_Runtime\SPT.Auth.Launcher.exe`.
 
 ```text
-SPT.Auth.Launcher-1.0.0.zip
+SPT.Auth.Launcher-<version>.zip
 ├── README.txt
 └── SPT_Runtime/
     ├── SPT.Auth.Launcher.exe

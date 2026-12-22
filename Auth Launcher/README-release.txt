@@ -15,7 +15,7 @@ Das Archiv nicht direkt in SPT_Runtime entpacken.
 VORAUSSETZUNGEN
 
 - Windows x64.
-- SPT 5.0 (Bleeding Edge) oder SPT 4.1 (ab 4.1.6) mit vorbereitetem Spielclient. Der Launcher erkennt die
+- SPT 5.0 oder SPT 4.1 (ab 4.1.6) mit vorbereitetem Spielclient. Der Launcher erkennt die
   Version selbst; der mitgelieferte Server-Mod (user/mods/SptAuth.Server) gehört zu diesem Paket:
   SPT.Auth.Launcher-<Version>.zip für 5.0, SPT.Auth.Launcher-<Version>-SPT4.1.zip für 4.1.
 - .NET 10 x64 Runtime.
@@ -73,7 +73,7 @@ Do not extract the archive directly into SPT_Runtime.
 REQUIREMENTS
 
 - Windows x64.
-- SPT 5.0 (Bleeding Edge) or SPT 4.1 (4.1.6 or later) with a prepared game client. The launcher detects the
+- SPT 5.0 or SPT 4.1 (4.1.6 or later) with a prepared game client. The launcher detects the
   version itself; the bundled server mod (user/mods/SptAuth.Server) belongs to this package:
   SPT.Auth.Launcher-<version>.zip for 5.0, SPT.Auth.Launcher-<version>-SPT4.1.zip for 4.1.
 - .NET 10 x64 runtime.

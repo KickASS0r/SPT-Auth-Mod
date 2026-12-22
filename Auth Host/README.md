@@ -2,6 +2,8 @@
 
 Startet `SPT.Server.exe` im Fensterdesign von SPT AUTH: Live-Konsole mit Farben, Filter und Suche, Start, Beenden mit Speichern, Neustart, Befehlszeile, Liste der installierten Mods wie im Launcher (Server und Client, mit Version und Suche), Button „SIC“ öffnet die Webkonsole des Servers im Browser, Spieler-Ansicht mit Nachricht, Profilverlauf und Kontoaktionen, Infobereich und Start mit Windows, geplanter täglicher Neustart, Desktop-Meldung bei Absturz, RAM/CPU, Zertifikat für die SIC vertrauen, Update-Hinweis, Headless-Clients für Fika, Komplettsicherung mit Wiederherstellen, Mod-Diagnose und Diagnosepaket. English: [README.en.md](README.en.md).
 
+![SPT AUTH Host](showcase/host-01-console.png)
+
 Bauen: `./build.ps1 -SptRuntime D:\Games\SPT-5.0\SPT_Runtime` (oder `-Spt 4.1` mit einem 4.1-`SPT_Runtime`).
 
 ```text

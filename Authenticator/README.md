@@ -4,6 +4,8 @@ English version: [README.en.md](README.en.md)
 
 Server-Mod, der SPT eine echte Passwort-Anmeldung gibt. Ohne Passwort kein Zugriff auf ein Profil, auch nicht für Händler, Flohmarkt, Inventar oder Raids.
 
+![Konten in der Webkonsole](showcase/authenticator-01-accounts.jpg)
+
 ## Was der Mod tut
 - **Anmeldung mit Passwort.** Passwörter werden nur als Argon2id-Hash gespeichert, in einer SQLite-Datenbank im Mod-Ordner.
 - **Sitzungstoken statt Profil-ID.**
@@ -19,7 +21,7 @@ Server-Mod, der SPT eine echte Passwort-Anmeldung gibt. Ohne Passwort kein Zugri
 - **Gefährliche Aktionen** (Profil löschen, Wipe, Passwort ändern) verlangen zusätzlich das aktuelle Passwort.
 
 ## Voraussetzungen
-- SPT-Server 5.0 (Mod-Bereich `~5.0.0-0`, geprüft mit `5.0.0-BLEEDINGEDGEMODS`) oder 4.1 ab 4.1.6 (Mod-Bereich `~4.1.6`, geprüft mit `4.1.6-RELEASE` und Fika 2.4.2).
+- SPT-Server 5.0 (Mod-Bereich `~5.0.0-0`, geprüft mit `5.0.0`) oder 4.1 ab 4.1.6 (Mod-Bereich `~4.1.6`, geprüft mit `4.1.6-RELEASE` und Fika 2.4.2).
 - Seit 1.7.0 gehört der Mod zum Paket von **SPT AUTH Host** (`SPT.Auth.Host-<Version>.zip` bzw. `-SPT4.1.zip`) und trägt dessen Version. Ein eigenes Paket gibt es nicht mehr.
 
   Eine eigene .NET-Installation ist nicht nötig, der Mod läuft im Serverprozess.

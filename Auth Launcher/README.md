@@ -2,7 +2,9 @@
 
 English version: [README.en.md](README.en.md)
 
-Alternativer Launcher für Windows x64 und SPT 5.0 (Bleeding Edge) oder SPT 4.1 (ab 4.1.6) mit Unterstützung für den Server-Mod **Authenticator** (echte Passwort-Anmeldung, Spielstart mit Sitzungstoken statt Profil-ID).
+Alternativer Launcher für Windows x64 und SPT 5.0 oder SPT 4.1 (ab 4.1.6) mit Unterstützung für den Server-Mod **Authenticator** (echte Passwort-Anmeldung, Spielstart mit Sitzungstoken statt Profil-ID).
+
+![SPT AUTH Launcher](showcase/launcher-01-main.png)
 
 ## Herkunft (Fork)
 
@@ -18,13 +20,13 @@ Die Oberfläche zeigt diesen Hinweis auch auf der Startseite in der GitHub-Kache
 
 ## Was SPT AUTH gegenüber SPT Echo ändert
 
-- Portierung auf SPT 5.0 (Bleeding Edge, SPTushonka-Client, Patchen aus `*.spt-bak` vor dem Spielstart).
+- Portierung auf SPT 5.0 (SPTushonka-Client, Patchen aus `*.spt-bak` vor dem Spielstart).
 - Anmeldung an Servern mit dem Mod **Authenticator**: Passwortfenster, Einrichtungscode, Server-Passwort ändern, vom Server abmelden. Das Spiel startet mit einem Sitzungstoken. Ohne Authenticator verhält sich der Launcher wie SPT Echo.
 - Server sauber beenden über den eigenen Server-Mod `SptAuth.Server` (der 5.0-Server ignoriert Strg+C).
 
 ## Voraussetzungen
 - Windows x64.
-- SPT 5.0 (Bleeding Edge) oder SPT 4.1 (ab 4.1.6) mit vorbereitetem Spielclient. Der Launcher erkennt die Linie am Client-Plugin (`SPTushonka.Core.dll` bzw. `spt/spt-core.dll`).
+- SPT 5.0 oder SPT 4.1 (ab 4.1.6) mit vorbereitetem Spielclient. Der Launcher erkennt die Linie am Client-Plugin (`SPTushonka.Core.dll` bzw. `spt/spt-core.dll`).
 - .NET 10 x64 Runtime (der Launcher ist nicht eigenständig gebündelt).
 - Für Server mit Passwort-Anmeldung muss dort der Mod **Authenticator** laufen. Ohne ihn meldet sich SPT AUTH wie der offizielle Launcher an.
 - Der mitgelieferte Server-Mod `SptAuth.Server` gibt es je Linie: `SPT.Auth.Launcher-<Version>.zip` für Server 5.0 (`~5.0.0-0`), `SPT.Auth.Launcher-<Version>-SPT4.1.zip` für Server 4.1 (`~4.1.6`). Die exe ist in beiden gleich.
@@ -32,13 +34,13 @@ Die Oberfläche zeigt diesen Hinweis auch auf der Startseite in der GitHub-Kache
 
 ## Installation
 
-Voraussetzungen: SPT 5.0 (Bleeding Edge) oder SPT 4.1 (ab 4.1.6) mit vorbereitetem Spielclient und .NET 10 x64 Runtime. Die ZIP muss zur Server-Linie passen (`-SPT4.1` für 4.1).
+Voraussetzungen: SPT 5.0 oder SPT 4.1 (ab 4.1.6) mit vorbereitetem Spielclient und .NET 10 x64 Runtime. Die ZIP muss zur Server-Linie passen (`-SPT4.1` für 4.1).
 
 1. Den Ordner `SPT_Runtime` aus der ZIP in den SPT-Spielordner entpacken und mit dem vorhandenen `SPT_Runtime` zusammenführen (Ordnerstruktur samt `user/mods` beibehalten).
 2. `SPT_Runtime\SPT.Auth.Launcher.exe` starten.
 
 ```text
-SPT.Auth.Launcher-1.0.0.zip
+SPT.Auth.Launcher-<version>.zip
 ├── README.txt
 └── SPT_Runtime/
     ├── SPT.Auth.Launcher.exe

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="Version.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>SptAuth.Server</AssemblyName>
+    <RootNamespace>SptAuth.Server</RootNamespace>
+    <Version>$(SptAuthVersion)</Version>
+  </PropertyGroup>
+  <!-- SptTarget=4.1 builds against the SPT 4.1.x server DLLs; code differences sit under #if SPT41 -->
+  <PropertyGroup Condition="'$(SptTarget)' == '4.1'">
+    <DefineConstants>$(DefineConstants);SPT41</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- IHostApplicationLifetime for the stop command -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="SPTarkov.Server.Core" HintPath="$(SptRuntime)\SPTarkov.Server.Core.dll" Private="false" />
+    <Reference Include="SPTarkov.DI" HintPath="$(SptRuntime)\SPTarkov.DI.dll" Private="false" />
+    <Reference Include="Spectre.Console" HintPath="$(SptRuntime)\Spectre.Console.dll" Private="false" />
+    <Reference Include="Spectre.Console.Ansi" HintPath="$(SptRuntime)\Spectre.Console.Ansi.dll" Private="false" />
+    <Reference Include="SemanticVersioning" HintPath="$(SptRuntime)\SemanticVersioning.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="CheckMetadataVersion" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <MetadataSource>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/SaveConfirmation.cs'))</MetadataSource>
+      <MetadataVersion>$([System.Text.RegularExpressions.Regex]::Match($(MetadataSource), 'SemanticVersioning\.Version Version .*?(\d+\.\d+\.\d+)').Groups[1].Value)</MetadataVersion>
+    </PropertyGroup>
+    <Error Condition="'$(MetadataVersion)' != '$(Version)'" Text="Metadata.Version in SaveConfirmation.cs is '$(MetadataVersion)', Version.props says '$(Version)'" />
+  </Target>
+</Project>

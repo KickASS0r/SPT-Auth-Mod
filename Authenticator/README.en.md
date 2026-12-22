@@ -1,0 +1,149 @@
+# Authenticator for SPT 5.0 and 4.1
+
+Deutsche Fassung: [README.md](README.md)
+
+Server mod that gives SPT a real password sign-in. Without the password there is no access to a profile, not even for traders, flea market, inventory or raids.
+
+## What the mod does
+- **Password sign-in.** Passwords are stored only as Argon2id hashes, in an SQLite database inside the mod folder.
+- **Session token instead of profile ID.**
+  - After signing in, the launcher receives a random token (96 bits). The game sends it as `PHPSESSID`.
+  - A bare profile ID is always rejected. A token is only valid from the IP address used to sign in.
+  - A token expires after 4 hours without activity, at the latest after 24 hours.
+- **Hidden profile list.** Without a sign-in the server returns no profiles; signed in, only your own.
+- **Throttling.**
+  - Failed attempts are counted per IP (10) and per user (5) within 15 minutes, followed by a 15-minute lockout.
+  - Requests without a valid token are counted per IP (30).
+- **Existing profiles** get a one-time setup code when the server starts. The owner uses it to set the first password, so nobody can take over someone else's profile just by being first.
+- **Forgot password.** "Forgot password?" in the launcher creates a one-time setup code that only the server operator sees (`setup-codes.txt` and the server log). The player gets the code from the operator and sets a new password with it; all old sessions end. The old password keeps working until then, so a request by someone else locks nobody out. The answer is the same for every name, and requests are throttled per IP (3 per 15 minutes).
+- **Dangerous actions** (remove profile, wipe, change password) also require the current password.
+
+## Requirements
+- SPT server 5.0 (mod range `~5.0.0-0`, tested with `5.0.0-BLEEDINGEDGEMODS`) or 4.1 from 4.1.6 (mod range `~4.1.6`, tested with `4.1.6-RELEASE` and Fika 2.4.2).
+- Since 1.7.0 the mod is part of the **SPT AUTH Host** package (`SPT.Auth.Host-<version>.zip` or `-SPT4.1.zip`) and has its version. There is no package of its own any more.
+
+  No separate .NET install needed; the mod runs inside the server process.
+- Windows x64 (tested) or Linux x64 (native SQLite included, untested). Other platforms are not supported.
+- For players, a launcher with password sign-in, e.g. **SPT AUTH** 1.0.0 or later. The official SPT launcher cannot sign in.
+- For the admin page `/authenticator`, the server's web console (SIC), which is on by default.
+- To build: .NET SDK 10 (tested with 10.0.405) and an SPT installation of the target line (5.0 or 4.1) for the server libraries.
+
+## Installation
+1. Stop the server.
+2. Extract the SPT AUTH Host ZIP into the SPT folder, i.e. the folder that contains `SPT_Runtime`. The mod then lives in `SPT_Runtime\user\mods\Authenticator\`. An update keeps `config.json` and `data\`.
+3. Start `SPT.Auth.Host.exe`. On a new installation the host asks whether password protection should be on; later you can switch it in the host's settings. Then start the server. The server window shows `[Authenticator] Active: …` or `Disabled`. Without the host and without an answer the protection is on.
+4. Setup codes for existing profiles are in `user\mods\Authenticator\data\setup-codes.txt`. Hand the codes to the players, then delete the file. A code is valid for 72 hours; expired codes are regenerated at the next server start.
+
+**Important:** With the mod active, the official SPT launcher can no longer sign in because it has no password field. You need a launcher with password support, for example SPT AUTH (a fork of SPT Echo).
+
+## Settings (`config.json`)
+The file is created on first start. SPT AUTH Host switches `Enabled` too (settings, "Password protection"). Changes apply after a server restart.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Enabled` | `true` | `false` turns the mod off completely; the server behaves as without the mod. |
+| `AllowRegistration` | `true` | Allow creating new profiles from the launcher |
+| `AllowPasswordReset` | `true` | Allow "forgot password" (the code goes to the operator) |
+| `BindSessionToIp` | `true` | Token only valid from the sign-in IP |
+| `SessionIdleMinutes` | `240` | Expiry without activity |
+| `SessionMaxHours` | `24` | Maximum session length |
+| `SetupCodeHours` | `72` | Validity of setup codes |
+| `MinPasswordLength` | `8` | Minimum password length |
+| `MaxFailedLoginsPerIp` / `MaxFailedLoginsPerUser` | `10` / `5` | Failed attempts before lockout |
+| `MaxInvalidTokensPerIp` | `30` | Requests without a valid token before lockout |
+| `MaxRegistrationsPerIp` | `3` | New profiles per IP within the time window |
+| `MaxPasswordResetsPerIp` | `3` | "Forgot password" requests per IP within the time window |
+| `FailureWindowMinutes` / `LockoutMinutes` | `15` / `15` | Time window and lockout duration |
+| `AnonymousWebSockets` | `["/sain/websocket/"]` | Server WebSockets of other mods that connect without any sign-in and may stay open (exact path). Default: SAIN preset sync, which only sends "preset changed" notices. Empty list = every server WebSocket needs a valid token. If an older `config.json` lacks the entry, the default applies. |
+| `BlockSecretFileDownloads` | `true` | Since 0.8.0: requests whose path or parameters point at secret server files (`user/mods/Authenticator/data`, `user/credentials`, `user/certs`, `fika.jsonc`, `fika-server/assets/scripts`, `HeadlessConfig.json`) get 403 and a warning in the log. Also applies with `Enabled: false`. |
+| `ProfileHistory.Enabled` | `true` | Profile history (from 0.5.0): copies of every profile in `data/profile-history.db`. Also runs with `Enabled: false`. |
+| `ProfileHistory.KeepLast` | `50` | Newest copies kept per profile (5 to 1000) |
+| `ProfileHistory.KeepDailyDays` | `30` | Plus the last copy of each day for this many days (0 = none) |
+| `ProfileHistory.ScanSeconds` | `10` | How often the mod looks for changed profile files |
+| `ProfileHistory.ActiveBlockMinutes` | `3` | Rollback is blocked while the player was active within this many minutes |
+
+A broken `config.json` does **not** turn protection off. The mod logs an error and keeps working with the defaults.
+
+## Administration in the SIC (`/authenticator`)
+The mod adds its own page to the server's SIC web console (link on the SIC start page under "Mods"). Only SIC users with administrator rights can open it.
+- **Overview:** mod on/off, number of accounts (with password, waiting, blocked), active sessions, whether registration and "Forgot password" are on.
+- **Accounts:** state, password set since, open setup code, last sign-in, number of sessions. Actions:
+  - *Setup code*: creates a new one-time code (e.g. for a forgotten password). It is shown on the page only this once and is never stored or logged in plain text. The current password keeps working until the code is used.
+  - *End sessions*: signs the profile out everywhere; a running game loses its connection.
+  - *Block / Unblock*: a blocked account cannot sign in, redeem a code or request a password reset; its sessions end at once.
+- **Sessions:** profile, address, sign-in time, last request. Tokens are never shown.
+- **Service tokens** (from 0.3.0): fixed tokens for clients without a player, e.g. a Fika headless client. Choose account, name and allowed IP addresses (1 to 8, required). The token is shown once and stored only as a hash. It has no time limit but is valid only from the listed addresses and only for game requests and WebSockets, never for the account API (sign-in, password, wipe, remove). Use it where the client expects its session id (`-token=`, cookie `PHPSESSID`). *Revoke* ends it at once; blocking the account revokes all its service tokens.
+- **Profile history** (from 0.5.0): the mod stores a copy whenever a profile file changes (only when the content is new, Brotli-compressed, about 8 KB instead of 60 KB). Pick the tab and a profile: list with time, reason (saved by the server, stored by hand, before a rollback), level, items and roubles. *Store a copy now* stores a copy at once. *Roll back* puts a copy back after confirmation: the mod first stores the current state (reason "before a rollback", so every rollback can be undone), writes the file and reloads the profile in the server. Blocked while the player is online or in a raid. Retention: the newest `KeepLast` copies plus the last copy of each day for `KeepDailyDays` days.
+- **Audit log:** the newest 150 events (sign-ins, failures, lockouts, admin actions with the SIC user). Passwords, codes and tokens never appear in it.
+
+The page is protected exactly as well as the SIC itself. By default the SIC lets visitors from the server machine in without a password (`http.json`: `webAuthenticationConfig.requireCredentialsOnLocalhost: false`); other machines need an SIC sign-in with administrator rights. Change the SIC default account before any access from outside.
+
+With SPT AUTH Host or the server mod `SptAuth.Server` 1.3.0 or later, the profile history is also available as console commands: `history <profile> [all]`, `snapshot <profile|all>`, `rollback <profile> <copy>`.
+
+From 0.6.0 the account actions of the SIC page are console commands too: `accounts` (accounts with password, block, sessions), `setupcode <profile>` (new setup code; the reply line starts with `@secret`, SPT AUTH Host shows it only in its window and keeps it out of its log, the server log only notes that a code was issued), `logout <profile>`, `block <profile>`, `unblock <profile>`. Audit entries say "Console: server console". `accounts --json` and `history <profile> --json` give one machine-readable line for the players view of SPT AUTH Host.
+
+From 0.7.0 service tokens on the console: `servicetoken <profile> <ip[,ip]> [name] [--json]` (new token, reply line starts with `@secret`, never in the server log; an older token of the same profile with the same name is revoked), `servicetokens [--json]` (list without the token value), `revoketokens <profile>`. SPT AUTH Host 1.3.0 uses them to set up Fika headless clients with one click (token for 127.0.0.1 only, name "SPT AUTH Host", written straight into `HeadlessConfig.json`).
+
+Texts: English, German when the server runs in German.
+
+## Fika (SPT 4.1)
+Tested with Fika server 2.4.1 and 2.4.2, Fika.Headless 1.5.3 and the Fika Headless Manager on SPT 4.1.6. Nothing to set up for normal players:
+- All `/fika/*` routes go through the token check like every game route. In raid requests the Fika client sends the real profile ID from the game profile, never the token, so no translation is needed.
+- Fika WebSockets (notifications, headless) sign in with `Authorization: Basic base64(<token>:)`. The mod checks the token and rewrites the header to the profile ID. A bare profile ID or a missing header is refused.
+- The Fika web API (`/fika/api/*`) has its own API key (`apiKey` in `fika.jsonc`); the mod stays out of it.
+- All players start through SPT AUTH (session token). Raid traffic between clients (UDP) is not affected.
+
+**Setting up a headless client:**
+1. Fika creates headless profiles itself (`headless.profiles.amount` in `fika.jsonc`). The mod recognises them and issues **no** setup codes for them; a headless profile never signs in with a password.
+2. In the SIC at `/authenticator`, tab "Service tokens", create a token for the headless profile. As address enter the IP of the machine that runs the headless client (same machine: `127.0.0.1`).
+3. In `user\mods\fika-server\assets\scripts\<profile ID>\HeadlessConfig.json` (or the copy next to the headless client) put the service token into `ProfileId` instead of the profile ID. The headless manager then starts the game with `-token=<service token>`.
+4. The headless manager checks the server without a cookie first (`/fika/presence/get`, `/singleplayer/bundles`, `/files/bundle/*`). The mod lets these three paths through anonymously, but **only** from addresses listed on a service token. None of them names a profile.
+
+Tested with a real headless client: it starts with a service token, reports ready to Fika and, when a player requests it, creates and hosts a raid. A player joined such a raid through SPT AUTH and played it to the end. The headless shows up in the dialog behind "HOST RAID"; tick "Use Headless Host" there, otherwise your own client hosts. Not tested: several players at once.
+
+SPT 4.1: the BepInEx preloader `spt-prepatch` fetches `/singleplayer/customEnumEntries` when any client starts, before there is a session. The route holds no profile data and is therefore open anonymously, like `ping` and `version`.
+
+## File sync mods (NarcoNet and similar)
+
+Mods that push files from the server to clients (e.g. NarcoNet) must never serve `SPT_Runtime/user/mods`: it holds the Authenticator database, setup codes and the Fika `apiKey`. Since 0.8.0 the Authenticator blocks such downloads (`BlockSecretFileDownloads`) and warns at startup when `NarcoNet-Server/config.yaml` serves `SPT_Runtime/user/mods` without these exclusions:
+
+```yaml
+exclusions:
+  - SPT_Runtime/user/mods/Authenticator/data
+  - SPT_Runtime/user/mods/fika-server/assets/configs/fika.jsonc
+  - SPT_Runtime/user/mods/fika-server/assets/scripts
+```
+
+If the files were already handed out, issue new setup codes and set a new Fika `apiKey`.
+
+## Removal
+Stop the server, delete the folder `user\mods\Authenticator` and start the server again. The mod changes no profiles, no server settings and no game files. Afterwards the server and the official SPT launcher work as before. The passwords disappear with the folder, and so do the SIC page and its link.
+
+## Network access
+The mod opens no connections to the outside, collects no data and has no telemetry. It only answers requests to your SPT server.
+
+## License
+MIT, see `LICENSE-SPT-AUTH.txt` in the SPT folder. Bundled libraries (Microsoft.Data.Sqlite, SQLitePCLRaw, SQLite): `LICENSE-SPT-AUTH-ThirdParty.txt`.
+
+## Limits
+- The connection to the server uses HTTPS, but the game does not verify the certificate. Someone who can read traffic on the same network could capture a token. For access over the internet, put a VPN such as WireGuard in front and do not expose the port directly.
+- Several players behind the same IP share the per-IP throttling.
+- The server's SIC web console has its own sign-in; the mod does not change it. Change the default `spt`/`spt` account before any access from outside.
+
+## Launcher API (`/authenticator/v1`, JSON)
+| Method and path | Body | Response |
+|---|---|---|
+| `POST /login` | `{username, password}` | `{ok, token, username, profileId, idleMinutes, maxHours}` |
+| `POST /setup` | `{username, setupCode, newPassword}` | same as login; for an existing password (reset) all other sessions end |
+| `POST /forgot` | `{username}` | always `{ok}`; code only for the operator |
+| `POST /register` | `{username, password, edition}` | same as login |
+| `GET /session` | – | session data or 401 |
+| `POST /logout` | `{}` | `{ok}` |
+| `POST /password` | `{currentPassword, newPassword}` | `{ok}`, ends all other sessions |
+| `POST /remove` | `{password}` | `{ok}` |
+| `POST /wipe` | `{password, edition}` | `{ok}` |
+
+The token is sent as the cookie `PHPSESSID`. The game is started with `-token=<token>`. Errors come back as `{ok:false, error}`, lockouts additionally with `retryAfterSeconds` and the `Retry-After` header. The launcher routes `/launcher/v2/login`, `register`, `remove` and `wipe` are blocked (403) while the mod is active. `/launcher/v2/profiles` and `profile` return only your own profile.
+
+## Building
+`build.ps1 -SptRuntime <SPT folder>\SPT_Runtime` (with `-Spt 4.1` for SPT 4.1) builds the mod from the same source against an SPT installation and puts it into `dist\stage` or `dist\stage-SPT4.1`. The package is built by `Auth Host\build.ps1`, which calls this script. The version is in `Auth Server\Version.props`. Differences between the lines sit under `#if SPT41` in the code.

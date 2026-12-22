@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <Import Project="..\..\Auth Server\Version.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Authenticator</AssemblyName>
+    <RootNamespace>Authenticator</RootNamespace>
+    <Version>$(SptAuthVersion)</Version>
+    <!-- the SIC page ships inside Authenticator.dll; no static web assets of its own -->
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+    <!-- copy NuGet dependencies (SQLite) into the output, the server loads them from the mod folder -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <!-- SptTarget=4.1 builds against the SPT 4.1.x server DLLs; code differences sit under #if SPT41 -->
+  <PropertyGroup Condition="'$(SptTarget)' == '4.1'">
+    <DefineConstants>$(DefineConstants);SPT41</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />
+    <!-- 2.1.11 (pulled in by Microsoft.Data.Sqlite) has GHSA-2m69-gcr7-jv3q; pin the fixed native build -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="SPTarkov.Server.Core" HintPath="$(SptRuntime)\SPTarkov.Server.Core.dll" Private="false" />
+    <Reference Include="SPTarkov.Server.Web" HintPath="$(SptRuntime)\SPTarkov.Server.Web.dll" Private="false" />
+    <Reference Include="MudBlazor" HintPath="$(SptRuntime)\MudBlazor.dll" Private="false" />
+    <Reference Include="SPTarkov.DI" HintPath="$(SptRuntime)\SPTarkov.DI.dll" Private="false" />
+    <Reference Include="SPTarkov.Common" HintPath="$(SptRuntime)\SPTarkov.Common.dll" Private="false" />
+    <Reference Include="SemanticVersioning" HintPath="$(SptRuntime)\SemanticVersioning.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="CheckMetadataVersion" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <MetadataSource>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/Metadata.cs'))</MetadataSource>
+      <MetadataVersion>$([System.Text.RegularExpressions.Regex]::Match($(MetadataSource), 'SemanticVersioning\.Version Version .*?(\d+\.\d+\.\d+)').Groups[1].Value)</MetadataVersion>
+    </PropertyGroup>
+    <Error Condition="'$(MetadataVersion)' != '$(Version)'" Text="Metadata.Version in Metadata.cs is '$(MetadataVersion)', Version.props says '$(Version)'" />
+  </Target>
+</Project>

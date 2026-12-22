@@ -1,0 +1,469 @@
+SPT AUTH Host {VERSION}
+
+Startet den SPT-Server im Fenster von SPT AUTH, mit Live-Konsole und Befehlen.
+Runs the SPT server in the SPT AUTH window, with a live console and commands.
+
+======================================== DEUTSCH ========================================
+
+INSTALLATION
+
+1. Den Server beenden.
+2. Den Ordner SPT_Runtime aus dem Archiv in den SPT-Ordner entpacken (den Ordner, der SPT_Runtime enthält)
+   und mit dem vorhandenen SPT_Runtime zusammenführen.
+3. In SPT_Runtime die Datei SPT.Auth.Host.exe starten.
+
+Das Archiv nicht direkt in SPT_Runtime entpacken.
+
+VORAUSSETZUNGEN
+
+- Windows x64 und .NET 10 x64 Runtime.
+- SPT 5.0: SPT.Auth.Host-<Version>.zip. SPT 4.1 ab 4.1.6: SPT.Auth.Host-<Version>-SPT4.1.zip.
+- Der mitgelieferte Server-Mod user/mods/SptAuth.Server liest die Befehle und beendet den Server
+  sauber. Ohne ihn gibt es keine Befehle, und der Server lässt sich nur erzwungen beenden.
+  Er ersetzt einen älteren SptAuth.Server aus SPT AUTH 1.1.0; der Launcher arbeitet mit beiden.
+- Der mitgelieferte Server-Mod user/mods/Authenticator bringt Passwortschutz, Konten und Profilverlauf
+  (siehe PASSWORTSCHUTZ). Ein vorhandener Authenticator wird aktualisiert, Konten, Passwörter,
+  Einstellungen und Profilverlauf bleiben erhalten.
+
+PASSWORTSCHUTZ (Authenticator)
+
+Ohne Schutz kennt SPT keine Passwörter: Jeder, der den Server erreicht, kann jedes Profil spielen.
+- Beim ersten Öffnen fragt der Host "Passwortschutz einschalten?". Empfohlen, sobald andere mitspielen.
+  Ist der Authenticator schon eingerichtet, fragt er nicht und lässt die Einstellung, wie sie ist.
+- Später in den Einstellungen unter "Passwortschutz" umschalten; gilt ab dem nächsten Serverstart.
+- Mit Schutz brauchen alle Spieler den Launcher SPT AUTH. Der offizielle SPT-Launcher kann sich nicht anmelden.
+  Vorhandene Profile bekommen einmalige Einrichtungscodes in user/mods/Authenticator/data/setup-codes.txt;
+  damit setzt jeder Spieler sein erstes Passwort.
+- Ohne Schutz verhält sich der Server wie ohne den Mod, nur Profilverlauf und die Sperre geheimer
+  Serverdateien laufen weiter.
+- Nach dem Umschalten bei jedem Headless-Client einmal "Einrichten" klicken.
+- Startest du den Server ohne den Host und ohne Antwort, ist der Schutz an.
+Alle Einstellungen: user/mods/Authenticator/README.md.
+
+BEFEHLE
+
+  help                    alle Befehle
+  status                  Version, Laufzeit, Profile, aktiv, im Raid (Raid nur 5.0)
+  players                 Profile mit Level, Seite und Zustand
+  save                    alle Profile speichern
+  stop                    speichern, dann Server beenden (schlägt das Speichern fehl, läuft er weiter)
+  msg <profil|all> <text> Systemnachricht ins Postfach
+  spt <profil> <befehl>   SPT-Commando-Befehl für einen Spieler, z. B. spt Alice give <tpl> 10
+                          (spt help listet sie; die Antwort steht im Chat des Spielers bei "Commando")
+
+Profilverlauf (Authenticator, auch ohne Passwortschutz):
+  history <profil> [all]  gespeicherte Kopien eines Profils (neueste 15, "all" alle)
+  snapshot <profil|all>   sofort eine Kopie speichern
+  rollback <profil> <nr>  Kopie zurückspielen (Spieler offline; der aktuelle Stand wird vorher gesichert)
+
+Konten (Authenticator, nur mit Passwortschutz):
+  accounts                Konten mit Passwort, Sperre und Sitzungen
+  setupcode <profil>      neuer einmaliger Einrichtungscode (nur im Fenster, nicht im Log)
+  logout <profil>         alle Sitzungen eines Kontos beenden
+  block / unblock <profil> Konto sperren (beendet Sitzungen) / entsperren
+
+Dienst-Tokens, z. B. für Fika-Headless (Authenticator, nur mit Passwortschutz):
+  servicetoken <profil> <ip[,ip]> [name]  neues Dienst-Token (nur im Fenster, nicht im Log);
+                          ersetzt ein älteres Token desselben Profils mit gleichem Namen
+  servicetokens           Dienst-Tokens ohne Tokenwert
+  revoketokens <profil>   alle Dienst-Tokens eines Profils widerrufen
+
+Ein Profil wird über Profil-ID, PMC-Name oder Kontoname gefunden.
+Die Befehle gehen auch im normalen Konsolenfenster des Servers.
+
+HINWEISE
+
+- Einstellungen in SptAuthHost.json, Server-Log in SptAuthHost-server.log (neben der exe).
+- Pro Ordner läuft ein Host. Einen Server, den ein anderes Programm gestartet hat, zeigt der Host nur an.
+- Schließen bei laufendem Server: Mit "Schließen des Fensters lässt den Server im Infobereich weiterlaufen"
+  (Standard) verschwindet nur das Fenster, der Server läuft weiter; das Symbol im Infobereich öffnet es
+  wieder, sein Menü hat Starten, Beenden, SIC und "Beenden (Server speichern und beenden)".
+  Ohne diese Einstellung fragt der Host nach und beendet den Server mit Speichern.
+
+SPIELER
+
+"Spieler" (bei laufendem Server) zeigt alle Profile mit Level und Zustand (online, im Raid, offline).
+Für den gewählten Spieler: Systemnachricht senden, mit Passwortschutz auch Konto
+(neuer Einrichtungscode, Sitzungen beenden, Sperren/Entsperren) und Profilverlauf (jetzt sichern,
+auf eine Kopie zurücksetzen, nur solange der Spieler offline ist). Alles mit Rückfrage.
+Ein Einrichtungscode erscheint einmal in einem eigenen Fenster und steht in keinem Log.
+
+LEISTUNGSMONITOR
+
+Ein Klick auf den Zustand oben links („Läuft ›“) fährt links neben der Konsole den Leistungsmonitor aus,
+ein zweiter klappt ihn wieder ein. Der Host merkt sich das.
+- Server: PID, Laufzeit, CPU und RAM mit Verlauf der letzten 5 Minuten und Spitzenwerten seit dem Start.
+  Die Maus auf der Kurve zeigt den Wert zu einem Zeitpunkt.
+- Laufende Headless-Clients (SPT 4.1): RAM und CPU je Client.
+- Dieser PC: CPU, RAM und freier Platz auf dem Laufwerk des Servers.
+- Geplant: nächster täglicher Neustart und nächste tägliche Sicherung.
+CPU-Werte sind der Anteil an der ganzen CPU des PCs (alle Kerne = 100 %).
+
+EINSTELLUNGEN (Zahnrad)
+
+- Desktop-Meldung bei Absturz oder Neustart: kleines Fenster unten rechts, auch wenn der Host im
+  Infobereich liegt. Die Statuszeile zeigt dazu RAM und CPU des Servers.
+- Mit Windows starten: Eintrag unter HKCU\Software\Microsoft\Windows\CurrentVersion\Run; der Host
+  startet dann im Infobereich und startet den Server. Abschalten entfernt den Eintrag wieder.
+- Täglich neu starten um HH:MM: X Minuten vorher und 1 Minute vorher bekommen alle Spieler eine
+  Nachricht (englisch), dann speichert und startet der Host den Server neu. Läuft ein Raid (nur 5.0
+  erkennbar), wartet er 5 Minuten, höchstens 6-mal.
+- Zertifikat für die SIC: "Vertrauen" nimmt user\certs\server.crt in die vertrauenswürdigen
+  Stammzertifizierungsstellen deines Windows-Benutzers auf (Windows fragt einmal nach). Danach öffnet der
+  Browser https://127.0.0.1 und https://localhost ohne Warnung, über die LAN-Adresse bleibt sie.
+  Windows vertraut dann allem, was mit user\certs\server.key signiert ist: diese Datei nie weitergeben
+  und das Vertrauen entfernen ("Vertrauen entfernen"), bevor du die SPT-Installation löschst.
+- Updates: "Jetzt prüfen" vergleicht Host, Launcher und Gift Code Lock mit den Releases
+  auf GitHub; auf Wunsch auch beim Öffnen. Ohne Klick oder Haken nimmt der Host keinen Kontakt auf.
+  Ist das Repository privat, meldet er "Prüfen nicht möglich".
+- "Mods" zeigt die installierten Mods wie im Launcher: Server (SPT_Runtime\user\mods) und Client
+  (BepInEx\plugins im Spielordner), mit Version und Suche. Nur Anzeige, es wird nichts geladen.
+- "SIC" öffnet die Webkonsole des laufenden Servers im Browser (Adresse aus http.json, bei Fika aus fika.jsonc).
+
+SICHERUNGEN
+
+"Sicherungen" (oben in der Titelleiste) packt Profile, Server-Mods samt ihren Daten (Konten, Profilverlauf)
+und Einstellungen (SPT_Data\configs, Host, Launcher) in eine ZIP und prüft sie danach Datei für Datei.
+- "Jetzt sichern" geht auch bei laufendem Server, er speichert vorher. "Jeden Tag um HH:MM" macht das von
+  selbst, solange der Host läuft; eine verpasste Sicherung holt er beim nächsten Öffnen nach. "behalten" gilt
+  nur für diese täglichen Sicherungen, von Hand erstellte löscht der Host nie.
+- Ordner: Standard ist SptAuth-Backups im SPT-Ordner. Besser ist ein anderes Laufwerk.
+- "Client-Mods mitsichern" nimmt BepInEx\plugins, patchers und config dazu (die Größe steht dahinter).
+- "Wiederherstellen..." fragt, welche Teile zurück sollen, und ersetzt sie vollständig. Der Server wird dafür
+  beendet, der jetzige Stand vorher gesichert. Geht etwas schief, bleibt der alte Stand. Zu den Server-Mods
+  gehören Konten und Passwörter, sie gelten dann wieder wie am Tag der Sicherung.
+- Nicht enthalten: Spieldateien, Anmeldungen der Web-Konsole (user\credentials), Zertifikate (user\certs),
+  Logs, Caches und leere Ordner.
+- Die ZIP enthält Kontodaten und die Schlüssel der Mods: nicht weitergeben.
+
+MOD-DIAGNOSE
+
+"Mods", Reiter "Diagnose" zeigt, welche Mods beim letzten Start nicht geladen wurden, warum und in welchem
+Ordner sie liegen: Server-Mods, Client-Mods dieses PCs und jeder Headless-Ordner. Hat ein Server-Mod
+Probleme, steht nach dem Start ein Warnzeichen mit der Anzahl am Button "Mods".
+- Passt ein einziger Server-Mod nicht (falsche SPT-Version, fehlender anderer Mod), schaltet SPT ALLE
+  Server-Mods ab, auch den Passwortschutz. War der Schutz an, beendet der Host den Server dann sofort,
+  sonst könnte jeder jedes Profil öffnen. War er aus, läuft der Server weiter und der Host warnt: Jetzt nicht
+  spielen, Gegenstände fehlender Mods können Profile beschädigen.
+- Bricht ein Mod den Serverstart ab, beendet der Host den hängenden Server und nennt den Mod.
+- "Diagnosepaket..." erstellt SptAuth-support_<Datum>.zip in SPT_Runtime: Logs, Versionen und Mod-Listen für
+  jemanden, der dir hilft. Tokens, Einrichtungscodes, Schlüssel, Profil-IDs, Spielernamen und Netzwerkadressen
+  werden entfernt. Der Host verschickt nichts. Sieh die ZIP durch, bevor du sie weitergibst.
+
+MOD-ABGLEICH (ersetzt NarcoNet, braucht SPT AUTH ab 1.2.0 bei den Spielern)
+
+Der Server verteilt die Client-Mods aus seinem Spielordner (BepInEx\plugins und BepInEx\patchers neben
+SPT_Runtime). SPT AUTH gleicht vor jedem Spielstart ab und zeigt Dateien, Größe, Tempo und Fortschritt.
+- "Mod-Abgleich" (Button oben): Mods verteilen an/aus, "Pflicht für Spieler" (ohne Abgleich kein Start),
+  "Dateien entfernen, die der Server nicht hat" (beim Spieler mit Rückfrage und Sicherung). In der Liste
+  je Mod ein Haken für Spieler und für Headless. "Nie verteilt" nimmt Muster (eins je Zeile, * und **),
+  diese Dateien fasst der Abgleich auch beim Client nie an. Speichern gilt ab dem nächsten Abgleich.
+- Gleicht ein Client ab, zeigt der Host das unten rechts von selbst an (Spieler, Datei, Fortschritt, Tempo).
+- Mit Passwortschutz bekommen nur angemeldete Spieler Dateien, ohne ihn nur Clients mit einem
+  vorhandenen Profil. Verteilt wird nie etwas aus SPT_Runtime, user, BepInEx\core oder dem SPT-Core (BepInEx\plugins\spt bzw. sptushonka), und es wird nie
+  etwas hochgeladen.
+- Die Regeln stehen in user\mods\SptAuth.Server\sync.json. Beim ersten Start übernimmt der Server die
+  Ausschlüsse aus einer vorhandenen NarcoNet-config.yaml.
+- Umstieg von NarcoNet: SPT AUTH einspielen und den Server einmal starten, solange NarcoNet noch da ist
+  (dann übernimmt er dessen Ausschlüsse). Danach Server beenden, user\mods\NarcoNet-Server und den
+  NarcoNet-Ordner unter BepInEx\plugins aus dem Spielordner entfernen. Der nächste Abgleich entfernt NarcoNet dann auch bei den
+  Spielern (mit Sicherung) und in den Headless-Ordnern.
+
+HEADLESS-CLIENTS (nur SPT 4.1 mit Fika)
+
+Der Button "Headless" erscheint, wenn user\mods\fika-server vorhanden ist. Für jedes Fika-Headless-Profil
+gibt es eine Karte mit Zustand (Aus, Vorbereitung, Spiel lädt, Bereit, Im Raid mit Spielerzahl, Läuft
+woanders), RAM und CPU sowie Starten, Beenden, Neu starten, Log.
+- Ein Headless braucht einen eigenen Spielordner (Spiel mit Fika und Fika.Headless, ohne Grafik-Mods wie
+  Amands's Graphics, dazu FikaHeadlessManager.exe). "Ordner wählen..." nimmt einen vorhandenen Spielordner;
+  bei einem leeren Ordner bietet der Host an, dort eine Kopie anzulegen. "Neuer Ordner" kopiert den Ordner
+  dieses Clients, oder, wenn er noch keinen hat, den eines anderen Clients (<Ordner>-2, -3 ...): Programmdateien,
+  BepInEx und Einstellungen werden kopiert, die großen Spieldaten als Hardlinks angelegt (kein zusätzlicher
+  Platz, gleiches Laufwerk nötig). Logs, Serverordner und HeadlessConfig.json kommen nicht mit. Vor jedem
+  Start gleicht der Host die Mods des Ordners ab (Profil Headless, siehe Mod-Abgleich); nur nach einem
+  Spiel-Update die Kopie löschen und neu anlegen.
+- "Einrichten": erzeugt mit Passwortschutz ein Dienst-Token nur für 127.0.0.1 und schreibt es mit der
+  Serveradresse in HeadlessConfig.json des Ordners. Das Token steht nur in dieser Datei. Ohne Passwortschutz
+  schreibt der Host die Profil-ID hinein.
+- "Headless-Profil hinzufügen" lässt Fika ein weiteres Profil anlegen und setzt headless.profiles.amount
+  in fika.jsonc mindestens auf die Zahl der Profile.
+- Start: Der Host lässt FikaHeadlessManager.exe --prepare den Spielordner patchen und die Bundles laden
+  und startet dann das Spiel selbst (ohne Grafik). "Mit dem Server starten" (je Profil abschaltbar) startet
+  die Headless, sobald der Server bereit ist; beim Beenden des Servers beendet der Host sie mit.
+  "Neu starten, wenn ein Client endet" startet einen beendeten Headless nach 5 Sekunden neu (endet er
+  mehr als 3-mal kurz nach dem Start, gibt der Host auf). Fika beendet einen Headless selbst nach
+  "Fika startet einen Client neu nach N Raids" (restartAfterAmountOfRaids, gilt nach Server-Neustart).
+- Beenden eines Headless mit Spielern im Raid fragt nach.
+- "Umbenennen" gibt einem Headless-Profil einen Namen wie "SPT-Server #1" (Alias in fika.jsonc,
+  headless.profiles.aliases). Fika zeigt ihn den Spielern bei der Auswahl des Headless-Hosts; er gilt nach
+  einem Server-Neustart. Leer lassen = wieder "headless_...".
+
+WIE VIELE HEADLESS AUF EINEM PC?
+Fika setzt keine Grenze, RAM und CPU tun es. Gemessen im Leerlauf (nur SPT und Fika): etwa 2,7 GB RAM je
+Headless. Im Raid mit vielen Mods und Bots grob 6 bis 10 GB je Headless (Schätzung). Faustregel: auf dem
+Rechner, auf dem du auch spielst, 1; auf einem eigenen Server mit 32 GB 2 bis 3. Die Statuszeile zeigt
+Zahl und RAM aller Headless.
+Hinweis: Das Spiel schreibt die Notifier-Adresse samt Token in sein eigenes Logs\...notifications.log im
+Spielordner. Das Dienst-Token gilt nur vom eigenen PC aus.
+
+INTERNETZUGRIFFE
+
+SPT AUTH Host und die beiden Server-Mods sammeln keine Daten und haben keine Telemetrie.
+Nach außen verbindet sich nur der Host, und zwar mit
+api.github.com, und nur nach Klick auf "Jetzt prüfen" oder wenn du die Update-Suche beim Öffnen einschaltest.
+GitHub sieht dabei deine IP-Adresse sowie Name und Version des Programms.
+Der Mod-Abgleich gibt Dateien nur an Clients aus, die sich an deinem Server anmelden.
+
+DEINSTALLATION
+
+1. In den Einstellungen "Mit Windows starten" ausschalten und beim Zertifikat "Vertrauen entfernen" wählen,
+   falls du beides benutzt hast. Beides liegt außerhalb des SPT-Ordners.
+2. Server, Headless-Clients und Host beenden (auch im Infobereich).
+3. In SPT_Runtime löschen: SPT.Auth.Host.exe und alle Dateien, die mit "SptAuthHost"
+   oder "SptAuth-support" beginnen.
+4. Den Ordner user/mods/Authenticator löschen. Damit verschwinden auch Konten, Passwörter und Profilverlauf;
+   danach kann sich der offizielle SPT-Launcher wieder anmelden.
+5. Den Ordner user/mods/SptAuth.Server löschen (samt den Regeln für den Mod-Abgleich), aber nicht, wenn du
+   den Launcher SPT AUTH weiter nutzt.
+6. Im SPT-Ordner löschen: README-Host.txt und die Dateien LICENSE-SPT-AUTH*.txt. Den Ordner SptAuth-Backups
+   (oder deinen eigenen Sicherungsordner) nur, wenn du die Sicherungen nicht mehr brauchst.
+Profile bleiben erhalten. Selbst angelegte Headless-Ordner löschst du von Hand.
+
+======================================== ENGLISH ========================================
+
+INSTALLATION
+
+1. Stop the server.
+2. Extract the SPT_Runtime folder from the archive into the SPT folder (the one that contains SPT_Runtime)
+   and merge it with the existing SPT_Runtime.
+3. Open SPT_Runtime and run SPT.Auth.Host.exe.
+
+Do not extract the archive directly into SPT_Runtime.
+
+REQUIREMENTS
+
+- Windows x64 and the .NET 10 x64 runtime.
+- SPT 5.0: SPT.Auth.Host-<Version>.zip. SPT 4.1 from 4.1.6: SPT.Auth.Host-<Version>-SPT4.1.zip.
+- The included server mod user/mods/SptAuth.Server reads the commands and stops the server cleanly.
+  Without it there are no commands, and the server can only be ended by force.
+  It replaces an older SptAuth.Server from SPT AUTH 1.1.0; the launcher works with both.
+- The included server mod user/mods/Authenticator provides password protection, accounts and profile history
+  (see PASSWORD PROTECTION). An existing Authenticator is updated; accounts, passwords, settings and
+  profile history are kept.
+
+PASSWORD PROTECTION (Authenticator)
+
+Without it SPT knows no passwords: everyone who reaches the server can play any profile.
+- When you first open the host, it asks "Switch on password protection?". Recommended as soon as others play too.
+  If the Authenticator is already set up, the host does not ask and leaves the setting as it is.
+- Change it later in the settings under "Password protection"; it applies from the next server start.
+- With protection all players need the SPT AUTH launcher. The official SPT launcher cannot sign in.
+  Existing profiles get one-time setup codes in user/mods/Authenticator/data/setup-codes.txt; each player
+  uses one to set the first password.
+- Without protection the server behaves as without the mod; only the profile history and the block on
+  secret server files keep working.
+- After switching, click "Set up" once for every headless client.
+- If you start the server without the host and without an answer, the protection is on.
+All settings: user/mods/Authenticator/README.en.md.
+
+COMMANDS
+
+  help                    list all commands
+  status                  version, uptime, profiles, active, in raid (raid on 5.0 only)
+  players                 profiles with level, side and state
+  save                    save all profiles
+  stop                    save, then stop the server (if the save fails, it keeps running)
+  msg <profile|all> <text> system message to the mailbox
+  spt <profile> <command> SPT commando command for a player, e.g. spt Alice give <tpl> 10
+                          ("spt help" lists them; the reply is in the player's chat with "Commando")
+
+Profile history (Authenticator, also without password protection):
+  history <profile> [all] stored copies of a profile (newest 15, "all" lists every copy)
+  snapshot <profile|all>  store a copy now
+  rollback <profile> <n>  put a copy back (player offline; the current state is stored first)
+
+Accounts (Authenticator, only with password protection):
+  accounts                accounts with password, block and sessions
+  setupcode <profile>     new one-time setup code (only in the window, not in the log)
+  logout <profile>        end all sessions of an account
+  block / unblock <profile> block an account (ends its sessions) / unblock it
+
+Service tokens, e.g. for a Fika headless client (Authenticator, only with password protection):
+  servicetoken <profile> <ip[,ip]> [name]  new service token (only in the window, not in the log);
+                          replaces an older token of the same profile with the same name
+  servicetokens           service tokens without the token value
+  revoketokens <profile>  revoke all service tokens of a profile
+
+A profile is found by profile id, PMC nickname or account name.
+The commands also work in the server's normal console window.
+
+NOTES
+
+- Settings in SptAuthHost.json, server log in SptAuthHost-server.log (next to the exe).
+- One host per folder. A server started by another program is only shown, not controlled.
+- Closing while the server runs: with "Closing the window keeps the server running in the notification area"
+  (default) only the window goes away and the server keeps running; the notification icon opens it again,
+  its menu has Start, Stop, SIC and "Exit (save and stop server)".
+  Without that setting the host asks first and stops the server with a save.
+
+PLAYERS
+
+"Players" (while the server runs) lists all profiles with level and state (online, in raid, offline).
+For the selected player: send a system message; with password protection also the account
+(new setup code, end sessions, block/unblock) and the profile history (store a copy now, roll back to a
+copy, only while the player is offline). Every action asks first.
+A setup code appears once in its own window and is not written to any log.
+
+PERFORMANCE MONITOR
+
+A click on the state at the top left ("Running ›") slides out the performance monitor at the left of the
+console, a second click hides it again. The host remembers it.
+- Server: PID, uptime, CPU and RAM with the last 5 minutes as a graph and the peaks since the start.
+  The mouse on a graph shows the value at that moment.
+- Running headless clients (SPT 4.1): RAM and CPU per client.
+- This PC: CPU, RAM and free space on the server's drive.
+- Scheduled: next daily restart and next daily backup.
+CPU values are the share of the whole CPU of the PC (all cores = 100 %).
+
+SETTINGS (gear)
+
+- Desktop message on crash or restart: a small window at the bottom right, also while the host is in the
+  notification area. The status line also shows the server's RAM and CPU.
+- Start with Windows: a value under HKCU\Software\Microsoft\Windows\CurrentVersion\Run; the host then
+  starts in the notification area and starts the server. Switching it off removes the value.
+- Restart daily at HH:MM: X minutes and 1 minute before, all players get a message (English), then the host
+  saves and restarts the server. While a raid runs (detectable on 5.0 only) it waits 5 minutes, at most 6 times.
+- Certificate for the SIC: "Trust" adds user\certs\server.crt to "Trusted Root Certification Authorities"
+  of your Windows user (Windows asks once). The browser then opens https://127.0.0.1 and https://localhost
+  without a warning; the LAN address still warns. Windows then trusts everything signed with
+  user\certs\server.key: never give that file away, and use "Remove trust" before you delete the SPT install.
+- Updates: "Check now" compares host, launcher and Gift Code Lock with the releases on GitHub;
+  optionally also when the host opens. Without a click or the checkbox the host contacts nobody.
+  If the repository is private, it says the check is not possible.
+- "Mods" lists the installed mods as in the launcher: server (SPT_Runtime\user\mods) and client
+  (BepInEx\plugins in the game folder), with version and search. Display only, nothing is loaded.
+- "SIC" opens the running server's web console in the browser (address from http.json, with Fika from fika.jsonc).
+
+BACKUPS
+
+"Backups" (in the title bar) packs profiles, server mods with their data (accounts, profile history) and
+settings (SPT_Data\configs, host, launcher) into one ZIP and then checks it file by file.
+- "Back up now" also works while the server is running, it saves first. "Every day at HH:MM" does it on its own
+  while the host is running; a missed backup is made up for the next time it opens. "keep" only applies to
+  these daily backups, the host never deletes the ones you made by hand.
+- Folder: the default is SptAuth-Backups in the SPT folder. Another drive is better.
+- "Include client mods" adds BepInEx\plugins, patchers and config (the size is shown next to it).
+- "Restore..." asks which parts to bring back and replaces them completely. The server is stopped for this and
+  the current state is backed up first. If something goes wrong the old state stays. Accounts and passwords
+  belong to the server mods, they are then the ones of the day of the backup.
+- Not included: game files, sign-ins of the web console (user\credentials), certificates (user\certs), logs,
+  caches and empty folders.
+- The ZIP contains account data and keys of the mods: do not pass it on.
+
+MOD DIAGNOSIS
+
+"Mods", tab "Diagnosis" shows which mods did not load at the last start, why, and which folder they are in:
+server mods, client mods of this PC and every headless folder. If a server mod has problems, the "Mods" button
+shows a warning sign with the number after the start.
+- If a single server mod does not fit (wrong SPT version, another mod missing), SPT switches ALL server mods
+  off, including the password protection. If the protection was on, the host then stops the server at once,
+  otherwise everyone could open any profile. If it was off, the server keeps running and the host warns you:
+  do not play now, items of missing mods can damage profiles.
+- If a mod aborts the server start, the host ends the hanging server and names the mod.
+- "Support package..." creates SptAuth-support_<date>.zip in SPT_Runtime: logs, versions and mod lists for
+  someone who helps you. Tokens, setup codes, keys, profile ids, player names and network addresses are
+  removed. The host sends nothing. Look through the ZIP before you pass it on.
+
+MOD SYNC (replaces NarcoNet, players need SPT AUTH 1.2.0 or later)
+
+The server hands out the client mods of its own game folder (BepInEx\plugins and BepInEx\patchers next to
+SPT_Runtime). SPT AUTH syncs before every game start and shows files, size, speed and progress.
+- "Mod sync" (button at the top): hand out mods on/off, "Required for players" (no start without sync),
+  "Remove files the server does not have" (players are asked first, files go to a backup). The list has a
+  tick per mod for players and for headless. "Never handed out" takes patterns (one per line, * and **);
+  the sync never touches these files on clients either. Saving applies from the next sync on.
+- When a client syncs, the host shows it at the bottom right on its own (player, file, progress, speed).
+- With password protection only signed-in players get files, without it only clients with an existing
+  profile. Nothing from SPT_Runtime, user, BepInEx\core or the SPT core (BepInEx\plugins\spt or sptushonka) is ever handed out, and nothing is uploaded.
+- The rules are in user\mods\SptAuth.Server\sync.json. On first start the server takes over the
+  exclusions of an existing NarcoNet config.yaml.
+- Switching from NarcoNet: install SPT AUTH and start the server once while NarcoNet is still there (it then
+  takes over NarcoNet's exclusions). Then stop the server and remove user\mods\NarcoNet-Server and the
+  NarcoNet folder under BepInEx\plugins from the game folder. The next sync then removes NarcoNet from players (with backup) and
+  from the headless folders.
+
+HEADLESS CLIENTS (SPT 4.1 with Fika only)
+
+The "Headless" button appears when user\mods\fika-server exists. Every Fika headless profile gets a card
+with its state (off, preparing, game loading, ready, in raid with player count, running elsewhere), RAM and
+CPU, and Start, Stop, Restart, Log.
+- A headless needs its own game folder (game with Fika and Fika.Headless, without graphics mods such as
+  Amands's Graphics, plus FikaHeadlessManager.exe). "Choose folder..." takes an existing game folder; for an
+  empty folder the host offers to put a copy there. "New folder" copies this client's folder, or, if it has
+  none yet, another client's (<folder>-2, -3 ...): program files, BepInEx and settings
+  are copied, the large game data are hard links (no extra space, same drive required). Logs, the server
+  folder and HeadlessConfig.json are not taken over. Before every start the host syncs the folder's mods
+  (profile headless, see Mod sync); only after a game update delete the copy and create it again.
+- "Set up": with password protection creates a service token valid only from 127.0.0.1 and writes it
+  with the server address into HeadlessConfig.json of the folder. The token is only in that file. Without
+  password protection the host writes the profile id instead.
+- "Add headless profile" lets Fika create another profile and raises headless.profiles.amount in
+  fika.jsonc to at least the number of profiles.
+- Start: the host lets FikaHeadlessManager.exe --prepare patch the game folder and download the bundles,
+  then starts the game itself (no graphics). "Start with the server" (per profile) starts the headless
+  clients once the server is ready; stopping the server stops them too. "Restart when a client ends"
+  restarts an ended headless after 5 seconds (if it ends more than 3 times shortly after starting, the host
+  gives up). Fika itself ends a headless after "Fika restarts a client after N raids"
+  (restartAfterAmountOfRaids, applies after a server restart).
+- Stopping a headless with players in its raid asks first.
+- "Rename" gives a headless profile a name such as "SPT-Server #1" (alias in fika.jsonc,
+  headless.profiles.aliases). Fika shows it to players when they pick a headless host; it applies after a
+  server restart. Leave it empty to go back to "headless_...".
+
+HOW MANY HEADLESS CLIENTS ON ONE PC?
+Fika sets no limit, RAM and CPU do. Measured idle (SPT and Fika only): about 2.7 GB RAM per headless.
+In a raid with many mods and bots roughly 6 to 10 GB per headless (estimate). Rule of thumb: 1 on the PC
+you also play on; 2 to 3 on a dedicated server with 32 GB. The status line shows count and RAM of all.
+Note: the game writes the notifier address including the token into its own Logs\...notifications.log in
+the game folder. The service token only works from the same PC.
+
+NETWORK ACCESS
+
+SPT AUTH Host and both server mods collect no data and have no telemetry. Only the host connects
+to the outside, to api.github.com, and only after a click
+on "Check now" or when you switch on the update check at start. GitHub then sees your IP address and the name
+and version of the program.
+Mod sync hands out files only to clients that sign in to your server.
+
+UNINSTALL
+
+1. In the settings switch off "Start with Windows" and choose "Remove trust" for the certificate, if you used
+   them. Both are stored outside the SPT folder.
+2. Close the server, the headless clients and the host (also in the notification area).
+3. In SPT_Runtime delete SPT.Auth.Host.exe and all files whose names start with "SptAuthHost" or
+   "SptAuth-support".
+4. Delete the folder user/mods/Authenticator. This also removes accounts, passwords and the profile history;
+   the official SPT launcher can sign in again afterwards.
+5. Delete the folder user/mods/SptAuth.Server (including the mod sync rules), but not if you keep using the
+   SPT AUTH launcher.
+6. In the SPT folder delete README-Host.txt and the files LICENSE-SPT-AUTH*.txt. Delete the folder
+   SptAuth-Backups (or your own backup folder) only if you no longer need the backups.
+Profiles are kept. Headless folders you created have to be deleted by hand.
+
+SPT AUTH is a fork. Please do not report its bugs to the original projects.
+
+==================================== LINKS / LICENSE ====================================
+
+SPT AUTH Host ist ein eigenes Programm, nutzt aber Design, Logo und Mod-Erkennung des Launchers SPT AUTH,
+eines Forks von SPT Echo (ahav4ik), basierend auf dem SPT Live-style Launcher (ZHSsh).
+SPT AUTH Host is a separate program, but uses the design, logo and mod detection of the SPT AUTH launcher,
+a fork of SPT Echo (ahav4ik), based on the SPT Live-style Launcher (ZHSsh).
+
+Original SPT Echo:
+https://github.com/ahav4ik/spt-echo-launcher
+
+SPT Live-style Launcher (ZHSsh):
+https://github.com/ZhsSHBear/spt-live-launcher.
+
+MIT License, original copyright notice preserved: LICENSE-SPT-AUTH.txt
+Bundled libraries: LICENSE-SPT-AUTH-ThirdParty.txt

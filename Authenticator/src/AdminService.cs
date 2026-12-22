@@ -1,0 +1,150 @@
+using System.Globalization;
+using SPTarkov.Common.Models.Logging;
+using SPTarkov.DI.Annotations;
+using SPTarkov.Server.Core.Servers;
+
+namespace Authenticator;
+
+public sealed record AdminOverview(
+    bool Enabled,
+    bool AllowRegistration,
+    bool AllowPasswordReset,
+    bool BindSessionToIp,
+    List<AccountInfo> Accounts,
+    List<SessionState> Sessions,
+    List<ServiceToken> ServiceTokens,
+    List<AuditEntry> Audit);
+
+/// <summary>
+/// Everything the SIC admin page reads or changes. Every change is written to the audit table with the
+/// SIC user who made it. Setup codes created here are shown once on the page and never stored in plain text.
+/// </summary>
+[Injectable(InjectionType.Singleton)]
+public sealed class AdminService(AuthSettings settings, AuthStore store, Sessions sessions, SaveServer saves, ISptLogger<AdminService> logger)
+{
+    public const int AuditRows = 150;
+
+    public HistoryOptions HistoryOptions => settings.Options.ProfileHistory;
+
+    public AdminOverview Load()
+    {
+        var options = settings.Options;
+        if (options.Enabled)
+        {
+            // profiles created while the server runs (e.g. in the SIC) appear without a restart
+            store.SyncAccounts(ReadProfiles());
+            sessions.LoadFromStore();
+        }
+        return new AdminOverview(
+            options.Enabled,
+            options.AllowRegistration,
+            options.AllowPasswordReset,
+            options.BindSessionToIp,
+            store.GetAccountInfos(),
+            options.Enabled ? sessions.Active() : [],
+            options.Enabled ? sessions.ServiceTokens() : [],
+            store.GetAudit(AuditRows));
+    }
+
+    /// <summary>New one-time setup code for an enabled account; replaces any older code of that account.</summary>
+    public (string Code, DateTime ExpiresUtc)? IssueSetupCode(string profileId, string admin, string via = "SIC")
+    {
+        if (store.GetAccount(profileId) is not { Disabled: false } account)
+        {
+            return null;
+        }
+        string code = SetupCodes.Create();
+        var expires = DateTime.UtcNow.AddHours(settings.Options.SetupCodeHours);
+        store.ReplaceSetupCode(account.ProfileId, SetupCodes.Hash(code), expires);
+        store.Audit("setup_code_issued", account.ProfileId, account.Username, null, via + ": " + admin);
+        logger.Warning($"[Authenticator] {via} user '{admin}' issued a setup code for '{account.Username}' (valid until {expires.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}).");
+        return (code, expires);
+    }
+
+    public bool RevokeSessions(string profileId, string admin, string via = "SIC")
+    {
+        if (store.GetAccount(profileId) is not { } account)
+        {
+            return false;
+        }
+        sessions.RevokeAll(account.ProfileId);
+        store.Audit("sessions_revoked", account.ProfileId, account.Username, null, via + ": " + admin);
+        logger.Info($"[Authenticator] {via} user '{admin}' ended all sessions of '{account.Username}'.");
+        return true;
+    }
+
+    /// <summary>Blocks or unblocks an account. Blocking ends its sessions at once, so the game is cut off too.</summary>
+    public bool SetBlocked(string profileId, bool blocked, string admin, string via = "SIC")
+    {
+        if (store.GetAccount(profileId) is not { } account)
+        {
+            return false;
+        }
+        store.SetDisabled(account.ProfileId, blocked);
+        if (blocked)
+        {
+            sessions.RevokeAll(account.ProfileId);
+            sessions.RevokeServicesOf(account.ProfileId);
+        }
+        store.Audit(blocked ? "account_blocked" : "account_unblocked", account.ProfileId, account.Username, null, via + ": " + admin);
+        logger.Warning($"[Authenticator] {via} user '{admin}' {(blocked ? "blocked" : "unblocked")} '{account.Username}'.");
+        return true;
+    }
+
+    public const int MaxServiceIps = 8;
+
+    /// <summary>
+    /// New service token for an unattended client (e.g. a Fika headless client) of an enabled account. Needs at
+    /// least one fixed address; the token is returned once and only its hash is stored.
+    /// </summary>
+    public (string? Token, string? Error) IssueServiceToken(string profileId, string label, string addresses, string admin, string via = "SIC")
+    {
+        if (store.GetAccount(profileId) is not { Disabled: false } account)
+        {
+            return (null, "failed");
+        }
+        var ips = new List<string>();
+        foreach (var part in addresses.Split([',', ' ', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!System.Net.IPAddress.TryParse(part, out var ip))
+            {
+                return (null, "service-bad-ip");
+            }
+            ip = ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip;
+            if (!ips.Contains(ip.ToString()))
+            {
+                ips.Add(ip.ToString());
+            }
+        }
+        if (ips.Count is 0 or > MaxServiceIps)
+        {
+            return (null, "service-bad-ip");
+        }
+        string name = string.IsNullOrWhiteSpace(label) ? "service" : label.Trim();
+        name = name.Length > 40 ? name[..40] : name;
+
+        string token = sessions.IssueService(account.ProfileId, name, ips);
+        store.Audit("service_token_issued", account.ProfileId, account.Username, null, $"{via}: {admin}; {name}; {string.Join(",", ips)}");
+        logger.Warning($"[Authenticator] {via} user '{admin}' issued service token '{name}' for '{account.Username}', valid from {string.Join(", ", ips)}.");
+        return (token, null);
+    }
+
+    public bool RevokeServiceToken(string tokenHash, string admin, string via = "SIC")
+    {
+        if (sessions.RevokeService(tokenHash) is not { } removed)
+        {
+            return false;
+        }
+        var account = store.GetAccount(removed.ProfileId);
+        store.Audit("service_token_revoked", removed.ProfileId, account?.Username, null, $"{via}: {admin}; {removed.Label}");
+        logger.Info($"[Authenticator] {via} user '{admin}' revoked service token '{removed.Label}' of '{account?.Username ?? removed.ProfileId}'.");
+        return true;
+    }
+
+    private Dictionary<string, string> ReadProfiles()
+    {
+        return saves.GetProfiles()
+            .Where(p => !string.IsNullOrEmpty(p.Value.ProfileInfo?.Username))
+            .ToDictionary(p => p.Key.ToString(), p => p.Value.ProfileInfo!.Username!);
+    }
+}

@@ -1,0 +1,7 @@
+<Project>
+  <!-- One version for SPT AUTH: launcher, host, SptAuth.Server and Authenticator. The Forge requires equal version numbers within a package.
+       Metadata.Version of both server mods (SaveConfirmation.cs, Authenticator/src/Metadata.cs) repeats it as text; their build fails if it differs. -->
+  <PropertyGroup>
+    <SptAuthVersion>1.8.0</SptAuthVersion>
+  </PropertyGroup>
+</Project>

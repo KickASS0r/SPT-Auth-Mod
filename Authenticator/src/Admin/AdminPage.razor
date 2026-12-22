@@ -1,0 +1,592 @@
+@page "/authenticator"
+@attribute [Authorize(Policy = "Administrator")]
+@using SPTarkov.Server.Web.Layout
+@using SPTarkov.Server.Web.Services
+@layout BaseMudBlazorLayout
+@inject AdminService Admin
+@inject ProfileHistory History
+@inject WebLocalizationService WebLocalization
+
+<PageTitle>@T("title")</PageTitle>
+
+<style>
+    .auth-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+    .auth-tag-off { background: #2a0f12; color: #fca5a5; }
+    .auth-tag-ok { background: #0c2416; color: #86efac; }
+    .auth-code { font-size: 22px; letter-spacing: 2px; user-select: all; margin: 6px 0; }
+    .auth-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .auth-confirm span { flex: 1 1 280px; }
+    .auth-note { margin-top: 4px; }
+    .auth-table-wrap { overflow-x: auto; }
+</style>
+
+<div class="sic-page">
+    <main class="sic-main">
+        <header class="sic-header">
+            <div class="sic-header-text">
+                <h1 class="sic-h1">@T("title")</h1>
+                <p class="sic-lead">@T("lead")</p>
+            </div>
+            <button type="button" class="sic-btn" @onclick="Reload">@T("refresh")</button>
+        </header>
+
+        @if (_view is null)
+        {
+            <p class="sic-muted">…</p>
+        }
+        else
+        {
+            @if (!_view.Enabled)
+            {
+                <div class="sic-alert" role="alert">@T("disabled-alert")</div>
+            }
+
+            <section class="sic-grid sic-grid-4">
+                <div class="sic-card">
+                    <div class="sic-stat-label">@T("stat-accounts")</div>
+                    <div class="sic-stat-value">@_view.Accounts.Count</div>
+                    <div class="sic-stat-note">@F("stat-accounts-note", _view.Accounts.Count(a => a.HasPassword), _view.Accounts.Count(a => !a.HasPassword && !a.Disabled))</div>
+                </div>
+                <div class="sic-card">
+                    <div class="sic-stat-label">@T("stat-blocked")</div>
+                    <div class="sic-stat-value">@_view.Accounts.Count(a => a.Disabled)</div>
+                    <div class="sic-stat-note">@T("stat-blocked-note")</div>
+                </div>
+                <div class="sic-card">
+                    <div class="sic-stat-label">@T("stat-sessions")</div>
+                    <div class="sic-stat-value">@_view.Sessions.Count</div>
+                    <div class="sic-stat-note">@T(_view.BindSessionToIp ? "stat-sessions-note-ip" : "stat-sessions-note-any")</div>
+                </div>
+                <div class="sic-card">
+                    <div class="sic-stat-label">@T("stat-rules")</div>
+                    <div class="sic-stat-note">@T("rule-register"): <strong>@T(_view.AllowRegistration ? "on" : "off")</strong></div>
+                    <div class="sic-stat-note">@T("rule-reset"): <strong>@T(_view.AllowPasswordReset ? "on" : "off")</strong></div>
+                </div>
+            </section>
+
+            @if (_issued is { } issued)
+            {
+                <div class="sic-alert sic-alert-info" role="status">
+                    <strong>@F("code-title", issued.Username)</strong>
+                    <div class="auth-code sic-mono">@issued.Code</div>
+                    <div>@F("code-note", Time(issued.ExpiresUtc))</div>
+                    <button type="button" class="sic-btn sic-btn-small auth-note" @onclick="() => _issued = null">@T("code-hide")</button>
+                </div>
+            }
+
+            @if (_issuedService is { } service)
+            {
+                <div class="sic-alert sic-alert-info" role="status">
+                    <strong>@F("service-title", service.Label, service.Username)</strong>
+                    <div class="auth-code sic-mono">@service.Token</div>
+                    <div>@F("service-note", service.Ips)</div>
+                    <button type="button" class="sic-btn sic-btn-small auth-note" @onclick="() => _issuedService = null">@T("code-hide")</button>
+                </div>
+            }
+
+            @if (_pending is { } pending)
+            {
+                <div class="sic-alert" role="alertdialog">
+                    <div class="auth-confirm">
+                        <span>@(pending.Action == PendingAction.Rollback
+                            ? F("confirm-rollback", pending.Username, pending.Copy, pending.Detail ?? "")
+                            : F(pending.Action switch { PendingAction.Block => "confirm-block", PendingAction.Revoke => "confirm-revoke", PendingAction.RevokeToken => "confirm-revoke-token", _ => "confirm-code" }, pending.Username))</span>
+                        <button type="button" class="sic-btn sic-btn-small sic-btn-primary" @onclick="Confirm">@T("yes")</button>
+                        <button type="button" class="sic-btn sic-btn-small" @onclick="() => _pending = null">@T("cancel")</button>
+                    </div>
+                </div>
+            }
+
+            @if (_message is not null)
+            {
+                <div class="sic-alert sic-alert-info" role="status">@_message</div>
+            }
+
+            <nav class="sic-tabs" role="tablist">
+                <button type="button" role="tab" aria-selected="@(_tab == Tab.Accounts)" class="@TabClass(Tab.Accounts)" @onclick="() => _tab = Tab.Accounts">@T("tab-accounts") (@_view.Accounts.Count)</button>
+                <button type="button" role="tab" aria-selected="@(_tab == Tab.Sessions)" class="@TabClass(Tab.Sessions)" @onclick="() => _tab = Tab.Sessions">@T("tab-sessions") (@_view.Sessions.Count)</button>
+                <button type="button" role="tab" aria-selected="@(_tab == Tab.Services)" class="@TabClass(Tab.Services)" @onclick="() => _tab = Tab.Services">@T("tab-services") (@_view.ServiceTokens.Count)</button>
+                <button type="button" role="tab" aria-selected="@(_tab == Tab.History)" class="@TabClass(Tab.History)" @onclick="OpenHistory">@T("tab-history")</button>
+                <button type="button" role="tab" aria-selected="@(_tab == Tab.Audit)" class="@TabClass(Tab.Audit)" @onclick="() => _tab = Tab.Audit">@T("tab-audit")</button>
+            </nav>
+
+            <section class="sic-section">
+                @switch (_tab)
+                {
+                    case Tab.Accounts:
+                        @if (_view.Accounts.Count == 0)
+                        {
+                            <p class="sic-muted">@T("none")</p>
+                        }
+                        else
+                        {
+                            <div class="auth-table-wrap">
+                                <table class="sic-table">
+                                    <thead>
+                                        <tr>
+                                            <th>@T("col-user")</th>
+                                            <th>@T("col-state")</th>
+                                            <th>@T("col-password")</th>
+                                            <th>@T("col-last")</th>
+                                            <th>@T("col-sessions")</th>
+                                            <th>@T("col-actions")</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var account in _view.Accounts)
+                                        {
+                                            var sessionCount = _view.Sessions.Count(s => s.ProfileId == account.ProfileId);
+                                            <tr>
+                                                <td>@account.Username</td>
+                                                <td><span class="@(account.Disabled ? "sic-tag auth-tag-off" : "sic-tag auth-tag-ok")">@T(account.Disabled ? "state-blocked" : "state-active")</span></td>
+                                                <td class="sic-muted">
+                                                    @T(account.HasPassword ? "pw-set" : "pw-none")
+                                                    @if (account.HasPassword && account.PasswordChangedUtc is { } changed)
+                                                    {
+                                                        <span class="sic-faint">@Time(changed)</span>
+                                                    }
+                                                    @if (account.SetupCodeExpiresUtc is { } codeUntil)
+                                                    {
+                                                        <div class="sic-faint">@F("pw-code", Time(codeUntil))</div>
+                                                    }
+                                                </td>
+                                                <td class="sic-muted">@Time(account.LastSignInUtc)</td>
+                                                <td>@sessionCount</td>
+                                                <td>
+                                                    <div class="auth-actions">
+                                                        @if (!account.Disabled)
+                                                        {
+                                                            <button type="button" class="sic-btn sic-btn-small" disabled="@(!_view.Enabled)" @onclick="() => Ask(PendingAction.Code, account)">@T("act-code")</button>
+                                                        }
+                                                        <button type="button" class="sic-btn sic-btn-small" disabled="@(sessionCount == 0)" @onclick="() => Ask(PendingAction.Revoke, account)">@T("act-revoke")</button>
+                                                        @if (account.Disabled)
+                                                        {
+                                                            <button type="button" class="sic-btn sic-btn-small" @onclick="() => Unblock(account)">@T("act-unblock")</button>
+                                                        }
+                                                        else
+                                                        {
+                                                            <button type="button" class="sic-btn sic-btn-small sic-btn-danger-outline" @onclick="() => Ask(PendingAction.Block, account)">@T("act-block")</button>
+                                                        }
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                        <p class="sic-faint">@T("remove-note")</p>
+                        break;
+
+                    case Tab.Sessions:
+                        @if (_view.Sessions.Count == 0)
+                        {
+                            <p class="sic-muted">@T("none")</p>
+                        }
+                        else
+                        {
+                            <div class="auth-table-wrap">
+                                <table class="sic-table">
+                                    <thead>
+                                        <tr>
+                                            <th>@T("col-user")</th>
+                                            <th>@T("col-address")</th>
+                                            <th>@T("col-started")</th>
+                                            <th>@T("col-seen")</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var session in _view.Sessions)
+                                        {
+                                            <tr>
+                                                <td>@NameOf(session.ProfileId)</td>
+                                                <td class="sic-mono">@session.Ip</td>
+                                                <td class="sic-muted">@Time(session.CreatedUtc)</td>
+                                                <td class="sic-muted">@Time(session.LastSeenUtc)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                        <p class="sic-faint">@T("sessions-note")</p>
+                        break;
+
+                    case Tab.Services:
+                        <p class="sic-muted">@T("services-lead")</p>
+                        <div class="auth-confirm">
+                            <label>@T("service-account")
+                                <select class="sic-input" @bind="_serviceProfile" disabled="@(!_view.Enabled)">
+                                    <option value="">–</option>
+                                    @foreach (var account in _view.Accounts.Where(a => !a.Disabled))
+                                    {
+                                        <option value="@account.ProfileId">@account.Username</option>
+                                    }
+                                </select>
+                            </label>
+                            <label>@T("service-label") <input class="sic-input" maxlength="40" @bind="_serviceLabel" placeholder="headless" /></label>
+                            <label>@T("service-ips") <input class="sic-input" maxlength="300" @bind="_serviceIps" placeholder="127.0.0.1" /></label>
+                            <button type="button" class="sic-btn sic-btn-small sic-btn-primary" disabled="@(!_view.Enabled || string.IsNullOrEmpty(_serviceProfile))" @onclick="CreateService">@T("service-create")</button>
+                        </div>
+                        @if (_view.ServiceTokens.Count == 0)
+                        {
+                            <p class="sic-muted">@T("none")</p>
+                        }
+                        else
+                        {
+                            <div class="auth-table-wrap">
+                                <table class="sic-table">
+                                    <thead>
+                                        <tr>
+                                            <th>@T("col-label")</th>
+                                            <th>@T("col-user")</th>
+                                            <th>@T("col-ips")</th>
+                                            <th>@T("col-created")</th>
+                                            <th>@T("col-used")</th>
+                                            <th>@T("col-actions")</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var token in _view.ServiceTokens)
+                                        {
+                                            <tr>
+                                                <td>@token.Label</td>
+                                                <td>@NameOf(token.ProfileId)</td>
+                                                <td class="sic-mono">@string.Join(", ", token.AllowedIps)</td>
+                                                <td class="sic-muted">@Time(token.CreatedUtc)</td>
+                                                <td class="sic-muted">@Time(token.LastUsedUtc)</td>
+                                                <td>
+                                                    <div class="auth-actions">
+                                                        <button type="button" class="sic-btn sic-btn-small sic-btn-danger-outline" @onclick="() => AskRevokeToken(token)">@T("act-revoke-token")</button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                        <p class="sic-faint">@T("services-note")</p>
+                        break;
+
+                    case Tab.History:
+                        <p class="sic-muted">@T("history-lead")</p>
+                        @if (!History.Enabled)
+                        {
+                            <div class="sic-alert" role="alert">@T("history-off")</div>
+                        }
+                        <div class="auth-confirm">
+                            <label>@T("history-profile")
+                                <select class="sic-input" @bind="_historyProfile" @bind:after="LoadHistory">
+                                    <option value="">–</option>
+                                    @foreach (var (id, name) in _historyProfiles)
+                                    {
+                                        <option value="@id">@name</option>
+                                    }
+                                </select>
+                            </label>
+                            @if (!string.IsNullOrEmpty(_historyProfile))
+                            {
+                                var blocker = History.Blocker(_historyProfile);
+                                <span class="@(blocker is null ? "sic-tag auth-tag-ok" : "sic-tag auth-tag-off")">@T(blocker is null ? "history-offline" : "herr-" + blocker)</span>
+                                <button type="button" class="sic-btn sic-btn-small" disabled="@(!History.Enabled || _busy)" @onclick="TakeSnapshot">@T("history-snapshot")</button>
+                            }
+                        </div>
+                        @if (!string.IsNullOrEmpty(_historyProfile))
+                        {
+                            @if (_snapshots.Count == 0)
+                            {
+                                <p class="sic-muted">@T("none")</p>
+                            }
+                            else
+                            {
+                                var locked = History.Blocker(_historyProfile) is not null;
+                                <div class="auth-table-wrap">
+                                    <table class="sic-table">
+                                        <thead>
+                                            <tr>
+                                                <th>@T("col-copy")</th>
+                                                <th>@T("col-time")</th>
+                                                <th>@T("col-reason")</th>
+                                                <th>@T("col-level")</th>
+                                                <th>@T("col-items")</th>
+                                                <th>@T("col-roubles")</th>
+                                                <th>@T("col-actions")</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var copy in _snapshots)
+                                            {
+                                                <tr>
+                                                    <td class="sic-mono">#@copy.Id</td>
+                                                    <td class="sic-muted">@Time(copy.TimeUtc, seconds: true)</td>
+                                                    <td>@T("reason-" + copy.Reason)@if (copy.By is { } by){<span class="sic-faint"> · @by</span>}</td>
+                                                    <td>@(copy.Level?.ToString(CultureInfo.InvariantCulture) ?? "–")</td>
+                                                    <td>@copy.Items</td>
+                                                    <td>@copy.Roubles.ToString("N0", CultureInfo.CurrentCulture)</td>
+                                                    <td>
+                                                        <div class="auth-actions">
+                                                            <button type="button" class="sic-btn sic-btn-small sic-btn-danger-outline" disabled="@(locked || !History.Enabled || _busy)" @onclick="() => AskRollback(copy)">@T("act-rollback")</button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                        }
+                        <p class="sic-faint">@F("history-note", _historyOptions.KeepLast, _historyOptions.KeepDailyDays, _historyCount, Size(_historyBytes))</p>
+                        break;
+
+                    default:
+                        @if (_view.Audit.Count == 0)
+                        {
+                            <p class="sic-muted">@T("none")</p>
+                        }
+                        else
+                        {
+                            <div class="auth-table-wrap">
+                                <table class="sic-table">
+                                    <thead>
+                                        <tr>
+                                            <th>@T("col-time")</th>
+                                            <th>@T("col-event")</th>
+                                            <th>@T("col-user")</th>
+                                            <th>@T("col-address")</th>
+                                            <th>@T("col-detail")</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var entry in _view.Audit)
+                                        {
+                                            <tr>
+                                                <td class="sic-muted">@Time(entry.TimeUtc, seconds: true)</td>
+                                                <td>@AdminText.Event(entry.Event, _german)</td>
+                                                <td>@entry.Username</td>
+                                                <td class="sic-mono">@entry.Ip</td>
+                                                <td class="sic-muted">@entry.Detail</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                        <p class="sic-faint">@F("audit-note", AdminService.AuditRows)</p>
+                        break;
+                }
+            </section>
+        }
+    </main>
+</div>
+
+@code {
+    private enum Tab { Accounts, Sessions, Services, History, Audit }
+    private enum PendingAction { Code, Revoke, Block, RevokeToken, Rollback }
+    // for RevokeToken: ProfileId holds the token hash, Username the token's display name; for Rollback: Copy and its time in Detail
+    private sealed record Pending(PendingAction Action, string ProfileId, string Username, long Copy = 0, string? Detail = null);
+    private sealed record IssuedCode(string Username, string Code, DateTime ExpiresUtc);
+    private sealed record IssuedService(string Username, string Label, string Token, string Ips);
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthState { get; set; }
+
+    private AdminOverview? _view;
+    private Tab _tab = Tab.Accounts;
+    private Pending? _pending;
+    private IssuedCode? _issued;
+    private IssuedService? _issuedService;
+    private string _serviceProfile = string.Empty;
+    private string _serviceLabel = string.Empty;
+    private string _serviceIps = "127.0.0.1";
+    private string? _message;
+    private bool _german;
+    private string _admin = "?";
+    private string _historyProfile = string.Empty;
+    private List<(string Id, string Name)> _historyProfiles = [];
+    private List<ProfileSnapshot> _snapshots = [];
+    private HistoryOptions _historyOptions = new();
+    private int _historyCount;
+    private long _historyBytes;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _german = WebLocalization.ServerLocale.StartsWith("de", StringComparison.OrdinalIgnoreCase);
+        if (AuthState is not null)
+        {
+            var state = await AuthState;
+            _admin = state.User.Identity?.Name ?? "?";
+        }
+        _view = Admin.Load();
+    }
+
+    private void Reload()
+    {
+        _pending = null;
+        _message = null;
+        _view = Admin.Load();
+        ForgetRevokedServiceToken();
+        if (_tab == Tab.History)
+        {
+            OpenHistory();
+        }
+    }
+
+    // a token shown once must not stay on screen after it was revoked (directly or by blocking its account)
+    private void ForgetRevokedServiceToken()
+    {
+        if (_issuedService is { } shown && _view is { } view
+            && !view.ServiceTokens.Any(t => t.TokenHash == Sessions.Hash(shown.Token)))
+        {
+            _issuedService = null;
+        }
+    }
+
+    private void Ask(PendingAction action, AccountInfo account)
+    {
+        _message = null;
+        _pending = new Pending(action, account.ProfileId, account.Username);
+    }
+
+    private async Task Confirm()
+    {
+        if (_pending is not { } pending)
+        {
+            return;
+        }
+        _pending = null;
+        switch (pending.Action)
+        {
+            case PendingAction.Rollback:
+                _busy = true;
+                try
+                {
+                    var (undo, error) = await History.RollbackAsync(pending.ProfileId, pending.Copy, "SIC: " + _admin);
+                    _message = undo is { } before ? F("done-rollback", pending.Username, pending.Copy, before) : T("herr-" + (error ?? "failed"));
+                }
+                finally
+                {
+                    _busy = false;
+                }
+                LoadHistory();
+                break;
+            case PendingAction.Code:
+                var issued = Admin.IssueSetupCode(pending.ProfileId, _admin);
+                _issued = issued is { } made ? new IssuedCode(pending.Username, made.Code, made.ExpiresUtc) : null;
+                _message = issued is null ? T("failed") : null;
+                break;
+            case PendingAction.Revoke:
+                _message = Admin.RevokeSessions(pending.ProfileId, _admin) ? F("done-revoke", pending.Username) : T("failed");
+                break;
+            case PendingAction.Block:
+                _message = Admin.SetBlocked(pending.ProfileId, true, _admin) ? F("done-block", pending.Username) : T("failed");
+                break;
+            case PendingAction.RevokeToken:
+                _message = Admin.RevokeServiceToken(pending.ProfileId, _admin) ? F("done-revoke-token", pending.Username) : T("failed");
+                break;
+        }
+        _view = Admin.Load();
+        ForgetRevokedServiceToken();
+    }
+
+    private void AskRevokeToken(ServiceToken token)
+    {
+        _message = null;
+        _pending = new Pending(PendingAction.RevokeToken, token.TokenHash, $"{token.Label} ({NameOf(token.ProfileId)})");
+    }
+
+    private void CreateService()
+    {
+        _pending = null;
+        _message = null;
+        string username = NameOf(_serviceProfile);
+        var (token, error) = Admin.IssueServiceToken(_serviceProfile, _serviceLabel, _serviceIps, _admin);
+        if (token is null)
+        {
+            _message = T(error ?? "failed");
+        }
+        else
+        {
+            _view = Admin.Load();
+            var created = _view.ServiceTokens.LastOrDefault();
+            _issuedService = new IssuedService(username, created?.Label ?? _serviceLabel, token, string.Join(", ", created?.AllowedIps ?? []));
+            _serviceLabel = string.Empty;
+            return;
+        }
+        _view = Admin.Load();
+    }
+
+    private void OpenHistory()
+    {
+        _tab = Tab.History;
+        _pending = null;
+        _historyProfiles = History.Profiles();
+        if (!_historyProfiles.Any(p => p.Id == _historyProfile))
+        {
+            _historyProfile = string.Empty;
+        }
+        LoadHistory();
+    }
+
+    private static string Size(long bytes) => bytes < 1048576
+        ? (bytes / 1024d).ToString("0", CultureInfo.CurrentCulture) + " KB"
+        : (bytes / 1048576d).ToString("0.0", CultureInfo.CurrentCulture) + " MB";
+
+    private void LoadHistory()
+    {
+        _historyOptions = Admin.HistoryOptions;
+        var totals = History.Totals();
+        _historyCount = totals.Values.Sum(t => t.Count);
+        _historyBytes = totals.Values.Sum(t => t.Bytes);
+        _snapshots = string.IsNullOrEmpty(_historyProfile) ? [] : History.List(_historyProfile);
+    }
+
+    private void AskRollback(ProfileSnapshot copy)
+    {
+        _message = null;
+        string name = _historyProfiles.FirstOrDefault(p => p.Id == copy.ProfileId).Name ?? copy.ProfileId;
+        _pending = new Pending(PendingAction.Rollback, copy.ProfileId, name, copy.Id, Time(copy.TimeUtc, seconds: true));
+    }
+
+    private async Task TakeSnapshot()
+    {
+        _pending = null;
+        _busy = true;
+        try
+        {
+            var (copy, error) = await History.SnapshotAsync(_historyProfile, "SIC: " + _admin);
+            _message = copy is { } made ? F("done-snapshot", made) : T("herr-" + (error ?? "failed"));
+        }
+        finally
+        {
+            _busy = false;
+        }
+        LoadHistory();
+    }
+
+    private void Unblock(AccountInfo account)
+    {
+        _pending = null;
+        _message = Admin.SetBlocked(account.ProfileId, false, _admin) ? F("done-unblock", account.Username) : T("failed");
+        _view = Admin.Load();
+    }
+
+    private string NameOf(string profileId)
+    {
+        return _view?.Accounts.FirstOrDefault(a => a.ProfileId == profileId)?.Username ?? "?";
+    }
+
+    private string TabClass(Tab tab) => tab == _tab ? "sic-tab sic-tab-active" : "sic-tab";
+
+    private string T(string key) => AdminText.Get(key, _german);
+
+    private string F(string key, params object[] args) => string.Format(CultureInfo.CurrentCulture, T(key), args);
+
+    private string Time(DateTime? utc, bool seconds = false)
+    {
+        return utc is { } value
+            ? value.ToLocalTime().ToString(seconds ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+            : T("never");
+    }
+}

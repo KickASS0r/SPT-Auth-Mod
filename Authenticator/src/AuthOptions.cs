@@ -1,0 +1,175 @@
+using System.Text.Json;
+using SPTarkov.Common.Models.Logging;
+using SPTarkov.DI.Annotations;
+
+namespace Authenticator;
+
+/// <summary>Settings in user/mods/Authenticator/config.json. Every value has a safe default.</summary>
+public sealed class AuthOptions
+{
+    /// <summary>false = the mod does nothing at all, the server behaves as without it</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>New players may create a profile with a password themselves</summary>
+    public bool AllowRegistration { get; set; } = true;
+
+    /// <summary>"Forgot password" in the launcher creates a setup code for the server operator</summary>
+    public bool AllowPasswordReset { get; set; } = true;
+
+    /// <summary>A session token only works from the IP it was issued to</summary>
+    public bool BindSessionToIp { get; set; } = true;
+
+    /// <summary>Session ends after this long without any request</summary>
+    public int SessionIdleMinutes { get; set; } = 240;
+
+    /// <summary>Session ends this long after login, regardless of activity</summary>
+    public int SessionMaxHours { get; set; } = 24;
+
+    /// <summary>Setup codes (first password or password reset) stay valid this long</summary>
+    public int SetupCodeHours { get; set; } = 72;
+
+    public int MinPasswordLength { get; set; } = 8;
+
+    /// <summary>
+    /// Server WebSocket paths that other mods open without any sign-in and that may stay anonymous (exact path,
+    /// trailing slash ignored). Default: SAIN preset sync, which only pushes "preset changed" notices.
+    /// An empty list rejects every server WebSocket without a valid token.
+    /// </summary>
+    public List<string> AnonymousWebSockets { get; set; } = ["/sain/websocket/"];
+
+    /// <summary>
+    /// Refuses every request whose path or query names a secret server file (this mod's data folder, user\credentials,
+    /// user\certs, Fika's fika.jsonc and headless configs), whatever mod would answer it. File sync mods such as
+    /// NarcoNet hand out SPT_Runtime/user/mods to clients; this keeps the account database, setup codes and keys
+    /// on the server. Works also with Enabled = false.
+    /// </summary>
+    public bool BlockSecretFileDownloads { get; set; } = true;
+
+    /// <summary>Versioned profile copies for rollback in the SIC (own database data/profile-history.db).</summary>
+    public HistoryOptions ProfileHistory { get; set; } = new();
+
+    public int MaxFailedLoginsPerIp { get; set; } = 10;
+    public int MaxFailedLoginsPerUser { get; set; } = 5;
+    public int MaxInvalidTokensPerIp { get; set; } = 30;
+    public int MaxRegistrationsPerIp { get; set; } = 3;
+    public int MaxPasswordResetsPerIp { get; set; } = 3;
+    public int FailureWindowMinutes { get; set; } = 15;
+    public int LockoutMinutes { get; set; } = 15;
+
+    public void Clamp()
+    {
+        SessionIdleMinutes = Math.Clamp(SessionIdleMinutes, 5, 7 * 24 * 60);
+        SessionMaxHours = Math.Clamp(SessionMaxHours, 1, 30 * 24);
+        SetupCodeHours = Math.Clamp(SetupCodeHours, 1, 30 * 24);
+        MinPasswordLength = Math.Clamp(MinPasswordLength, 8, 128);
+        MaxFailedLoginsPerIp = Math.Clamp(MaxFailedLoginsPerIp, 1, 1000);
+        MaxFailedLoginsPerUser = Math.Clamp(MaxFailedLoginsPerUser, 1, 1000);
+        MaxInvalidTokensPerIp = Math.Clamp(MaxInvalidTokensPerIp, 1, 10000);
+        MaxRegistrationsPerIp = Math.Clamp(MaxRegistrationsPerIp, 1, 1000);
+        MaxPasswordResetsPerIp = Math.Clamp(MaxPasswordResetsPerIp, 1, 1000);
+        FailureWindowMinutes = Math.Clamp(FailureWindowMinutes, 1, 24 * 60);
+        LockoutMinutes = Math.Clamp(LockoutMinutes, 1, 24 * 60);
+        ProfileHistory ??= new HistoryOptions();
+        ProfileHistory.Clamp();
+        AnonymousWebSockets = (AnonymousWebSockets ?? [])
+            .Where(p => !string.IsNullOrWhiteSpace(p) && p.Trim().StartsWith('/') && p.Trim().TrimEnd('/').Length > 1)
+            .Select(p => p.Trim().TrimEnd('/'))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+}
+
+/// <summary>
+/// Profile history works on its own: it also runs when "Enabled" (password protection) is false.
+/// A copy is stored whenever the server wrote a changed profile file.
+/// </summary>
+public sealed class HistoryOptions
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>The newest copies of each profile that are always kept</summary>
+    public int KeepLast { get; set; } = 50;
+
+    /// <summary>Beyond KeepLast: the last copy of each day is kept this many days (0 = none)</summary>
+    public int KeepDailyDays { get; set; } = 30;
+
+    /// <summary>How often the profile files are checked for changes</summary>
+    public int ScanSeconds { get; set; } = 10;
+
+    /// <summary>A rollback is refused while the player sent a request within this many minutes (or is in a raid)</summary>
+    public int ActiveBlockMinutes { get; set; } = 3;
+
+    public void Clamp()
+    {
+        KeepLast = Math.Clamp(KeepLast, 5, 1000);
+        KeepDailyDays = Math.Clamp(KeepDailyDays, 0, 3650);
+        ScanSeconds = Math.Clamp(ScanSeconds, 5, 3600);
+        ActiveBlockMinutes = Math.Clamp(ActiveBlockMinutes, 1, 60);
+    }
+}
+
+[Injectable(InjectionType.Singleton)]
+public sealed class AuthSettings
+{
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+
+    public AuthSettings(ISptLogger<AuthSettings> logger)
+    {
+        Paths = new AuthPaths();
+        Options = Load(logger);
+    }
+
+    public AuthPaths Paths { get; }
+    public AuthOptions Options { get; }
+
+    private AuthOptions Load(ISptLogger<AuthSettings> logger)
+    {
+        var defaults = new AuthOptions();
+        if (!File.Exists(Paths.Config))
+        {
+            File.WriteAllText(Paths.Config, JsonSerializer.Serialize(defaults, JsonOptions));
+            return defaults;
+        }
+
+        try
+        {
+            string text = File.ReadAllText(Paths.Config);
+            var loaded = JsonSerializer.Deserialize<AuthOptions>(text, JsonOptions) ?? defaults;
+            loaded.Clamp();
+            // SPT AUTH Host writes only "Enabled" on the first start: add the other settings so they can be edited
+            if (OnlyEnabled(text)) File.WriteAllText(Paths.Config, JsonSerializer.Serialize(loaded, JsonOptions));
+            return loaded;
+        }
+        catch (JsonException ex)
+        {
+            // fail closed: a broken config keeps the protection on with default values
+            logger.Error($"[Authenticator] config.json is invalid, using safe defaults (protection stays ON): {ex.Message}");
+            return defaults;
+        }
+    }
+
+    private static bool OnlyEnabled(string text)
+    {
+        using var document = JsonDocument.Parse(text, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        var names = document.RootElement.EnumerateObject().Select(p => p.Name).ToList();
+        return names is [nameof(AuthOptions.Enabled)];
+    }
+}
+
+public sealed class AuthPaths
+{
+    public AuthPaths()
+    {
+        ModDirectory = Path.GetDirectoryName(typeof(AuthPaths).Assembly.Location)
+            ?? throw new InvalidOperationException("Authenticator: mod directory unknown");
+        DataDirectory = Path.Combine(ModDirectory, "data");
+        Directory.CreateDirectory(DataDirectory);
+    }
+
+    public string ModDirectory { get; }
+    public string DataDirectory { get; }
+    public string Config => Path.Combine(ModDirectory, "config.json");
+    public string Database => Path.Combine(DataDirectory, "authenticator.db");
+    public string SetupCodes => Path.Combine(DataDirectory, "setup-codes.txt");
+    public string HistoryDatabase => Path.Combine(DataDirectory, "profile-history.db");
+}

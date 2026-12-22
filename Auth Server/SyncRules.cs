@@ -1,0 +1,396 @@
+// Shared between SptAuth.Server, SPT AUTH (launcher) and SPT AUTH Host: one set of rules decides what is handed out,
+// what a client keeps and what it removes. No dependency beyond the BCL, so the file can be linked into every project.
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+namespace SptAuth.Sync;
+
+/// <summary>sync.json in the SptAuth.Server mod folder.</summary>
+public sealed class SyncConfig
+{
+    /// <summary>Hand out files at all.</summary>
+    public bool Enabled { get; set; } = true;
+    /// <summary>Players cannot start the game without syncing (the launcher hides "play without sync").</summary>
+    public bool Required { get; set; }
+    /// <summary>Files a client has in a synced folder that the server does not have are removed (moved to a backup on players).</summary>
+    public bool DeleteRemoved { get; set; } = true;
+    /// <summary>Folders relative to the game root. Only folders below SyncRules.AllowedRoots are ever used.</summary>
+    public List<string> Paths { get; set; } = ["BepInEx/plugins", "BepInEx/patchers"];
+    /// <summary>Never handed out and never touched on a client (logs, caches, files a mod writes itself).</summary>
+    public List<string> Ignore { get; set; } = [];
+    /// <summary>Per client kind ("player", "headless"): entries not handed out to that kind.</summary>
+    public Dictionary<string, SyncProfile> Profiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public SyncProfile Profile(string name) =>
+        Profiles.TryGetValue(name, out var p) ? p : new SyncProfile { RemoveExcluded = name.Equals("headless", StringComparison.OrdinalIgnoreCase) };
+
+    public static SyncConfig Default()
+    {
+        var config = new SyncConfig
+        {
+            Ignore =
+            [
+                "**/*.log",
+                "**/*.bak",
+                "**/cache",
+                "**/logs",
+                // SPT core: every client installs its own (see SyncRules.CorePatterns, always applied)
+                .. SyncRules.CorePatterns,
+                // the headless plugin only exists on headless clients
+                "BepInEx/plugins/Fika/Fika.Headless*",
+                "BepInEx/plugins/Fika/LICENSE-HEADLESS*",
+                // files SAIN writes itself
+                "BepInEx/plugins/SAIN/BotTypes.json",
+                "BepInEx/plugins/SAIN/EditorDefaults.json",
+                "BepInEx/plugins/SAIN/Presets/ConfigSettings.json",
+            ],
+        };
+        config.Profiles["player"] = new SyncProfile { Exclude = [], RemoveExcluded = false };
+        // Fika.Headless refuses to run with Amands's Graphics
+        config.Profiles["headless"] = new SyncProfile { Exclude = ["BepInEx/plugins/AmandsGraphics"], RemoveExcluded = true };
+        return config;
+    }
+
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
+    public static SyncConfig Load(string file)
+    {
+        var config = JsonSerializer.Deserialize<SyncConfig>(File.ReadAllText(file), Json) ?? Default();
+        config.Paths ??= [];
+        config.Ignore ??= [];
+        config.Profiles = new Dictionary<string, SyncProfile>(config.Profiles ?? [], StringComparer.OrdinalIgnoreCase);
+        foreach (var p in config.Profiles.Values) p.Exclude ??= [];
+        return config;
+    }
+
+    public void Save(string file)
+    {
+        string temporary = file + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(this, Json));
+        File.Move(temporary, file, true);
+    }
+}
+
+public sealed class SyncProfile
+{
+    /// <summary>Patterns (same syntax as Ignore) not handed out to this client kind.</summary>
+    public List<string> Exclude { get; set; } = [];
+    /// <summary>true: a client of this kind that has an excluded entry loses it (headless). false: it keeps its own copy (players).</summary>
+    public bool RemoveExcluded { get; set; }
+}
+
+/// <summary>What the server tells one client: files to have and the rules for everything else in the synced folders.</summary>
+public sealed class SyncManifest
+{
+    public int Version { get; set; } = 1;
+    public string Profile { get; set; } = "player";
+    public bool Required { get; set; }
+    public bool DeleteRemoved { get; set; }
+    public List<string> Paths { get; set; } = [];
+    /// <summary>Never touched on the client.</summary>
+    public List<string> Keep { get; set; } = [];
+    /// <summary>Always removed on the client.</summary>
+    public List<string> Remove { get; set; } = [];
+    public List<SyncFile> Files { get; set; } = [];
+}
+
+public sealed record SyncFile(
+    [property: JsonPropertyName("p")] string Path,
+    [property: JsonPropertyName("s")] long Size,
+    [property: JsonPropertyName("h")] string Hash);
+
+public sealed class SyncPlan
+{
+    public List<SyncFile> Download { get; } = [];
+    public List<string> Remove { get; } = [];
+    public long DownloadBytes => Download.Sum(f => f.Size);
+    public bool Empty => Download.Count == 0 && Remove.Count == 0;
+}
+
+public static class SyncRules
+{
+    /// <summary>The only folders a sync may ever touch. SPT_Runtime, user data and game files are out of reach by design.</summary>
+    public static readonly string[] AllowedRoots = ["BepInEx/plugins", "BepInEx/patchers", "BepInEx/config"];
+
+    /// <summary>SPT core of 4.1 (spt) and 5.0 (sptushonka): never handed out and never removed, whatever sync.json says.</summary>
+    public static readonly string[] CorePatterns =
+    [
+        "BepInEx/plugins/spt",
+        "BepInEx/plugins/sptushonka",
+        "BepInEx/patchers/spt-prepatch.dll",
+        "BepInEx/patchers/sptushonka-prepatch.dll",
+    ];
+
+    /// <summary>Relative path with '/' separators, or null when it is empty, rooted or climbs out ("..").</summary>
+    public static string? Normalize(string? relative)
+    {
+        if (string.IsNullOrWhiteSpace(relative)) return null;
+        string p = relative.Replace('\\', '/').Trim();
+        while (p.Contains("//", StringComparison.Ordinal)) p = p.Replace("//", "/", StringComparison.Ordinal);
+        p = p.Trim('/');
+        if (p.Length == 0 || p.Length > 400 || p.Contains(':') || p.StartsWith('~')) return null;
+        foreach (char c in p)
+            if (c < 32 || c is '<' or '>' or '"' or '|' or '?' or '*') return null;
+        foreach (var segment in p.Split('/'))
+            if (segment is "" or "." or ".." || segment.EndsWith('.') || segment.EndsWith(' ')) return null;
+        return p;
+    }
+
+    /// <summary>A configured sync folder that lies below an allowed root, normalized; null otherwise.</summary>
+    public static string? SyncFolder(string? folder)
+    {
+        var p = Normalize(folder);
+        if (p is null) return null;
+        foreach (var root in AllowedRoots)
+            if (p.Equals(root, StringComparison.OrdinalIgnoreCase) || p.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase))
+                return p;
+        return null;
+    }
+
+    public static List<string> SyncFolders(IEnumerable<string> folders)
+    {
+        var list = new List<string>();
+        foreach (var f in folders)
+            if (SyncFolder(f) is { } p && !list.Any(x => Under(p, x) || Under(x, p))) list.Add(p);
+        return list;
+    }
+
+    /// <summary>path equals folder or lies below it (case-insensitive, '/' separators).</summary>
+    public static bool Under(string path, string folder) =>
+        path.Equals(folder, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A relative file path the client may write: normalized and inside one of the folders.</summary>
+    public static string? FileInFolders(string? relative, IEnumerable<string> folders)
+    {
+        var p = Normalize(relative);
+        if (p is null) return null;
+        foreach (var f in folders)
+            if (p.StartsWith(f + "/", StringComparison.OrdinalIgnoreCase)) return p;
+        return null;
+    }
+
+    // ------------------------------------------------------------------ patterns
+
+    private static readonly Dictionary<string, Regex> Compiled = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Pattern syntax (as NarcoNet): '*' within one folder name, '**' across folders, '?' one character, trailing '/' = folder.
+    /// A pattern without '/' matches a file or folder name anywhere. A pattern that matches a folder covers everything in it.
+    /// </summary>
+    public static bool Matches(string path, IEnumerable<string> patterns)
+    {
+        foreach (var raw in patterns)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var regex = Compile(raw);
+            // the path itself or any of its parent folders
+            int index = path.Length;
+            while (index > 0)
+            {
+                if (regex.IsMatch(path.AsSpan(0, index))) return true;
+                index = path.LastIndexOf('/', index - 1);
+            }
+        }
+        return false;
+    }
+
+    private static Regex Compile(string raw)
+    {
+        lock (Compiled)
+        {
+            if (Compiled.TryGetValue(raw, out var known)) return known;
+            string p = raw.Replace('\\', '/').Trim();
+            int hash = p.IndexOf(" #", StringComparison.Ordinal);
+            if (hash >= 0) p = p[..hash].Trim();
+            p = p.Trim('/');
+            bool anywhere = !p.Contains('/');
+            var sb = new System.Text.StringBuilder("^");
+            if (anywhere) sb.Append("(?:.*/)?");
+            for (int i = 0; i < p.Length; i++)
+            {
+                char c = p[i];
+                if (c == '*' && i + 1 < p.Length && p[i + 1] == '*')
+                {
+                    bool slash = i + 2 < p.Length && p[i + 2] == '/';
+                    sb.Append(slash ? "(?:.*/)?" : ".*");
+                    i += slash ? 2 : 1;
+                }
+                else if (c == '*') sb.Append("[^/]*");
+                else if (c == '?') sb.Append("[^/]");
+                else sb.Append(Regex.Escape(c.ToString()));
+            }
+            sb.Append('$');
+            var regex = new Regex(sb.ToString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            Compiled[raw] = regex;
+            return regex;
+        }
+    }
+
+    // ------------------------------------------------------------------ files
+
+    /// <summary>Full path for a relative path below root; null when it would leave root or pass a link/junction.</summary>
+    public static string? SafeCombine(string root, string relative)
+    {
+        var p = Normalize(relative);
+        if (p is null) return null;
+        string fullRoot = Path.GetFullPath(root).TrimEnd('\\', '/');
+        string full = Path.GetFullPath(Path.Combine(fullRoot, p.Replace('/', Path.DirectorySeparatorChar)));
+        if (!full.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return null;
+        // no junction or symbolic link anywhere between root and the file
+        string? dir = Path.GetDirectoryName(full);
+        while (dir is not null && dir.Length > fullRoot.Length)
+        {
+            if (Directory.Exists(dir) && new DirectoryInfo(dir).Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+            dir = Path.GetDirectoryName(dir);
+        }
+        if (File.Exists(full) && new FileInfo(full).Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+        return full;
+    }
+
+    /// <summary>Every file below root/folder as a relative path; skips links, junctions and anything unreadable.</summary>
+    public static IEnumerable<(string Relative, FileInfo Info)> Enumerate(string root, string folder)
+    {
+        string fullRoot = Path.GetFullPath(root).TrimEnd('\\', '/');
+        string start = Path.Combine(fullRoot, folder.Replace('/', Path.DirectorySeparatorChar));
+        if (!Directory.Exists(start) || new DirectoryInfo(start).Attributes.HasFlag(FileAttributes.ReparsePoint)) yield break;
+        var pending = new Stack<string>();
+        pending.Push(start);
+        while (pending.Count > 0)
+        {
+            string dir = pending.Pop();
+            FileSystemInfo[] entries;
+            try { entries = new DirectoryInfo(dir).GetFileSystemInfos(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            foreach (var entry in entries)
+            {
+                if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                if (entry is DirectoryInfo) pending.Push(entry.FullName);
+                else if (entry is FileInfo file)
+                    yield return (file.FullName[(fullRoot.Length + 1)..].Replace(Path.DirectorySeparatorChar, '/'), file);
+            }
+        }
+    }
+
+    /// <summary>Files root holds for one client kind, with hashes.</summary>
+    public static SyncManifest BuildManifest(string root, SyncConfig config, string profileName, HashCache hashes)
+    {
+        var profile = config.Profile(profileName);
+        var folders = SyncFolders(config.Paths);
+        List<string> ignore = [.. config.Ignore, .. CorePatterns.Where(c => !config.Ignore.Contains(c))];
+        var manifest = new SyncManifest
+        {
+            Profile = profileName,
+            Required = config.Required,
+            DeleteRemoved = config.DeleteRemoved,
+            Paths = folders,
+            Keep = [.. ignore, .. profile.RemoveExcluded ? [] : profile.Exclude],
+            Remove = profile.RemoveExcluded ? [.. profile.Exclude] : [],
+        };
+        foreach (var folder in folders)
+        foreach (var (relative, info) in Enumerate(root, folder))
+        {
+            if (Matches(relative, ignore) || Matches(relative, profile.Exclude)) continue;
+            string? hash = hashes.Get(info);
+            if (hash is not null) manifest.Files.Add(new SyncFile(relative, info.Length, hash));
+        }
+        manifest.Files.Sort((a, b) => string.Compare(a.Path, b.Path, StringComparison.OrdinalIgnoreCase));
+        return manifest;
+    }
+
+    /// <summary>What a client folder needs: files to fetch and files to remove. Never plans anything outside the manifest folders.</summary>
+    public static SyncPlan Plan(SyncManifest manifest, string root, HashCache hashes)
+    {
+        var plan = new SyncPlan();
+        var folders = SyncFolders(manifest.Paths);
+        var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in manifest.Files)
+        {
+            var relative = FileInFolders(file.Path, folders);
+            if (relative is null || file.Size < 0 || file.Hash.Length != 64 || Matches(relative, manifest.Keep)) continue;
+            wanted.Add(relative);
+            var full = SafeCombine(root, relative);
+            if (full is null) continue;
+            var info = new FileInfo(full);
+            if (info.Exists && info.Length == file.Size && string.Equals(hashes.Get(info), file.Hash, StringComparison.OrdinalIgnoreCase)) continue;
+            plan.Download.Add(file with { Path = relative });
+        }
+        foreach (var folder in folders)
+        foreach (var (relative, _) in Enumerate(root, folder))
+        {
+            if (wanted.Contains(relative) || Matches(relative, manifest.Keep)) continue;
+            if (Matches(relative, manifest.Remove) || manifest.DeleteRemoved) plan.Remove.Add(relative);
+        }
+        return plan;
+    }
+
+    public static string FormatBytes(long bytes)
+    {
+        string[] units = ["B", "KB", "MB", "GB"];
+        double value = bytes;
+        int unit = 0;
+        while (value >= 1024 && unit < units.Length - 1) { value /= 1024; unit++; }
+        return unit == 0 ? $"{bytes} B" : $"{value:0.0} {units[unit]}";
+    }
+}
+
+/// <summary>SHA-256 per file, remembered by full path, size and write time. Optionally kept in a JSON file.</summary>
+public sealed class HashCache
+{
+    private readonly Dictionary<string, Entry> _entries = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _lock = new();
+    public sealed record Entry(long Size, long Ticks, string Hash);
+
+    public string? Get(FileInfo info)
+    {
+        try
+        {
+            info.Refresh();
+            if (!info.Exists) return null;
+            long size = info.Length, ticks = info.LastWriteTimeUtc.Ticks;
+            lock (_lock)
+                if (_entries.TryGetValue(info.FullName, out var e) && e.Size == size && e.Ticks == ticks) return e.Hash;
+            string hash;
+            using (var stream = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16))
+                hash = Convert.ToHexStringLower(SHA256.HashData(stream));
+            lock (_lock) _entries[info.FullName] = new Entry(size, ticks, hash);
+            return hash;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    public void Load(string file)
+    {
+        try
+        {
+            if (!File.Exists(file)) return;
+            var data = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(file));
+            if (data is null) return;
+            lock (_lock) foreach (var (k, v) in data) _entries[k] = v;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }
+    }
+
+    public void Save(string file)
+    {
+        try
+        {
+            Dictionary<string, Entry> copy;
+            lock (_lock) copy = new(_entries, StringComparer.OrdinalIgnoreCase);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(copy));
+            File.Move(file + ".tmp", file, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+}

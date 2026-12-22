@@ -1,0 +1,23 @@
+# Build output and IDE files
+**/bin/
+**/obj/
+dist/
+publish/
+.vs/
+.idea/
+*.user
+*.suo
+*.log
+*.zip
+
+# Local settings and player data
+SptLiveLauncher*.json
+SptLiveLauncher*.json.*
+SptLiveLauncher*.starting
+SptLiveLauncher*.software-render
+avatars/
+user/
+backups/
+.env
+.env.*
+!.env.example

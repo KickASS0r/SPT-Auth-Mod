@@ -1,0 +1,1466 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:SptAuth"
+        xmlns:svc="using:SptAuth.Services"
+        x:Class="SptAuth.MainWindow"
+        Title="SPT AUTH"
+        Width="1320" Height="780" MinWidth="1080" MinHeight="610"
+        WindowStartupLocation="CenterScreen"
+        Icon="/assets/icon.ico"
+        SystemDecorations="None"
+        ExtendClientAreaToDecorationsHint="False"
+        TransparencyLevelHint="Transparent" Background="Transparent" Foreground="{DynamicResource T.Text}">
+
+  <Window.Resources>
+    <LinearGradientBrush x:Key="PhotoShade" StartPoint="0%,50%" EndPoint="100%,50%">
+      <GradientStop Color="#48000000" Offset="0"/>
+      <GradientStop Color="#B0000000" Offset=".30"/>
+      <GradientStop Color="#B0000000" Offset=".70"/>
+      <GradientStop Color="#48000000" Offset="1"/>
+    </LinearGradientBrush>
+    <!-- One stable hit target. Only the translucent overlay animates, never the button geometry. -->
+    <ControlTheme x:Key="LiveButton" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid Background="Transparent">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"/>
+            <Border Name="Wash" Background="{DynamicResource T.Accent}" Opacity="0" IsHitTestVisible="False" CornerRadius="{TemplateBinding CornerRadius}" Transitions="{DynamicResource Motion13}">
+            </Border>
+            <ContentPresenter Name="PART_ContentPresenter" Foreground="{TemplateBinding Foreground}"
+              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+              Padding="{TemplateBinding Padding}"/>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+    <StreamGeometry x:Key="ActionImport">M2,5 H8 L10,7 H21 V20 H2 Z M11,9 V15 M8,12 L11,15 14,12 M7,17 H15</StreamGeometry>
+    <StreamGeometry x:Key="ActionDefault">M20,9 A8,8 0 1 0 20,15 M20,3 V9 H14</StreamGeometry>
+    <StreamGeometry x:Key="ActionCrop">M6,2 V17 H22 M2,6 H17 V22</StreamGeometry>
+    <StreamGeometry x:Key="ActionDelete">M3,6 H21 M8,6 V3 H16 V6 M6,6 L7,21 H17 L18,6 M10,10 V17 M14,10 V17</StreamGeometry>
+    <ControlTheme x:Key="SettingsSlider" TargetType="Slider">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid Background="Transparent" ClipToBounds="False">
+            <Border Height="2" VerticalAlignment="Center" Margin="7,0" Background="{DynamicResource T.Line}"/>
+            <Track Name="PART_Track" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                   Value="{TemplateBinding Value,Mode=TwoWay}" Orientation="{TemplateBinding Orientation}">
+              <Track.DecreaseButton><Button Name="PART_DecreaseButton" Background="Transparent"/></Track.DecreaseButton>
+              <Track.IncreaseButton><Button Name="PART_IncreaseButton" Background="Transparent"/></Track.IncreaseButton>
+              <Track.Thumb>
+                <Thumb Width="18" Height="18" VerticalAlignment="Center" ClipToBounds="False">
+                  <Thumb.Template>
+                    <ControlTemplate>
+                      <Border Name="Knob" Width="18" Height="18" CornerRadius="9"
+                              Background="{DynamicResource T.Accent}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1"
+                              Transitions="{DynamicResource Motion14}"/>
+                    </ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Window.Resources>
+  <Window.Styles>
+    <Style Selector="ScrollBar:vertical">
+      <Setter Property="Width" Value="12"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Track Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True"
+                 Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}">
+            <Track.DecreaseButton><RepeatButton Name="PART_PageUpButton" Background="{DynamicResource T.Field}" Padding="0" MinHeight="0"/></Track.DecreaseButton>
+            <Track.IncreaseButton><RepeatButton Name="PART_PageDownButton" Background="{DynamicResource T.Field}" Padding="0" MinHeight="0"/></Track.IncreaseButton>
+            <Track.Thumb>
+              <Thumb MinHeight="22" Background="{DynamicResource T.Accent}">
+                <Thumb.Template><ControlTemplate><Border Background="{TemplateBinding Background}" Margin="1,0"/></ControlTemplate></Thumb.Template>
+              </Thumb>
+            </Track.Thumb>
+          </Track>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Slider:pointerover /template/ Thumb /template/ Border#Knob">
+        <Setter Property="Background" Value="{DynamicResource T.AccentHover}"/>
+    </Style>
+    <Style Selector="Slider:focus-visible /template/ Thumb /template/ Border#Knob">
+        <Setter Property="BorderBrush" Value="{DynamicResource T.Heading}"/>
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="Theme" Value="{StaticResource LiveButton}"/>
+    </Style>
+    <Style Selector="Button.rail:pointerover /template/ Border#Wash, Button.menu:pointerover /template/ Border#Wash, Button.profileRow:pointerover /template/ Border#Wash, Button.card:pointerover /template/ Border#Wash, Button.side:pointerover /template/ Border#Wash, Button.winbtn:pointerover /template/ Border#Wash">
+      <Setter Property="Opacity" Value="0.14"/>
+    </Style>
+    <Style Selector="Button.primary /template/ Border#Wash"><Setter Property="Background" Value="White"/></Style>
+    <Style Selector="Button.winbtn.close /template/ Border#Wash"><Setter Property="Background" Value="#B33F32"/></Style>
+    <Style Selector="Button.winbtn.close:pointerover /template/ Border#Wash"><Setter Property="Opacity" Value=".9"/></Style>
+    <Style Selector="Button.side:pressed /template/ Border#Wash, Button.rail:pressed /template/ Border#Wash, Button.menu:pressed /template/ Border#Wash">
+      <Setter Property="Opacity" Value=".24"/>
+    </Style>
+    <Style Selector="Button.side:disabled"><Setter Property="Opacity" Value=".42"/></Style>
+
+    <Style Selector="Button.primary TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource T.Base}"/>
+    </Style>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="{DynamicResource T.Muted}" />
+    </Style>
+    <Style Selector="TextBlock.label">
+      <Setter Property="Foreground" Value="{DynamicResource T.Text}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.accent">
+      <Setter Property="Foreground" Value="{DynamicResource T.Accent}" />
+    </Style>
+
+    <!-- кнопки-ссылки над инфоблоком -->
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource T.Muted}" />
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="Padding" Value="6,4" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
+    <!-- обычные кнопки -->
+    <Style Selector="Button.side">
+      <Setter Property="Background" Value="{DynamicResource T.Raised}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource T.Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource T.Text}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="Padding" Value="12,12" />
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="CornerRadius" Value="2" />
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{DynamicResource T.Accent}" />
+      <Setter Property="Foreground" Value="{DynamicResource T.Base}" />
+    </Style>
+
+    <!-- блок аккаунта справа сверху -->
+    <Style Selector="Button.account">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="CornerRadius" Value="2" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
+    <!-- выпадающее меню аккаунта -->
+    <Style Selector="FlyoutPresenter.accountMenu">
+      <Setter Property="Background" Value="{DynamicResource T.Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource T.Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MaxWidth" Value="420" />
+    </Style>
+    <Style Selector="Button.menu">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource T.Muted}" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Padding" Value="20,11" />
+      <Setter Property="FontSize" Value="17" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector="ListBox#ProfileMenuList ListBoxItem">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Padding" Value="20,9" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector="ListBox#ProfileMenuList ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource T.Hover}" />
+    </Style>
+    <Style Selector="ListBox#ProfileMenuList ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource T.Active}" />
+    </Style>
+    <Style Selector="ListBox#ProfileMenuList ListBoxItem:selected Border.marker">
+      <Setter Property="Background" Value="{DynamicResource T.Accent}" />
+    </Style>
+
+    <!-- меню выбора сервера — так же, как меню профилей -->
+    <Style Selector="ListBox#ServerList ListBoxItem">
+      <Setter Property="Padding" Value="20,8" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector="ListBox#ServerList ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource T.Hover}" />
+    </Style>
+    <Style Selector="ListBox#ServerList ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource T.Active}" />
+    </Style>
+    <Style Selector="ListBox#ServerList ListBoxItem:selected Border.marker">
+      <Setter Property="Background" Value="{DynamicResource T.Accent}" />
+    </Style>
+
+    <!-- список модов: строки без выделения, только подсветка при наведении -->
+    <Style Selector="ListBox#ModsList ListBoxItem">
+      <Setter Property="Padding" Value="12,4" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+
+    </Style>
+    <Style Selector="ListBox#ModsList ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource T.Hover}" />
+    </Style>
+    <Style Selector="ListBox#ModsList ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox#ModsList ListBoxItem:selected:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource T.Hover}" />
+    </Style>
+
+    <!-- большая кнопка «Играть»: дымка, силуэт солдата, текст с тиснением -->
+    <Style Selector="Button.play">
+      <Setter Property="Width" Value="300" />
+      <Setter Property="Height" Value="86" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="ClipToBounds" Value="True" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
+    <!-- кнопки окна (своя шапка вместо виндовой) -->
+    <Style Selector="Button.winbtn">
+      <Setter Property="Width" Value="46" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource T.Muted}" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <!-- карточки в центре, как новости в live-лаунчере -->
+    <Style Selector="Button.card">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Height" Value="320" />
+      <Setter Property="Background" Value="#E6131415" />
+      <Setter Property="BorderBrush" Value="{DynamicResource T.Raised}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="TextBlock.cardTitle">
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="Foreground" Value="{DynamicResource T.Heading}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="TextBlock.cardText">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Foreground" Value="{DynamicResource T.Muted}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Margin" Value="0,6,0,0" />
+    </Style>
+    <Style Selector="TextBlock.cardArrow">
+      <Setter Property="Text" Value="»" />
+      <Setter Property="FontSize" Value="22" />
+      <Setter Property="Foreground" Value="{DynamicResource T.Text}" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+
+    <!-- модальные панели (создание профиля, настройки, ошибка) -->
+    <Style Selector="Border.modal">
+      <Setter Property="Background" Value="{DynamicResource T.Surface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource T.Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="32,28" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="BoxShadow" Value="0 10 40 0 #A0000000" />
+    </Style>
+    <Style Selector="Button.rail">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="Padding" Value="22,12"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="CornerRadius" Value="0"/>
+    </Style>
+    <Style Selector="Button.profileRow">
+      <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="Button.menu, Button.rail, Button.link">
+      <Setter Property="Opacity" Value="0.86"/>
+      <Setter Property="Transitions" Value="{DynamicResource Motion16}"/>
+    </Style>
+    <Style Selector="Button.menu:pointerover, Button.link:pointerover, Button.rail:pointerover">
+      <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="Button.menu:disabled"><Setter Property="Opacity" Value=".38"/></Style>
+    <Style Selector="Button.link.nav">
+      <Setter Property="Opacity" Value=".71"/>
+      <Setter Property="Padding" Value="0,10"/>
+    </Style>
+    <Style Selector="Button.link.nav:pointerover">
+      <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="Button.nav Border.underline">
+      <Setter Property="Opacity" Value="0"/>
+      <Setter Property="Transitions" Value="{DynamicResource Motion16}"/>
+    </Style>
+    <Style Selector="Button.nav:pointerover Border.underline"><Setter Property="Opacity" Value="1"/></Style>
+    <Style Selector="Button.nav:pressed"><Setter Property="Opacity" Value=".55"/></Style>
+    <Style Selector="Border.settingsGroup">
+      <Setter Property="BorderBrush" Value="{DynamicResource T.Line}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="10,5"/>
+    </Style>
+    <Style Selector="Border.modal TextBox, Border.modal ComboBox">
+      <Setter Property="Transitions" Value="{DynamicResource Motion14}"/>
+    </Style>
+    <Style Selector="Border.modal TextBox:pointerover, Border.modal ComboBox:pointerover">
+      <Setter Property="BorderBrush" Value="{DynamicResource T.Accent}"/>
+    </Style>
+    <Style Selector="Border.modal TextBox /template/ Border#PART_BorderElement, Border.modal ComboBox /template/ Border#Background">
+      <Setter Property="Transitions" Value="{DynamicResource Motion14}"/>
+    </Style>
+    <Style Selector="Border.modal TextBox:pointerover /template/ Border#PART_BorderElement, Border.modal ComboBox:pointerover /template/ Border#Background">
+      <Setter Property="BorderBrush" Value="{DynamicResource T.Accent}"/>
+    </Style>
+    <Style Selector="Border.modal TextBox, Border.modal ComboBox">
+      <Setter Property="CornerRadius" Value="1"/>
+      <Setter Property="Background" Value="{DynamicResource T.Field}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource T.Line}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Foreground" Value="{DynamicResource T.Text}"/>
+      <Setter Property="FontSize" Value="15"/>
+    </Style>
+    <Style Selector="Border.modal CheckBox">
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="Foreground" Value="{DynamicResource T.Text}"/>
+      <Setter Property="MinHeight" Value="32"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid ColumnDefinitions="18,*" ColumnSpacing="10" Background="Transparent">
+            <Border Name="Box" CornerRadius="1" Background="{DynamicResource T.Field}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1" Width="18" Height="18" Transitions="{DynamicResource Motion14}">
+              <PathIcon Name="Tick" Width="12" Height="10" Data="M 0,6 L 1.5,4.5 L 5,8 L 12.5,0 L 14,1.5 L 5,11 Z" Foreground="{DynamicResource T.Base}" Opacity="0"/>
+            </Border>
+            <ContentPresenter Grid.Column="1" Name="PART_ContentPresenter" VerticalAlignment="Center" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" TextWrapping="Wrap"/>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Border.modal CheckBox:checked /template/ Border#Box">
+      <Setter Property="Background" Value="{DynamicResource T.Check}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource T.Accent}"/>
+    </Style>
+    <Style Selector="Border.modal CheckBox:pointerover /template/ Border#Box">
+      <Setter Property="BorderBrush" Value="{DynamicResource T.Heading}"/>
+    </Style>
+    <Style Selector="Border.modal CheckBox:checked /template/ PathIcon#Tick"><Setter Property="Opacity" Value="1"/></Style>
+    <Style Selector="Border.modal Button.side">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="CornerRadius" Value="1"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource T.Line}"/>
+    </Style>
+    <Style Selector="Border.modal CheckBox /template/ PathIcon#Tick">
+      <Setter Property="Transitions" Value="{DynamicResource Motion12}"/>
+    </Style>
+    <Style Selector="Border.modal, Border#RailBack">
+      <Setter Property="Transitions" Value="{DynamicResource Motion18}"/>
+    </Style>
+    <Style Selector="Button.menu"><Setter Property="Padding" Value="18,9"/></Style>
+    <Style Selector="FlyoutPresenter.accountMenu">
+      <Setter Property="Background" Value="{DynamicResource T.Surface}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource T.Line}"/>
+      <Setter Property="Padding" Value="0"/>
+    </Style>
+    <Style Selector="TextBlock.plateTitle">
+      <Setter Property="Foreground" Value="{DynamicResource T.BtnText}"/>
+      <Setter Property="Effect"><DropShadowEffect OffsetX="0" OffsetY="1" BlurRadius="0" Color="#B3FFFFFF"/></Setter>
+    </Style>
+    <Style Selector="TextBlock.plateTitle.photo">
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Effect"><DropShadowEffect OffsetX="0" OffsetY="1" BlurRadius="3" Color="Black"/></Setter>
+    </Style>
+  </Window.Styles>
+
+  <LayoutTransformControl x:Name="InterfaceLayout">
+  <Panel x:Name="Stage" RenderOptions.RequiresFullOpacityHandling="True" Background="{DynamicResource T.Base}" Opacity="0">
+  <Grid x:Name="Shell" ColumnDefinitions="239,*">
+    <Grid.Resources>
+      <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent"/>
+      <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="Transparent"/>
+    </Grid.Resources>
+    <Border x:Name="RailBack" Background="{DynamicResource T.Rail}" BorderBrush="{DynamicResource T.Line}" BorderThickness="0,0,1,0">
+      <Grid x:Name="Rail" RowDefinitions="94,76,Auto,*,Auto">
+        <StackPanel Margin="23,28,10,0" Spacing="0">
+          <TextBlock FontSize="32" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" LetterSpacing="2">SPT <Run Foreground="{DynamicResource T.Accent}">AUTH</Run></TextBlock>
+        </StackPanel>
+        <Border Grid.Row="1" BorderThickness="3,0,0,0" BorderBrush="{DynamicResource T.Accent}">
+          <Border.Background><LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%"><GradientStop Color="{DynamicResource T.ActiveColor}" Offset="0"/><GradientStop Color="{DynamicResource T.RailColor}" Offset="1"/></LinearGradientBrush></Border.Background>
+          <StackPanel Orientation="Horizontal" Spacing="14" Margin="16,0">
+            <Panel Width="51" Height="51">
+              <Border x:Name="SideFallback" CornerRadius="3" Background="{DynamicResource T.Badge}" IsVisible="False">
+                <TextBlock Text="SPT" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold"/>
+              </Border>
+              <Image x:Name="SideGame"/>
+            </Panel>
+            <TextBlock Foreground="{DynamicResource T.Heading}" VerticalAlignment="Center" FontSize="18" FontWeight="Bold" Text="SPTushonka"/>
+          </StackPanel>
+        </Border>
+        <Grid x:Name="ProfilesHeading" Grid.Row="2" Margin="22,26,18,10" ColumnDefinitions="*,Auto">
+          <TextBlock x:Name="SideCaption" Cursor="Arrow" FontSize="13" Foreground="{DynamicResource T.Muted}" LetterSpacing="2"/>
+          <TextBlock x:Name="SideCount" Grid.Column="1" FontSize="13" Foreground="{DynamicResource T.Muted}"/>
+        </Grid>
+        <ScrollViewer x:Name="ProfilesPane" Grid.Row="3" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <Grid>
+              <Border x:Name="SelectedProfileMarker" IsVisible="False" IsHitTestVisible="False"
+                      Height="58" VerticalAlignment="Top" BorderThickness="3,0,0,0"
+                      BorderBrush="{DynamicResource T.Accent}" Background="{DynamicResource T.Active}"/>
+              <StackPanel x:Name="SideRows" Spacing="2"/>
+            </Grid>
+            <Button x:Name="SideAdd" Classes="rail" Margin="0,4,0,0">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock FontSize="23" Text="+" Foreground="{DynamicResource T.Accent}"/>
+                <TextBlock x:Name="AddLabel" FontSize="16" VerticalAlignment="Center" Foreground="{DynamicResource T.Accent}"/>
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </ScrollViewer>
+        <StackPanel Grid.Row="4" Margin="0,0,0,16">
+          <Border Height="1" Background="{DynamicResource T.Line}" Margin="21,0,21,9"/>
+          <Button x:Name="BackupNav" Classes="rail"/>
+          <Button x:Name="SettingsNav" Classes="rail"/>
+          <TextBlock x:Name="BackupsLabel" IsVisible="False"/><TextBlock x:Name="ConfigLabel" IsVisible="False"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- ============ ОСНОВНАЯ ОБЛАСТЬ ============ -->
+    <Grid x:Name="MainArea" Grid.Column="1" RowDefinitions="106,*,Auto" ClipToBounds="True">
+      <Grid.Background>
+        <RadialGradientBrush Center="70%,0%" GradientOrigin="70%,0%" RadiusX="80%" RadiusY="90%">
+          <GradientStop Offset="0" Color="{DynamicResource T.Glow}" />
+          <GradientStop Offset="1" Color="{DynamicResource T.BaseColor}" />
+        </RadialGradientBrush>
+      </Grid.Background>
+
+      <!-- фон-картинка (background.jpg/png/webp рядом с exe) + подкраска темы + затемнение -->
+      <Canvas x:Name="WallCanvas" Grid.RowSpan="3" IsHitTestVisible="False">
+        <Image x:Name="BackgroundImage" Stretch="Fill" IsVisible="False"/>
+      </Canvas>
+      <Canvas Height="106" VerticalAlignment="Top" ClipToBounds="True" IsHitTestVisible="False">
+        <Image x:Name="HeaderImage" Source="{Binding #BackgroundImage.Source}" Stretch="Fill">
+          <Image.Effect><BlurEffect Radius="18"/></Image.Effect>
+        </Image>
+      </Canvas>
+      <Border x:Name="BackgroundTint" Grid.RowSpan="3" IsVisible="False" IsHitTestVisible="False"
+              Background="{DynamicResource T.Tint}" />
+      <Border Grid.RowSpan="3" IsHitTestVisible="False" Background="{DynamicResource T.Exposure}"/>
+      <Border x:Name="BackgroundShade" Grid.RowSpan="3" IsVisible="False" IsHitTestVisible="False">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Offset="0" Color="#800D0E0F" />
+            <GradientStop Offset="0.25" Color="#330D0E0F" />
+            <GradientStop Offset="0.6" Color="#400D0E0F" />
+            <GradientStop Offset="0.8" Color="#B30D0E0F" />
+            <GradientStop Offset="1" Color="#F70D0E0F" />
+          </LinearGradientBrush>
+        </Border.Background>
+      </Border>
+
+      <Border Background="#6E080B0F" BorderBrush="{DynamicResource T.Line}" BorderThickness="0,0,0,1" IsHitTestVisible="False"/>
+      <StackPanel x:Name="TopNav" Orientation="Horizontal" Spacing="24" VerticalAlignment="Bottom" Margin="34,0,0,0">
+        <Border BorderBrush="{DynamicResource T.Accent}" BorderThickness="0,0,0,2" Padding="0,20">
+          <TextBlock x:Name="MarkTitle" FontSize="17" FontWeight="Bold" Foreground="White" LetterSpacing="1"/>
+        </Border>
+        <Button x:Name="NavMods" Classes="link nav" VerticalAlignment="Center"/>
+        <Button x:Name="NavFiles" Classes="link nav" VerticalAlignment="Center"/>
+        <Button x:Name="NavHistory" Classes="link nav" VerticalAlignment="Center"/>
+      </StackPanel>
+      <Button x:Name="AccountButton" Grid.Row="0" Classes="account"
+              HorizontalAlignment="Right" Margin="0,27,30,0" VerticalAlignment="Center" Padding="15,0,9,0">
+
+
+        <StackPanel x:Name="AccountIdentity" Orientation="Horizontal" Spacing="10">
+          <Border Width="52" Height="52" BorderThickness="1" BorderBrush="#69000000" Background="{DynamicResource T.Active}" BoxShadow="0 0 8 0 #3D000000">
+            <Panel ClipToBounds="True">
+              <TextBlock x:Name="AvatarText" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource T.Highlight}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <Image x:Name="AvatarImage" Stretch="UniformToFill"/>
+              <Border BorderThickness="1" BorderBrush="#6EE4F5FF"/>
+            </Panel>
+          </Border>
+          <StackPanel VerticalAlignment="Center" Spacing="3">
+            <TextBlock x:Name="AccountName" FontSize="18" Height="25" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" MaxWidth="180" TextTrimming="CharacterEllipsis">
+              <TextBlock.Effect><DropShadowEffect OffsetX="0" OffsetY="0" BlurRadius="8" Color="Black"/></TextBlock.Effect>
+            </TextBlock>
+            <StackPanel Orientation="Horizontal" Spacing="6" Height="19">
+              <Grid Width="9" Height="9">
+                <Ellipse x:Name="StatusDot" Width="9" Height="9" Fill="#777"/>
+                <Image x:Name="StatusImage" Width="25" Height="25" Margin="-8"/>
+              </Grid>
+              <TextBlock x:Name="StatusLabel" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" MinWidth="45" VerticalAlignment="Center">
+                <TextBlock.Effect><DropShadowEffect OffsetX="0" OffsetY="0" BlurRadius="8" Color="Black"/></TextBlock.Effect>
+              </TextBlock>
+              <Grid Width="11" Height="7">
+                <Image x:Name="UserCaret" Width="20" Height="15" Margin="-5,-4,-4,-4"/>
+                <PathIcon x:Name="CaretFallback" Width="10" Height="6" Data="M0,0 L10,0 L5,6 Z" Foreground="{DynamicResource T.Accent}"/>
+              </Grid>
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+      </Button>
+
+      <!-- ЦЕНТР: карточки вместо новостей -->
+      <UniformGrid x:Name="HomePanel" Grid.Row="1" Columns="3" IsVisible="False"
+                   Margin="55,10,55,10" MaxWidth="1150" HorizontalAlignment="Center" VerticalAlignment="Center">
+
+        <!-- SPT Forge -->
+        <Border x:Name="ForgeTile" Background="#080F1D" BorderBrush="#2B3B50" BorderThickness="1" Height="320" Margin="0,0,18,0">
+          <Grid RowDefinitions="150,*,*,*">
+            <Button x:Name="ForgeCard" Classes="card" Height="150" BorderThickness="0">
+              <Button.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,90%">
+                  <GradientStop Offset="0" Color="#20344F"/>
+                  <GradientStop Offset=".68" Color="#070E18"/>
+                  <GradientStop Offset="1" Color="#092934"/>
+                </LinearGradientBrush>
+              </Button.Background>
+              <Grid>
+                <Border Opacity=".21">
+                  <Border.Background>
+                    <DrawingBrush TileMode="Tile" DestinationRect="0,0,8,8" Stretch="None">
+                      <DrawingBrush.Drawing>
+                        <GeometryDrawing Brush="#7A9FBD">
+                          <GeometryDrawing.Geometry><EllipseGeometry Center="4,4" RadiusX=".8" RadiusY=".8"/></GeometryDrawing.Geometry>
+                        </GeometryDrawing>
+                      </DrawingBrush.Drawing>
+                    </DrawingBrush>
+                  </Border.Background>
+                </Border>
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+                    <Border Padding="6,0" VerticalAlignment="Center" CornerRadius="2" Background="#40546C">
+                      <TextBlock FontFamily="Segoe UI" FontWeight="Black" FontSize="21" Foreground="#F1F5F9" Text="SPT"/>
+                    </Border>
+                    <TextBlock FontFamily="Segoe UI" FontSize="34" FontWeight="Bold" Foreground="#00D4ED" Text="Forge"/>
+                  </StackPanel>
+                  <TextBlock Text="{DynamicResource L.cardForgeTitle}" Foreground="#E2EAF5" FontSize="15" HorizontalAlignment="Center"/>
+                </StackPanel>
+              </Grid>
+            </Button>
+            <Button x:Name="ForgeFeatured" Grid.Row="1" Classes="card" Height="56" BorderThickness="0,1,0,0" BorderBrush="#223146" Background="Transparent">
+              <Grid ColumnDefinitions="20,*,14" Margin="17,0">
+                <Path Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center" Stroke="#25CFE4" StrokeThickness="1.6" Data="M10,1 L12.7,7 19,8 14.4,12.5 15.5,19 10,16 4.5,19 5.6,12.5 1,8 7.3,7 Z"/>
+                <TextBlock Grid.Column="1" Text="{DynamicResource L.forgeFeatured}" VerticalAlignment="Center" Margin="11,0,4,0" FontSize="16" Foreground="#EDF3FC" TextTrimming="CharacterEllipsis"/>
+                <Path Grid.Column="2" VerticalAlignment="Center" Stroke="#93A9C2" StrokeThickness="1.4" Data="M1,11 L11,1 M2,1 H11 V10"/>
+              </Grid>
+            </Button>
+            <Button x:Name="ForgePopular" Grid.Row="2" Classes="card" Height="56" BorderThickness="0,1,0,0" BorderBrush="#223146" Background="Transparent">
+              <Grid ColumnDefinitions="20,*,14" Margin="17,0">
+                <Path Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center" Stroke="#25CFE4" StrokeThickness="1.6" Data="M1,15 L8,8 12,12 20,4 M13,4 H20 V11"/>
+                <TextBlock Grid.Column="1" Text="{DynamicResource L.forgePopular}" VerticalAlignment="Center" Margin="11,0,4,0" FontSize="16" Foreground="#EDF3FC" TextTrimming="CharacterEllipsis"/>
+                <Path Grid.Column="2" VerticalAlignment="Center" Stroke="#93A9C2" StrokeThickness="1.4" Data="M1,11 L11,1 M2,1 H11 V10"/>
+              </Grid>
+            </Button>
+            <Button x:Name="ForgeUpdated" Grid.Row="3" Classes="card" Height="56" BorderThickness="0,1,0,0" BorderBrush="#223146" Background="Transparent">
+              <Grid ColumnDefinitions="20,*,14" Margin="17,0">
+                <Path Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center" Stroke="#25CFE4" StrokeThickness="1.6" Data="M18,8 A8,8 0 1 0 18,14 M18,2 V8 H12 M10,5 V10 L13,12"/>
+                <TextBlock Grid.Column="1" Text="{DynamicResource L.forgeUpdated}" VerticalAlignment="Center" Margin="11,0,4,0" FontSize="16" Foreground="#EDF3FC" TextTrimming="CharacterEllipsis"/>
+                <Path Grid.Column="2" VerticalAlignment="Center" Stroke="#93A9C2" StrokeThickness="1.4" Data="M1,11 L11,1 M2,1 H11 V10"/>
+              </Grid>
+            </Button>
+          </Grid>
+        </Border>
+
+        <!-- текущий профиль -->
+        <Button x:Name="ProfileCard" Classes="card" Margin="0,0,18,0" Cursor="Arrow" Focusable="False">
+          <Grid RowDefinitions="150,*">
+            <Border>
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                  <GradientStop Offset="0" Color="{DynamicResource T.CardTop2}" />
+                  <GradientStop Offset="1" Color="{DynamicResource T.FieldColor}" />
+                </LinearGradientBrush>
+              </Border.Background>
+              <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                <Border Width="74" Height="74" CornerRadius="4" HorizontalAlignment="Center" ClipToBounds="True">
+                  <Border.Background>
+                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                      <GradientStop Offset="0" Color="{DynamicResource T.TileTop}" />
+                      <GradientStop Offset="1" Color="{DynamicResource T.TileBottom}" />
+                    </LinearGradientBrush>
+                  </Border.Background>
+                  <Panel>
+                    <TextBlock x:Name="ProfileCardInitial" Text="?" FontSize="34" FontWeight="Black"
+                               Foreground="{DynamicResource T.Base}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Image x:Name="ProfileCardAvatar" Stretch="UniformToFill" IsVisible="False" />
+                  </Panel>
+                </Border>
+                <TextBlock x:Name="ProfileCardSide" Classes="accent" FontSize="13" FontWeight="SemiBold"
+                           HorizontalAlignment="Center" />
+              </StackPanel>
+            </Border>
+            <Grid Grid.Row="1" Margin="20,16,20,12" RowDefinitions="Auto,Auto,Auto,*,Auto">
+              <TextBlock x:Name="ProfileCardName" Classes="cardTitle" />
+              <TextBlock x:Name="ProfileCardSub" Grid.Row="1" Classes="cardText" TextWrapping="NoWrap"
+                         TextTrimming="CharacterEllipsis" />
+              <StackPanel Grid.Row="2" Spacing="5" Margin="0,10,0,0">
+                <ProgressBar x:Name="ProfileCardXpBar" Height="4" MinHeight="4" Minimum="0" Maximum="100"
+                             Foreground="{DynamicResource T.Accent}" Background="{DynamicResource T.Raised}" CornerRadius="2" />
+                <TextBlock x:Name="ProfileCardXp" Classes="muted" FontSize="12" />
+              </StackPanel>
+            </Grid>
+          </Grid>
+        </Button>
+
+        <Border x:Name="GithubTile" Height="320" ClipToBounds="True" BorderBrush="#30363D" BorderThickness="1" Background="#0D1117">
+          <Grid RowDefinitions="150,*,*,*">
+            <Button x:Name="GithubCard" Classes="card" Height="150" BorderThickness="0" ClipToBounds="True">
+              <Button.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                  <GradientStop Offset="0" Color="#253044"/>
+                  <GradientStop Offset="1" Color="#10151E"/>
+                </LinearGradientBrush>
+              </Button.Background>
+              <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                <TextBlock Text="GitHub" FontFamily="Segoe UI" FontSize="34" FontWeight="Bold" Foreground="#F0F6FC" HorizontalAlignment="Center"/>
+                <TextBlock Text="{DynamicResource L.forkNote}" FontSize="16" Foreground="#A4B8AE" HorizontalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+            <Button x:Name="GithubSource" Grid.Row="1" Classes="card" Height="56" ClipToBounds="True" BorderThickness="0,1,0,0" BorderBrush="#30363D" Background="Transparent">
+              <Grid ColumnDefinitions="20,*,14" Margin="17,0">
+                <Path Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center" Stroke="#A4B8AE" StrokeThickness="1.6" Data="M6,3 L0,10 6,17 M14,3 L20,10 14,17 M12,1 L8,19"/>
+                <TextBlock Grid.Column="1" Text="{DynamicResource L.forkOriginal}" VerticalAlignment="Center" Margin="11,0,4,0" FontSize="16" Foreground="#F0F6FC" TextTrimming="CharacterEllipsis"/>
+                <Path Grid.Column="2" VerticalAlignment="Center" Stroke="#8B949E" StrokeThickness="1.4" Data="M1,11 L11,1 M2,1 H11 V10"/>
+              </Grid>
+            </Button>
+            <Button x:Name="GithubReleases" Grid.Row="2" Classes="card" Height="56" ClipToBounds="True" BorderThickness="0,1,0,0" BorderBrush="#30363D" Background="Transparent">
+              <Grid ColumnDefinitions="20,*,14" Margin="17,0">
+                <Path Width="17" Height="17" Stretch="Uniform" Stroke="#8DDDAB" StrokeThickness="1.6" Data="M10,1 V13 M5,8 L10,13 15,8 M2,14 V19 H18 V14"/>
+                <TextBlock Grid.Column="1" Text="{DynamicResource L.forkBase}" VerticalAlignment="Center" Margin="11,0,4,0" FontSize="16" Foreground="#F0F6FC" TextTrimming="CharacterEllipsis"/>
+                <Path Grid.Column="2" VerticalAlignment="Center" Stroke="#8B949E" StrokeThickness="1.4" Data="M1,11 L11,1 M2,1 H11 V10"/>
+              </Grid>
+            </Button>
+            <Button x:Name="GithubIssues" Grid.Row="3" Classes="card" Height="56" ClipToBounds="True" BorderThickness="0,1,0,0" BorderBrush="#30363D" Background="Transparent">
+              <Grid ColumnDefinitions="20,*,14" Margin="17,0">
+                <Path Width="17" Height="17" Stretch="Uniform" Stroke="#B39CF4" StrokeThickness="1.6" Data="M10,1 A9,9 0 1 1 9.99,1 M10,5 V11 M10,14 V15"/>
+                <TextBlock Grid.Column="1" Text="{DynamicResource L.forkReleases}" VerticalAlignment="Center" Margin="11,0,4,0" FontSize="16" Foreground="#F0F6FC" TextTrimming="CharacterEllipsis"/>
+                <Path Grid.Column="2" VerticalAlignment="Center" Stroke="#8B949E" StrokeThickness="1.4" Data="M1,11 L11,1 M2,1 H11 V10"/>
+              </Grid>
+            </Button>
+          </Grid>
+        </Border>
+      </UniformGrid>
+
+      <!-- ЦЕНТР: оверлеи -->
+
+      <!-- загрузка / запуск сервера -->
+      <StackPanel x:Name="LoadingPanel" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                  Spacing="18" MaxWidth="760">
+        <TextBlock x:Name="LoadingTitle" FontSize="26" Foreground="{DynamicResource T.Heading}" HorizontalAlignment="Center" />
+        <ProgressBar x:Name="ConnectionSpinner" IsIndeterminate="False" Width="380" Foreground="{DynamicResource T.Accent}" />
+        <TextBlock x:Name="LoadingDetail" Classes="muted" FontSize="13" HorizontalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+
+      <!-- ============ НИЖНЯЯ ПАНЕЛЬ ============ -->
+      <Grid x:Name="LaunchFooter" Grid.Row="2" Margin="26,18,28,26" ColumnDefinitions="*,Auto">
+        <!-- лого-картинка (logo.png рядом с exe), иначе текстовое -->
+        <Image x:Name="LogoImage" Grid.Column="0" IsVisible="False" Stretch="Uniform"
+               MaxHeight="210" MaxWidth="510" Margin="0,0,12,0"
+               HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+        <StackPanel x:Name="LogoText" Grid.Column="0" VerticalAlignment="Bottom">
+          <TextBlock Text="ESCAPE FROM" FontSize="40" FontWeight="Black" Foreground="{DynamicResource T.Muted}" />
+          <TextBlock Text="TUSHONKA" FontSize="40" FontWeight="Black" Foreground="{DynamicResource T.Text}" Margin="0,-4,0,0" />
+          <TextBlock Text="SINGLE PLAYER" FontSize="15" FontWeight="SemiBold" Classes="accent" Margin="4,0,0,0" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Spacing="12" VerticalAlignment="Bottom">
+          <StackPanel Orientation="Horizontal" Spacing="18" HorizontalAlignment="Right" Margin="2,0,0,0">
+            <Button x:Name="OpenModsButton" IsVisible="False" Classes="link" Content="{DynamicResource L.mods}" />
+            <Button x:Name="OpenGameFolderButton" IsVisible="False" Classes="link" Content="{DynamicResource L.gameFolder}" />
+            <Button x:Name="OpenLogButton" IsVisible="False" Classes="link" Content="{DynamicResource L.serverLog}" />
+          </StackPanel>
+
+          <Border x:Name="LaunchBar" Background="{DynamicResource T.Bar}" Padding="20,7,5,7">
+            <Grid ColumnDefinitions="Auto,Auto">
+              <StackPanel Grid.Column="0" Spacing="8" VerticalAlignment="Center" Margin="0,0,12,0" Width="246">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBlock Text="{DynamicResource L.gameVersion}" Classes="label" FontSize="16" />
+                  <TextBlock x:Name="GameVersionText" Classes="muted" FontSize="16" Text="—" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBlock Text="{DynamicResource L.sptVersion}" Classes="label" FontSize="16" />
+                  <TextBlock x:Name="SptVersionText" Classes="muted" FontSize="16" Text="—" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBlock Text="{DynamicResource L.server}" Classes="label" FontSize="16" />
+                  <Button x:Name="ServerButton" Classes="link" Padding="0" FontSize="16" Cursor="Hand">
+                    <Button.Flyout>
+                      <Flyout Placement="TopEdgeAlignedLeft" FlyoutPresenterClasses="accountMenu">
+                        <StackPanel Width="380">
+                          <TextBlock Text="{DynamicResource L.servers}" Classes="muted" FontSize="13"
+                                     FontWeight="SemiBold" Margin="20,14,20,9" LetterSpacing="1.5" />
+                          <ListBox x:Name="ServerList" Background="Transparent" SelectionMode="Single" MaxHeight="300">
+                            <ListBox.ItemTemplate>
+                              <DataTemplate x:DataType="local:ServerChoice">
+                                <Grid ColumnDefinitions="Auto,*,Auto">
+                                  <Border Classes="marker" Width="3" Margin="-20,-8,14,-8" Background="Transparent" />
+                                  <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}" FontSize="16" Foreground="{DynamicResource T.Heading}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Address}" Classes="muted" FontSize="12" />
+                                  </StackPanel>
+                                  <Button Grid.Column="2" Classes="link" Content="✕" FontSize="14" Padding="10,4"
+                                          Tag="{Binding Address}" IsVisible="{Binding CanDelete}" Click="OnDeleteServer" />
+                                </Grid>
+                              </DataTemplate>
+                            </ListBox.ItemTemplate>
+                          </ListBox>
+                          <Button Classes="menu" Click="OnAddServer" Content="{DynamicResource L.addServer}" />
+                          <Border Height="1" Background="{DynamicResource T.Line}" Margin="0,6" />
+                          <Button Classes="menu" x:Name="HostEntry" Click="OnHosting" Margin="0,0,0,8" />
+                        </StackPanel>
+                      </Flyout>
+                    </Button.Flyout>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <TextBlock x:Name="ServerStatusText" MaxWidth="164" TextTrimming="CharacterEllipsis" Classes="accent" FontSize="16" />
+                      <TextBlock Text="⌄" Classes="accent" FontSize="15" FontWeight="Bold" Margin="0,-6,0,0" />
+                    </StackPanel>
+                  </Button>
+                </StackPanel>
+                <TextBlock x:Name="StatusText" ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}" Classes="accent" FontSize="13" MaxWidth="240" MaxLines="3" TextTrimming="CharacterEllipsis"
+                           TextWrapping="Wrap" IsVisible="False" />
+              </StackPanel>
+              <!-- A single composited fade keeps the plate and outer glow in phase. -->
+              <Grid x:Name="PlaySurface" Grid.Column="1" Opacity="0.45">
+                <Canvas x:Name="PlayHalo" IsHitTestVisible="False" Width="300" Height="86">
+                  <Border x:Name="TintGlow" Height="194" Width="490" Canvas.Left="-95" Canvas.Top="-54" Opacity="0.45" Transitions="{DynamicResource Motion15}">
+                  </Border>
+                </Canvas>
+                <Button x:Name="PlayButton" Classes="play" IsEnabled="False">
+                  <Grid x:Name="PlayBody" Classes="playBody">
+                    <Panel x:Name="LivePlate"><!-- основа: светлый градиент цвета темы -->
+                    <Border CornerRadius="3">
+                      <Border.Background>
+                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                          <GradientStop Offset="0" Color="{DynamicResource T.BtnTop}" />
+                          <GradientStop Offset="1" Color="{DynamicResource T.BtnBottom}" />
+                        </LinearGradientBrush>
+                      </Border.Background>
+                    </Border>
+                    <!-- дымка над горизонтом -->
+                    <Border CornerRadius="3">
+                      <Border.Background>
+                        <RadialGradientBrush Center="50%,60%" GradientOrigin="50%,60%" RadiusX="70%" RadiusY="55%">
+                          <GradientStop Offset="0" Color="#66FFFFFF" />
+                          <GradientStop Offset="1" Color="#00FFFFFF" />
+                        </RadialGradientBrush>
+                      </Border.Background>
+                    </Border>
+                    <!-- земля внизу -->
+                    <Border CornerRadius="3">
+                      <Border.Background>
+                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                          <GradientStop Offset="0.68" Color="#00000000" />
+                          <GradientStop Offset="1" Color="#33000000" />
+                        </LinearGradientBrush>
+                      </Border.Background>
+                    </Border>
+                    <!-- силуэт солдата из лого «Тушонки» -->
+                    <Image Source="/assets/play-soldier.png" Height="74" Stretch="Uniform"
+                           HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="22,0,0,-2" Opacity="0.32" />
+                    </Panel>
+                    <Border x:Name="MinimalPlate" Background="{DynamicResource T.Accent}" CornerRadius="3"/>
+                    <Image x:Name="OtherPlate" Stretch="Fill"/>
+                    <Border x:Name="PlateShade" Background="{StaticResource PhotoShade}" IsVisible="False"/>
+                    <Border x:Name="PlayWash" CornerRadius="3" Background="#2EFFFFFF" Opacity="0" IsHitTestVisible="False" Transitions="{DynamicResource Motion15}">
+                    </Border>
+                    <Border CornerRadius="3" BorderThickness="0,1,0,1">
+                      <Border.BorderBrush>
+                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                          <GradientStop Offset="0" Color="#99FFFFFF"/>
+                          <GradientStop Offset="1" Color="#40000000"/>
+                        </LinearGradientBrush>
+                      </Border.BorderBrush>
+                    </Border>
+                    <TextBlock x:Name="PlayText" FontSize="34" FontWeight="SemiBold" MaxWidth="250" TextTrimming="CharacterEllipsis"
+                               Classes="plateTitle" Margin="40,0,0,2"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
+              </Grid>
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Grid>
+    </Grid>
+  </Grid>
+
+  <Canvas x:Name="ProfileOverlay" IsVisible="False" Background="Transparent" KeyboardNavigation.TabNavigation="Cycle">
+    <Border x:Name="ProfilePopup" Background="{DynamicResource T.Surface}" BorderBrush="{DynamicResource T.Line}"
+            BorderThickness="1" BoxShadow="0 8 24 0 #80000000"/>
+  </Canvas>
+  <Grid x:Name="AccountOverlay" IsVisible="False" Background="Transparent" KeyboardNavigation.TabNavigation="Cycle">
+    <Border x:Name="AccountPopup" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,100,34,10"
+            Background="{DynamicResource T.Surface}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1" BoxShadow="0 8 24 0 #90000000">
+      <ScrollViewer MaxHeight="486" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="AccountSheet" Cursor="Arrow" Width="342">
+              <TextBlock Text="{DynamicResource L.menuProfiles}" Classes="muted" FontSize="13"
+                         FontWeight="SemiBold" Margin="20,14,20,9" LetterSpacing="1.5" />
+              <ListBox x:Name="ProfileMenuList" Background="Transparent" MaxHeight="145" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                       SelectionMode="Single">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="local:MiniProfile">
+                    <Grid ColumnDefinitions="Auto,Auto,*">
+                      <Border Classes="marker" Width="3" Margin="-20,-9,14,-9" Background="Transparent" />
+                      <Border Grid.Column="1" Width="35" Height="35" CornerRadius="2" ClipToBounds="True"
+                              Background="{DynamicResource T.Badge}" Margin="0,0,14,0">
+                        <Panel>
+                          <TextBlock Text="{Binding Initial}" FontSize="18" FontWeight="Bold"
+                                     Foreground="{DynamicResource T.Accent}" HorizontalAlignment="Center"
+                                     VerticalAlignment="Center" />
+                          <Image Source="{Binding Avatar}" IsVisible="{Binding HasAvatar}" Stretch="UniformToFill" />
+                        </Panel>
+                      </Border>
+                      <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding DisplayName}" FontSize="17" Foreground="{DynamicResource T.Heading}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Subtitle}" Classes="muted" FontSize="13"
+                                   TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <Button x:Name="AccountAccess" Classes="menu"/>
+              <Button x:Name="AccountServerPassword" Classes="menu" IsVisible="False"/>
+              <Button x:Name="AccountLogout" Classes="menu" IsVisible="False"/>
+              <Button x:Name="AccountCreate" Classes="menu" Click="OnMenuCreate" />
+              <Button x:Name="AvatarMenuButton" Classes="menu" Click="OnMenuAvatar" />
+              <Button x:Name="AvatarRemoveMenuButton" Classes="menu" Click="OnMenuAvatarRemove" IsVisible="False" />
+              <Border Height="1" Background="{DynamicResource T.Line}" Margin="0,6" />
+              <Button x:Name="AccountMods" Classes="menu" Click="OnMenuMods" />
+              <Button x:Name="AccountSettings" Classes="menu" Click="OnMenuSettings" />
+              <Button x:Name="AccountClose" Classes="menu" Click="OnMenuClose" />
+              <Border Background="{DynamicResource T.Field}" Padding="20,10" Margin="0,6,0,0">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{DynamicResource L.launcherVersion}" Classes="muted" FontSize="14" />
+                  <TextBlock x:Name="LauncherVersionText" Grid.Column="1" Foreground="{DynamicResource T.Accent}" FontWeight="Bold" LetterSpacing="2" FontSize="14" />
+                </Grid>
+              </Border>
+            </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+  <Grid x:Name="ModalLayer" RowDefinitions="Auto,*,Auto" KeyboardNavigation.TabNavigation="Cycle">
+      <!-- затемнение под модальными окнами: они лежат поверх всего, а не только средней области -->
+      <Border x:Name="ModalBackdrop" Grid.Row="0" Grid.RowSpan="3" ZIndex="10" IsVisible="False"
+              Background="#B006090A" />
+
+      <!-- ошибка -->
+      <Border x:Name="ErrorPanel" Grid.Row="0" Grid.RowSpan="3" ZIndex="11" Margin="24"
+              Classes="modal" IsVisible="False" MaxWidth="760"
+              Background="#F01A1615" BorderBrush="#6B2C1E">
+        <StackPanel Spacing="18">
+          <TextBlock Text="{DynamicResource L.errTitle}" FontSize="24" Classes="accent" FontWeight="SemiBold" />
+          <SelectableTextBlock x:Name="ErrorText" FontSize="15" Foreground="{DynamicResource T.Text}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Button x:Name="RetryButton" Classes="side" Width="180" Content="{DynamicResource L.retry}" />
+            <Button Classes="side" Width="220" Click="OnMenuSettings" Content="{DynamicResource L.menuSettings}" />
+            <Button x:Name="ErrorChangeServerButton" Classes="side" Padding="18,12" Click="OnErrorChangeServer"
+                    Content="{DynamicResource L.changeServer}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="AccessPanel" Grid.RowSpan="3" ZIndex="13" Classes="modal" IsVisible="False" Width="525" Margin="20,36,20,18">
+        <StackPanel Spacing="12">
+          <TextBlock x:Name="AccessTitle" FontSize="24" FontWeight="Bold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource T.Heading}"/>
+          <TextBlock x:Name="AccessInfo" Classes="muted" FontSize="14" TextWrapping="Wrap"/>
+          <TextBox x:Name="AccessPassword" PasswordChar="*" MaxLength="65"/>
+          <TextBox x:Name="ChangePassword" PasswordChar="*" MaxLength="65"/>
+          <CheckBox x:Name="RemovePassword"/>
+          <CheckBox x:Name="RememberAccess"/>
+          <CheckBox x:Name="StartHere"/>
+          <TextBlock x:Name="AccessError" Foreground="#FFB08A" TextWrapping="Wrap" FontSize="14" IsVisible="False"/>
+          <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right">
+            <Button x:Name="AccessCancel" Classes="side" Width="130" Content="{DynamicResource L.cancel}"/>
+            <Button x:Name="AccessAccept" Classes="side primary" Width="155"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+      <!-- sign-in at a server with the Authenticator mod -->
+      <Border x:Name="ServerLoginPanel" Grid.RowSpan="3" ZIndex="13" Classes="modal" IsVisible="False" Width="525" Margin="20,36,20,18">
+        <StackPanel Spacing="12">
+          <TextBlock x:Name="AuthTitle" FontSize="24" FontWeight="Bold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource T.Heading}"/>
+          <TextBlock x:Name="AuthInfo" Classes="muted" FontSize="14" TextWrapping="Wrap"/>
+          <TextBox x:Name="AuthUser" MaxLength="24"/>
+          <TextBox x:Name="AuthPassword" PasswordChar="*" MaxLength="128"/>
+          <Grid ColumnDefinitions="*,Auto">
+            <CheckBox x:Name="AuthSetupToggle"/>
+            <Button x:Name="AuthForgot" Grid.Column="1" Classes="link" VerticalAlignment="Center"/>
+            <Button x:Name="AuthLocalCode" Grid.Column="1" Classes="link" VerticalAlignment="Center" IsVisible="False"/>
+          </Grid>
+          <TextBox x:Name="AuthCode" MaxLength="24"/>
+          <TextBox x:Name="AuthNewPassword" PasswordChar="*" MaxLength="128"/>
+          <TextBox x:Name="AuthRepeat" PasswordChar="*" MaxLength="128"/>
+          <TextBlock x:Name="AuthError" Foreground="#FFB08A" TextWrapping="Wrap" FontSize="14" IsVisible="False"/>
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
+            <Button x:Name="AuthCreate" Classes="side" MinWidth="130"/>
+            <Button x:Name="AuthCancel" Grid.Column="2" Classes="side" Width="130" Content="{DynamicResource L.cancel}"/>
+            <Button x:Name="AuthAccept" Grid.Column="3" Classes="side primary" Width="155"/>
+          </Grid>
+        </StackPanel>
+      </Border>
+      <!-- создание профиля -->
+      <Border x:Name="CreatePanel" Grid.Row="0" Grid.RowSpan="3" ZIndex="11" Margin="24"
+              Classes="modal" IsVisible="False" Width="552" Padding="28,22">
+        <StackPanel Spacing="9">
+          <TextBlock Text="{DynamicResource L.createTitle}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" />
+          <TextBlock x:Name="LoginHint" Classes="muted" FontSize="13" TextWrapping="Wrap" />
+          <TextBox x:Name="UsernameBox" MaxLength="25" Watermark="{DynamicResource L.createWatermark}" FontSize="16" />
+          <TextBox x:Name="CreatePassword" PasswordChar="*" MaxLength="65"/>
+          <Grid ColumnDefinitions="*,Auto">
+            <CheckBox x:Name="CreateRemember"/>
+            <CheckBox x:Name="CreateDefault" Grid.Column="1"/>
+          </Grid>
+          <TextBlock Text="{DynamicResource L.edition}" Classes="muted" FontSize="13" Margin="0,6,0,0" />
+          <Panel>
+            <Button x:Name="EditionToggle" Classes="side" Padding="10,7" MinHeight="34"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                    Background="{DynamicResource T.Field}" AutomationProperties.Name="{DynamicResource L.edition}">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock x:Name="EditionValue" FontSize="16" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="⌄" Foreground="{DynamicResource T.Accent}" VerticalAlignment="Center"/>
+              </Grid>
+            </Button>
+            <Popup x:Name="EditionPopup" PlacementTarget="{Binding #EditionToggle}" Placement="Bottom" VerticalOffset="3" IsLightDismissEnabled="False" ShouldUseOverlayLayer="True">
+              <Border x:Name="EditionDrop" Background="{DynamicResource T.Field}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1">
+                <ListBox x:Name="EditionBox" MaxHeight="190" Background="{DynamicResource T.Field}" BorderThickness="0" SelectionMode="Single"/>
+              </Border>
+            </Popup>
+          </Panel>
+          <TextBlock x:Name="EditionDescription" Classes="muted" FontSize="13" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+          <TextBlock x:Name="CreateError" Classes="accent" FontSize="14" MaxLines="3" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" IsVisible="False" />
+          <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button x:Name="CancelCreateButton" Classes="side" Width="140" Content="{DynamicResource L.cancel}" />
+            <Button x:Name="ConfirmCreateButton" Classes="side primary" Width="180" Content="{DynamicResource L.create}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- добавить сервер (сервер кента для Fika) -->
+      <Border x:Name="AddServerPanel" Grid.Row="0" Grid.RowSpan="3" ZIndex="11" Margin="24"
+              Classes="modal" IsVisible="False" Width="520">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{DynamicResource L.addServerTitle}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" />
+          <TextBlock Text="{DynamicResource L.addServerHint}" Classes="muted" FontSize="13" TextWrapping="Wrap" />
+          <TextBlock Text="{DynamicResource L.serverAddrLabel}" Classes="muted" FontSize="13" Margin="0,4,0,0" />
+          <TextBox x:Name="ServerAddrBox" Watermark="192.168.1.10:6969" FontSize="16" />
+          <TextBlock Text="{DynamicResource L.serverName}" Classes="muted" FontSize="13" Margin="0,4,0,0" />
+          <TextBox x:Name="ServerNameBox" Watermark="{DynamicResource L.serverNameWatermark}" FontSize="16" MaxLength="40" />
+          <TextBlock x:Name="AddServerError" Classes="accent" FontSize="14" TextWrapping="Wrap" IsVisible="False" />
+          <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button x:Name="CancelAddServerButton" Classes="side" Width="140" Content="{DynamicResource L.cancel}" />
+            <Button x:Name="ConfirmAddServerButton" Classes="side primary" Width="180" Content="{DynamicResource L.add}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- хостинг для кентов -->
+      <Border x:Name="HostPanel" Grid.Row="0" Grid.RowSpan="3" ZIndex="11" Margin="24"
+              Classes="modal" IsVisible="False" Width="660">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="10">
+            <TextBlock Text="{DynamicResource L.hostTitle}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" />
+            <TextBlock x:Name="FikaStatusText" FontSize="14" TextWrapping="Wrap" />
+
+            <TextBlock Text="{DynamicResource L.hostStep1}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource T.Text}" Margin="0,8,0,0" />
+            <TextBlock x:Name="HostConfigText" FontSize="14" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <Button x:Name="OpenHostButton" Classes="side primary" Content="{DynamicResource L.hostOpenButton}" Padding="18,10" />
+              <Button x:Name="RestartServerButton" Classes="side" Content="{DynamicResource L.hostRestart}" Padding="18,10" />
+            </StackPanel>
+            <TextBlock x:Name="HostOpenedText" Classes="muted" FontSize="13" TextWrapping="Wrap" IsVisible="False" />
+
+            <TextBlock Text="{DynamicResource L.hostStep2}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource T.Text}" Margin="0,8,0,0" />
+            <TextBlock Text="{DynamicResource L.hostAddrHint}" Classes="muted" FontSize="13" TextWrapping="Wrap" />
+            <ItemsControl x:Name="HostAddressList">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="local:HostAddress">
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Value}" FontSize="16" Foreground="{DynamicResource T.Heading}" />
+                      <TextBlock Text="{Binding Label}" Classes="muted" FontSize="12" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="side" Padding="14,6" FontSize="14" Content="{DynamicResource L.copy}"
+                            Tag="{Binding Value}" Click="OnCopyAddress" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button x:Name="PublicIpButton" Classes="link" Content="{DynamicResource L.publicIpButton}" FontSize="14" />
+
+            <TextBlock Text="{DynamicResource L.hostStep3}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource T.Text}" Margin="0,8,0,0" />
+            <TextBlock Text="{DynamicResource L.hostPortsText}" Classes="muted" FontSize="13" TextWrapping="Wrap" />
+
+            <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,12,0,0">
+              <Button x:Name="FikaGuideButton" Classes="link" Content="{DynamicResource L.fikaWiki}" FontSize="14"
+                      VerticalAlignment="Center" />
+              <Button x:Name="CloseHostButton" Grid.Column="2" Classes="side" Width="140" Content="{DynamicResource L.close}" />
+            </Grid>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+
+      <Border x:Name="BackupsPanel" Grid.RowSpan="3" ZIndex="12" Classes="modal" IsVisible="False"
+              Margin="30,38,30,28" MaxWidth="900" MaxHeight="620" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+        <Grid RowDefinitions="Auto,0,*,Auto,Auto" RowSpacing="12">
+          <TextBlock x:Name="BackupsTitle" FontSize="27" FontWeight="Bold" Foreground="{DynamicResource T.Heading}"/>
+
+          <Border Grid.Row="2" Background="{DynamicResource T.Field}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1">
+            <Panel>
+              <ListBox x:Name="BackupsList" Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="svc:Snapshot">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20" Margin="8,10">
+                      <StackPanel Spacing="4">
+                        <TextBlock Text="{Binding User}" FontSize="17" Foreground="{DynamicResource T.Heading}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding ReasonLabel}" FontSize="13" Classes="muted"/>
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Text="{Binding TimeLabel}" FontSize="14" Classes="accent" VerticalAlignment="Center"/>
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <TextBlock x:Name="BackupsEmpty" IsHitTestVisible="False" Classes="muted" TextWrapping="Wrap" TextAlignment="Center" Margin="30" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Panel>
+          </Border>
+          <TextBlock x:Name="BackupsHint" Grid.Row="3" Classes="muted" FontSize="13" TextWrapping="Wrap"/>
+          <Grid Grid.Row="4" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="10">
+            <Button x:Name="BackupCreate" Classes="side"/>
+            <Button x:Name="BackupFolder" Grid.Column="1" Classes="side" FontSize="14"/>
+            <Button x:Name="BackupClose" Grid.Column="4" Classes="side" Content="{DynamicResource L.close}"/>
+            <Button x:Name="BackupDelete" Grid.Column="2" Classes="side" Width="42" Padding="0" IsEnabled="False"
+                    ToolTip.Tip="{DynamicResource L.deleteBackup}" AutomationProperties.Name="{DynamicResource L.deleteBackup}">
+              <Path Data="{StaticResource ActionDelete}" Width="18" Height="18" Stretch="Uniform" Stroke="{DynamicResource T.Accent}" StrokeThickness="1.45" Fill="Transparent"/>
+            </Button>
+            <Button x:Name="BackupRestore" Grid.Column="5" Classes="side primary" IsEnabled="False"/>
+          </Grid>
+        </Grid>
+      </Border>
+      <Border x:Name="ConfirmPanel" Grid.RowSpan="3" ZIndex="13" Classes="modal" IsVisible="False" MaxWidth="540"
+              HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="30,38,30,28">
+        <StackPanel Spacing="16">
+          <TextBlock x:Name="ConfirmTitle" FontSize="25" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" TextWrapping="Wrap"/>
+          <TextBlock x:Name="ConfirmBody" FontSize="15" Foreground="{DynamicResource T.Text}" TextWrapping="Wrap"/>
+          <TextBlock x:Name="ConfirmPrompt" FontSize="14" Classes="accent" TextWrapping="Wrap"/>
+          <TextBox x:Name="ConfirmLogin"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+            <Button x:Name="ConfirmNo" Classes="side" Content="{DynamicResource L.cancel}"/>
+            <Button x:Name="ConfirmYes" Classes="side primary"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Mod sync before the game starts (SptAuth.Server 1.5.0+) -->
+      <Border x:Name="SyncPanel" Grid.RowSpan="3" ZIndex="13" Classes="modal" IsVisible="False" MaxWidth="680"
+              HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="30,38,30,28">
+        <StackPanel Spacing="14">
+          <TextBlock x:Name="SyncTitle" FontSize="25" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" TextWrapping="Wrap"/>
+          <TextBlock x:Name="SyncSummary" FontSize="15" Foreground="{DynamicResource T.Text}" TextWrapping="Wrap"/>
+          <Border x:Name="SyncListBox" BorderBrush="{DynamicResource T.Line}" BorderThickness="1" Background="{DynamicResource T.Field}" Padding="12,8" MaxHeight="210">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+              <SelectableTextBlock x:Name="SyncList" FontSize="13" LineHeight="19" TextWrapping="Wrap" Foreground="{DynamicResource T.Text}"/>
+            </ScrollViewer>
+          </Border>
+          <CheckBox x:Name="SyncRemove" IsChecked="True" Foreground="{DynamicResource T.Text}"/>
+          <StackPanel x:Name="SyncProgressBox" Spacing="8" IsVisible="False">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock x:Name="SyncFile" Classes="muted" FontSize="13" TextTrimming="CharacterEllipsis"/>
+              <TextBlock x:Name="SyncFileSize" Grid.Column="1" Classes="muted" FontSize="13"/>
+            </Grid>
+            <ProgressBar x:Name="SyncFileBar" Height="4" MinHeight="4" Minimum="0" Maximum="1"
+                         Foreground="{DynamicResource T.Accent}" Background="{DynamicResource T.Raised}" CornerRadius="2"/>
+            <ProgressBar x:Name="SyncTotalBar" Height="12" MinHeight="12" Minimum="0" Maximum="1" Margin="0,6,0,0"
+                         Foreground="{DynamicResource T.Accent}" Background="{DynamicResource T.Raised}" CornerRadius="3"/>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock x:Name="SyncStats" FontSize="14" Foreground="{DynamicResource T.Text}"/>
+              <TextBlock x:Name="SyncSpeed" Grid.Column="1" FontSize="14" Classes="accent"/>
+            </Grid>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+            <Button x:Name="SyncCancel" Classes="side"/>
+            <Button x:Name="SyncSkip" Classes="side"/>
+            <Button x:Name="SyncStart" Classes="side primary"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <Border x:Name="JournalPanel" Grid.RowSpan="3" ZIndex="12" Margin="28,40,28,25" Classes="modal" IsVisible="False"
+              HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MaxWidth="1000" MaxHeight="680">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="16">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock x:Name="JournalTitle" FontSize="25" FontWeight="Bold" Foreground="{DynamicResource T.Heading}"/>
+            <TextBlock x:Name="JournalInfo" Grid.Column="1" Classes="muted" VerticalAlignment="Center"/>
+          </Grid>
+          <Border Grid.Row="1" BorderBrush="{DynamicResource T.Line}" BorderThickness="1" Background="{DynamicResource T.Field}" Padding="14,10">
+            <ScrollViewer x:Name="LogScroll" HorizontalScrollBarVisibility="Disabled">
+              <SelectableTextBlock x:Name="LogView" TextWrapping="Wrap" FontSize="15" LineHeight="22" Foreground="{DynamicResource T.Text}"/>
+            </ScrollViewer>
+          </Border>
+          <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
+            <Button x:Name="LogRefresh" Classes="link" Content="{DynamicResource L.refresh}"/>
+            <Button x:Name="LogCopy" Grid.Column="2" Classes="side"/>
+            <Button x:Name="LogClose" Grid.Column="3" Classes="side primary" Width="132" Content="{DynamicResource L.close}"/>
+          </Grid>
+        </Grid>
+      </Border>
+      <!-- Installed mods, read only -->
+      <Border x:Name="ModsPanel" Grid.Row="0" Grid.RowSpan="3" ZIndex="11" Margin="26,34,26,20"
+              Classes="modal" IsVisible="False" MaxWidth="936" MaxHeight="650"
+              HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{DynamicResource T.Surface}">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="{DynamicResource L.mods}" FontSize="27" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" VerticalAlignment="Center"/>
+            <TextBox x:Name="ModsSearchBox" Grid.Column="1" Width="245" Watermark="{DynamicResource L.modsSearch}" FontSize="15"/>
+          </Grid>
+          <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
+            <Button x:Name="ModsClientTab" Classes="side" Padding="18,9" FontSize="15"/>
+            <Button x:Name="ModsServerTab" Classes="side" Padding="18,9" FontSize="15"/>
+          </StackPanel>
+          <Border Grid.Row="2" Background="{DynamicResource T.Field}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1">
+            <Panel>
+              <Grid VerticalAlignment="Top" Height="36" Background="{DynamicResource T.Raised}">
+                <Grid ColumnDefinitions="*,132,34" ColumnSpacing="12" Margin="18,0" VerticalAlignment="Center">
+                  <TextBlock x:Name="ModNameTitle" Classes="muted" FontSize="13" LetterSpacing="1"/>
+                  <TextBlock x:Name="ModVersionTitle" Grid.Column="1" Classes="muted" FontSize="13" LetterSpacing="1" HorizontalAlignment="Right"/>
+                </Grid>
+              </Grid>
+              <ListBox x:Name="ModsList" Margin="0,36,0,0" BorderThickness="0" Background="Transparent" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="svc:ModEntry">
+                    <Grid ColumnDefinitions="*,132,34" Margin="6,3" ColumnSpacing="12">
+                      <TextBlock Text="{Binding Name}" VerticalAlignment="Center" ToolTip.Tip="{Binding Name}" FontSize="17" Foreground="{DynamicResource T.Heading}" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Grid.Column="1" Text="{Binding VersionLabel}" FontSize="15" Classes="accent" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                      <Button Grid.Column="2" Width="34" Height="32" Padding="7" Classes="rail" HorizontalContentAlignment="Center" Click="CopyModName" Tag="{Binding Name}" ToolTip.Tip="{DynamicResource ModCopyHint}">
+                        <PathIcon Width="16" Height="17" Foreground="{DynamicResource T.Accent}" Data="M1,1 H12 V3 H3 V14 H1 Z M5,5 H17 V19 H5 Z M7,7 V17 H15 V7 Z"/>
+                      </Button>
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <TextBlock x:Name="ModsEmptyText" TextWrapping="Wrap" Classes="muted" FontSize="16" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Panel>
+          </Border>
+          <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="15">
+
+            <TextBlock x:Name="ModCopyStatus" Classes="muted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <Button x:Name="ModsRefreshButton" Grid.Column="1" Classes="link" Content="{DynamicResource L.refresh}" VerticalAlignment="Center"/>
+            <Button x:Name="CloseModsButton" Grid.Column="2" Classes="side" Width="132" Content="{DynamicResource L.close}"/>
+          </Grid>
+        </Grid>
+      </Border>
+
+      <!-- настройки -->
+      <Border x:Name="SettingsPanel" Grid.RowSpan="3" ZIndex="11" Margin="18,34,18,10" MaxWidth="1220"
+              Classes="modal" IsVisible="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="24,17">
+        <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="9">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock Text="{DynamicResource L.settingsTitle}" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+              <Button x:Name="GeneralTab" Classes="side primary" FontSize="15" Padding="12,8"/>
+              <Button x:Name="AppearanceTab" Classes="side" FontSize="15" Padding="12,8"/>
+              <Button x:Name="AnimationsTab" Classes="side" FontSize="15" Padding="12,8"/>
+            </StackPanel>
+          </Grid>
+          <Border Grid.Row="1" Height="1" Background="{DynamicResource T.Line}"/>
+          <Grid x:Name="GeneralPane" Grid.Row="2" ColumnDefinitions="*,1,*" ColumnSpacing="27">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{DynamicResource L.language}" Classes="muted" FontSize="14"/>
+              <ComboBox x:Name="LanguageBox" HorizontalAlignment="Stretch"/>
+              <TextBlock Text="{DynamicResource L.serverAddress}" Classes="muted" FontSize="14" Margin="0,3,0,0"/>
+              <TextBox x:Name="ServerAddressBox"/>
+              <TextBlock Text="{DynamicResource L.gamePath}" Classes="muted" FontSize="14" Margin="0,3,0,0"/>
+              <TextBox x:Name="GamePathBox" Watermark="{DynamicResource L.gamePathAuto}"/>
+              <TextBlock x:Name="StartupLabel" Classes="muted" FontSize="14" Margin="0,3,0,0"/>
+              <ComboBox x:Name="StartupBox" HorizontalAlignment="Stretch"/>
+              <Border Classes="settingsGroup" Margin="0,5,0,0">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="{DynamicResource L.interfaceScale}" Foreground="{DynamicResource T.Heading}" FontWeight="SemiBold"/>
+                  <ComboBox x:Name="InterfaceScaleBox" HorizontalAlignment="Stretch"
+                            AutomationProperties.Name="{DynamicResource L.interfaceScale}"/>
+                  <TextBlock x:Name="InterfaceScaleNote" Classes="muted" FontSize="13"
+                             TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+              <CheckBox x:Name="CenterWarningsBox" Content="{DynamicResource L.centerWarnings}"/>
+            </StackPanel>
+            <Border Grid.Column="1" Background="{DynamicResource T.Line}"/>
+            <StackPanel Grid.Column="2" Spacing="8">
+              <TextBlock x:Name="LaunchTitle" Classes="muted" FontSize="14" Margin="0,0,0,5"/>
+              <CheckBox x:Name="MinimizeBox" Content="{DynamicResource L.minimizeOnLaunch}"/>
+              <CheckBox x:Name="CloseToTrayBox"/>
+              <TextBlock Text="{DynamicResource L.ownedServerExit}" Classes="muted" FontSize="13" TextWrapping="Wrap"/>
+              <CheckBox x:Name="BackupBox"/>
+              <Border Height="1" Background="{DynamicResource T.Line}" Margin="0,7"/>
+              <TextBlock Text="{DynamicResource L.cardsLabel}" Classes="muted" FontSize="14"/>
+              <WrapPanel Orientation="Horizontal">
+                <CheckBox x:Name="ShowForgeCardBox" Content="{DynamicResource L.showForgeCard}" Margin="0,0,18,0"/>
+                <CheckBox x:Name="ShowProfileCardBox" Content="{DynamicResource L.showProfileCard}" Margin="0,0,18,0"/>
+                <CheckBox x:Name="ShowGithubCardBox" Content="{DynamicResource L.showGithubCard}"/>
+              </WrapPanel>
+            </StackPanel>
+          </Grid>
+          <Grid x:Name="AnimationsPane" IsVisible="False" Grid.Row="2" RowDefinitions="Auto,Auto,*" RowSpacing="18">
+            <CheckBox x:Name="DisableAnimationsBox" FontWeight="SemiBold"/>
+            <Border Grid.Row="1" Height="1" Background="{DynamicResource T.Line}"/>
+            <Grid x:Name="AnimationOptions" Grid.Row="2" ColumnDefinitions="*,1,*" ColumnSpacing="27">
+              <StackPanel Spacing="14">
+                <TextBlock x:Name="WindowMotionLabel" Classes="muted" FontSize="14"/>
+                <CheckBox x:Name="WindowMotionBox"/>
+                <CheckBox x:Name="EntryMotionBox"/>
+                <CheckBox x:Name="MotionBox"/>
+              </StackPanel>
+              <Border Grid.Column="1" Background="{DynamicResource T.Line}"/>
+              <StackPanel Grid.Column="2" Spacing="14">
+                <TextBlock x:Name="InterfaceMotionLabel" Classes="muted" FontSize="14"/>
+                <CheckBox x:Name="ProfileMotionBox"/>
+                <CheckBox x:Name="InterfaceMotionBox"/>
+              </StackPanel>
+            </Grid>
+          </Grid>
+          <Grid x:Name="LookPane" IsVisible="False" Grid.Row="2" ColumnDefinitions="0.88*,1.12*"
+                ColumnSpacing="16">
+            <StackPanel x:Name="StyleControls" Spacing="4">
+              <Border Classes="settingsGroup"><StackPanel Spacing="3">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <TextBlock Text="{DynamicResource L.theme}" Classes="muted" VerticalAlignment="Center"/>
+                  <ComboBox x:Name="ThemeBox" Grid.Column="1" HorizontalAlignment="Stretch"/>
+                </Grid>
+                <Grid ColumnDefinitions="142,*,43" ColumnSpacing="6">
+                  <TextBlock x:Name="BrightnessLabel" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <Slider x:Name="BrightnessBar" Theme="{StaticResource SettingsSlider}" Grid.Column="1" Minimum="50" Maximum="150" Height="34" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                  <TextBlock x:Name="BrightnessValue" Grid.Column="2" Classes="accent" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                </Grid>
+                <Grid ColumnDefinitions="142,*,43" ColumnSpacing="6">
+                  <TextBlock x:Name="TintLabel" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <Slider x:Name="TintBar" Theme="{StaticResource SettingsSlider}" Grid.Column="1" Minimum="0" Maximum="100" Height="34" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                  <TextBlock x:Name="TintValue" Grid.Column="2" Classes="accent" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                </Grid>
+                <Grid ColumnDefinitions="142,*,43" ColumnSpacing="6">
+                  <TextBlock x:Name="BlurLabel" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <Slider x:Name="BlurBar" Theme="{StaticResource SettingsSlider}" Grid.Column="1" Minimum="0" Maximum="30" Height="34" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                  <TextBlock x:Name="BlurValue" Grid.Column="2" Classes="accent" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                </Grid>
+                <Button x:Name="ResetFilters" Classes="link" FontSize="13" HorizontalAlignment="Left"/>
+              </StackPanel></Border>
+              <Border Classes="settingsGroup"><StackPanel Spacing="4">
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="9">
+                  <TextBlock x:Name="ButtonLabel" Classes="muted"/>
+                  <TextBlock x:Name="GlowLabel" Grid.Column="1" Classes="muted"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="9">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+                    <ComboBox x:Name="ButtonBox" HorizontalAlignment="Stretch"/>
+                    <Button x:Name="ChooseButton" Grid.Column="1" Classes="side" FontSize="14" Padding="9,4" Content="…"/>
+                  </Grid>
+                  <ComboBox x:Name="GlowBox" Grid.Column="1" HorizontalAlignment="Stretch"/>
+                </Grid>
+              </StackPanel></Border>
+              <Border Classes="settingsGroup"><StackPanel Spacing="4">
+                <TextBlock x:Name="LogoLabel" Classes="muted"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="7">
+                  <ComboBox x:Name="LogoBox" HorizontalAlignment="Stretch"/>
+                  <Button x:Name="ChooseLogo" Grid.Column="1" Classes="side" Width="40" Padding="0"
+                          ToolTip.Tip="{DynamicResource L.importLogo}" AutomationProperties.Name="{DynamicResource L.importLogo}">
+                    <Path Data="{StaticResource ActionImport}" Width="19" Height="19" Stretch="Uniform" Stroke="{DynamicResource T.Accent}" StrokeThickness="1.35" Fill="Transparent"/>
+                  </Button>
+                </Grid>
+                <Grid ColumnDefinitions="142,*,43" ColumnSpacing="6">
+                  <TextBlock x:Name="SizeLabel" Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <Slider x:Name="SizeBar" Theme="{StaticResource SettingsSlider}" Grid.Column="1" Minimum="45" Maximum="125" Height="34" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                  <TextBlock x:Name="SizeValue" Grid.Column="2" Classes="accent" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                </Grid>
+                <CheckBox x:Name="HideLoadingLogoBox" Content="{DynamicResource L.hideLoadingLogo}"/>
+              </StackPanel></Border>
+            </StackPanel>
+            <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="5">
+              <TextBlock x:Name="WallLabel" Classes="muted" FontSize="13" VerticalAlignment="Center"/>
+             <Border x:Name="CompactPreviewHost" Grid.Row="1">
+             <Border x:Name="CropFrame" BorderThickness="1" BorderBrush="{DynamicResource T.Line}" Background="{DynamicResource T.Base}" ClipToBounds="True">
+                <Grid ClipToBounds="True" x:Name="CropZone" Cursor="SizeAll" Background="Transparent">
+                  <Canvas IsHitTestVisible="False"><Image x:Name="WallPreview" Stretch="Fill"/></Canvas>
+                  <Border x:Name="PreviewFilter" Background="{DynamicResource T.Tint}"/>
+                  <Border Background="{DynamicResource T.Exposure}"/>
+                  <Border><Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%"><GradientStop Offset="0" Color="#00000000"/><GradientStop Offset="1" Color="#CA080A0A"/></LinearGradientBrush></Border.Background></Border>
+                  <Viewbox Stretch="Fill" IsHitTestVisible="False">
+                    <Grid x:Name="PreviewLayout" Width="840" Height="470" ColumnDefinitions="163,*">
+                      <Border Grid.Column="0" Background="{DynamicResource T.Rail}" BorderBrush="{DynamicResource T.Line}" BorderThickness="0,0,1,0">
+                        <Grid RowDefinitions="54,46,34,46,*,44">
+                          <TextBlock Margin="16,12" Text="SPT AUTH" FontSize="23" FontWeight="Bold" Foreground="{DynamicResource T.Heading}"/>
+                          <Border Grid.Row="1" Background="{DynamicResource T.Active}" BorderBrush="{DynamicResource T.Accent}" BorderThickness="2,0,0,0">
+                            <TextBlock Margin="14,0" VerticalAlignment="Center" Text="SPTushonka" FontSize="16"/>
+                          </Border>
+                          <TextBlock Grid.Row="2" Margin="15,12,0,0" Text="{DynamicResource L.menuProfiles}" Foreground="{DynamicResource T.Muted}" FontSize="13"/>
+                          <Border Grid.Row="3" ClipToBounds="True" Background="{DynamicResource T.Active}" BorderBrush="{DynamicResource T.Accent}" BorderThickness="2,0,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,7,0" VerticalAlignment="Center">
+                              <Border Width="26" Height="26" Background="{DynamicResource T.Badge}"><TextBlock Text="S" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                              <TextBlock Text="{DynamicResource L.sampleProfile}" VerticalAlignment="Center" FontSize="13" MaxWidth="116" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                          </Border>
+                          <TextBlock Grid.Row="5" Margin="15,0" VerticalAlignment="Center" Text="{DynamicResource L.settingsTitle}" TextTrimming="CharacterEllipsis" FontSize="12"/>
+                        </Grid>
+                      </Border>
+                      <Border Grid.Column="1" Height="59" VerticalAlignment="Top" Background="{DynamicResource T.Bar}" BorderBrush="{DynamicResource T.Line}" BorderThickness="0,0,0,1">
+                        <Grid ColumnDefinitions="*,Auto" Margin="18,0">
+                          <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                            <TextBlock x:Name="PreviewNavGame" Foreground="{DynamicResource T.Heading}" FontWeight="SemiBold"/>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                              <PathIcon Width="13" Height="13" Foreground="{DynamicResource T.Accent}" Data="M1,1 H9 L13,5 V13 H1 Z M3,8 L5,10 10,5 9,4 5,8 4,7 Z"/>
+                              <TextBlock Text="{DynamicResource L.mods}"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                              <PathIcon Width="13" Height="13" Foreground="{DynamicResource T.Accent}" Data="M0,2 H5 L7,4 H13 V12 H0 Z"/>
+                              <TextBlock x:Name="PreviewNavFiles"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                              <PathIcon Width="13" Height="13" Foreground="{DynamicResource T.Accent}" Data="M1,0 H9 L13,4 V13 H1 Z M3,5 V6 H10 V5 Z M3,8 V9 H10 V8 Z"/>
+                              <TextBlock x:Name="PreviewNavLog"/>
+                            </StackPanel>
+                          </StackPanel>
+                          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                            <Border Width="28" Height="28" Background="{DynamicResource T.Badge}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1">
+                              <TextBlock Text="S" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock Text="{DynamicResource L.sampleProfile}" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                          </StackPanel>
+                        </Grid>
+                      </Border>
+                    </Grid>
+                  </Viewbox>
+                  <Image x:Name="LogoPreview" HorizontalAlignment="Left" VerticalAlignment="Bottom" Width="124" MaxHeight="62" Margin="12"/>
+                  <Viewbox x:Name="PlayPreview" HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="110" Margin="9"
+                           ClipToBounds="False">
+                     <Grid Width="300" Height="86" ClipToBounds="False">
+                       <Canvas IsHitTestVisible="False" ClipToBounds="False">
+                         <Border x:Name="PreviewTint" Width="490" Height="194" Canvas.Left="-95" Canvas.Top="-54" Opacity=".60"/>
+                       </Canvas>
+                      <Border x:Name="PreviewLive" CornerRadius="3">
+                        <Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%"><GradientStop Offset="0" Color="{DynamicResource T.BtnTop}"/><GradientStop Offset="1" Color="{DynamicResource T.BtnBottom}"/></LinearGradientBrush></Border.Background>
+                        <Image Source="/assets/play-soldier.png" Height="74" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="22,0,0,-2" Opacity=".32"/>
+                      </Border>
+                      <Border x:Name="PreviewMinimal" Background="{DynamicResource T.Accent}" CornerRadius="3"/>
+                      <Image x:Name="PreviewPlate" Stretch="Fill"/>
+                      <Border x:Name="PreviewPlateShade" Background="{StaticResource PhotoShade}" IsVisible="False"/>
+                      <TextBlock x:Name="PreviewPlay" Text="{DynamicResource L.play}" Classes="plateTitle" FontWeight="SemiBold" FontSize="34" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                  </Viewbox>
+                </Grid>
+             </Border>
+             </Border>
+              <StackPanel x:Name="WallpaperActions" Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="7">
+                <Button x:Name="ResetWall" Classes="side" Width="41" Height="34" Padding="0"
+                        ToolTip.Tip="{DynamicResource L.restoreDefaultWall}" AutomationProperties.Name="{DynamicResource L.restoreDefaultWall}">
+                  <Path Data="{StaticResource ActionDefault}" Width="18" Height="18" Stretch="Uniform" Stroke="{DynamicResource T.Accent}" StrokeThickness="1.45" Fill="Transparent"/>
+                </Button>
+                <Button x:Name="ChooseWall" Classes="side" Width="41" Height="34" Padding="0"
+                        ToolTip.Tip="{DynamicResource L.importWallpaper}" AutomationProperties.Name="{DynamicResource L.importWallpaper}">
+                  <Path Data="{StaticResource ActionImport}" Width="18" Height="18" Stretch="Uniform" Stroke="{DynamicResource T.Accent}" StrokeThickness="1.45" Fill="Transparent"/>
+                </Button>
+                <Button x:Name="OpenCropEditor" Classes="side" Width="41" Height="34" Padding="0"
+                        ToolTip.Tip="{DynamicResource L.editFraming}" AutomationProperties.Name="{DynamicResource L.editFraming}">
+                  <Path Data="{StaticResource ActionCrop}" Width="18" Height="18" Stretch="Uniform" Stroke="{DynamicResource T.Accent}" StrokeThickness="1.45" Fill="Transparent"/>
+                </Button>
+              </StackPanel>
+              <Border Grid.Row="3" Classes="settingsGroup">
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="4">
+                  <CheckBox x:Name="StyleBox"/>
+                  <Button x:Name="DetectBsg" Grid.Column="1" Classes="side" Padding="8,4"
+                          HorizontalAlignment="Stretch" Content="{DynamicResource L.autoDetect}"/>
+                  <TextBox x:Name="BsgPathBox" Grid.Row="1"/>
+                  <Button x:Name="PickBsg" Grid.Row="1" Grid.Column="1" Classes="side" Padding="8,4"
+                          HorizontalAlignment="Stretch" Content="{DynamicResource L.browseFolder}"/>
+                </Grid>
+              </Border>
+            </Grid>
+          </Grid>
+          <Border Grid.Row="3" Height="1" Background="{DynamicResource T.Line}"/>
+          <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto,Auto">
+            <TextBlock Grid.Column="1" x:Name="SettingsHint" Margin="12,0" Foreground="#FFAC7B" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="False" ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            <TextBlock Grid.Column="1" x:Name="BsgHint" Margin="12,0" Foreground="{DynamicResource T.Muted}" VerticalAlignment="Center"
+                       TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="False" IsHitTestVisible="False"/>
+            <Button x:Name="OpenConfigButton" Classes="link" Content="{DynamicResource L.openConfig}" FontSize="14" VerticalAlignment="Center"/>
+            <Button x:Name="CancelSettingsButton" Grid.Column="2" Classes="side" Width="130" Margin="0,0,12,0" Content="{DynamicResource L.cancel}"/>
+            <Button x:Name="SaveSettingsButton" Grid.Column="3" Classes="side primary" Width="160" Content="{DynamicResource L.save}"/>
+          </Grid>
+        </Grid>
+      </Border>
+
+      <Grid x:Name="AcknowledgeOverlay" ZIndex="26" Grid.RowSpan="3" IsVisible="False" Background="#99080B0D">
+        <Border x:Name="AcknowledgementBox" Classes="modal" MaxWidth="565" Margin="25" Padding="24"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+          <StackPanel Spacing="14">
+            <TextBlock x:Name="AcknowledgeTitle" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" TextWrapping="Wrap"/>
+            <TextBlock x:Name="AcknowledgeBody" Classes="muted" FontSize="15" TextWrapping="Wrap"/>
+            <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+              <Button x:Name="AcknowledgeAlternate" Classes="side" IsVisible="False"/>
+              <Button x:Name="AcknowledgeCancel" Classes="side" MinWidth="108" Content="{DynamicResource L.cancel}"/>
+              <Button x:Name="AcknowledgeOk" Classes="side primary" MinWidth="94" Content="OK"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </Grid>
+      <Border x:Name="CropEditor" Grid.RowSpan="3" ZIndex="20" Margin="36" Padding="24,18" Classes="modal"
+              HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsVisible="False">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+          <TextBlock Text="{DynamicResource L.editFraming}" Foreground="{DynamicResource T.Heading}" FontWeight="Bold" FontSize="25"/>
+          <StackPanel Grid.Row="1" Spacing="4">
+            <TextBlock Text="{DynamicResource L.zoomHelp}" Classes="muted" TextWrapping="Wrap"/>
+            <TextBlock Text="{DynamicResource L.panHelp}" Classes="muted" TextWrapping="Wrap"/>
+          </StackPanel>
+          <Border Grid.Row="2" x:Name="LargePreviewHost" Background="{DynamicResource T.Base}"/>
+          <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+            <Button x:Name="ResetCrop" Classes="side" Content="{DynamicResource L.resetFraming}" HorizontalAlignment="Left"/>
+            <Button x:Name="CancelCrop" Grid.Column="1" Classes="side" MinWidth="115" Content="{DynamicResource L.cancel}"/>
+            <Button x:Name="ApplyCrop" Grid.Column="2" Classes="side primary" MinWidth="145" Content="{DynamicResource L.applyFraming}"/>
+          </Grid>
+        </Grid>
+      </Border>
+  </Grid>
+  <!-- ШАПКА ОКНА: за неё таскаем окно, справа свернуть и закрыть -->
+  <Grid x:Name="TitleBar" Cursor="Arrow" Height="32" VerticalAlignment="Top" Background="Transparent" ColumnDefinitions="*,Auto">
+    <StackPanel Grid.Column="1" Orientation="Horizontal">
+      <Button x:Name="MinimizeButton" Classes="winbtn" Content="—" ToolTip.Tip="{DynamicResource L.minimize}" />
+      <Button x:Name="CloseButton" Classes="winbtn close" Content="✕" ToolTip.Tip="{DynamicResource L.close}" />
+    </StackPanel>
+  </Grid>
+  <Border x:Name="ShutdownBlocker" ZIndex="29" IsVisible="False" Background="#6A080B0D"/>
+  <Border x:Name="ShutdownNotice" ZIndex="30" IsVisible="False" Classes="modal" MaxWidth="650" Padding="24,20" Margin="28"
+          HorizontalAlignment="Center" VerticalAlignment="Center">
+    <StackPanel Spacing="14">
+      <TextBlock x:Name="ShutdownText" Foreground="{DynamicResource T.Heading}" TextWrapping="Wrap" FontSize="17"/>
+      <Button x:Name="DismissShutdownNotice" Classes="side" HorizontalAlignment="Right" MinWidth="110"
+              Content="OK"/>
+    </StackPanel>
+  </Border>
+  <Border BorderBrush="{DynamicResource T.Line}" BorderThickness="1" IsHitTestVisible="False"/>
+  </Panel>
+  </LayoutTransformControl>
+</Window>

@@ -1,0 +1,545 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
+using SPTarkov.Common.Models.Logging;
+using SPTarkov.DI.Annotations;
+using SPTarkov.Server.Core.DI;
+using SPTarkov.Server.Core.Models.Common;
+using SPTarkov.Server.Core.Servers;
+using SPTarkov.Server.Core.Services.Profile;
+
+namespace Authenticator;
+
+/// <summary>One stored copy of a profile file. Data is not part of it (loaded only for a rollback).</summary>
+public sealed record ProfileSnapshot(
+    long Id,
+    string ProfileId,
+    DateTime TimeUtc,
+    string Reason,
+    string? By,
+    long Size,
+    string? Nickname,
+    int? Level,
+    int Items,
+    long Roubles);
+
+/// <summary>
+/// Versioned copies of user/profiles/&lt;id&gt;.json in their own SQLite file (data/profile-history.db), so the large
+/// profile blobs never slow down sign-ins in authenticator.db. Copies are Brotli-compressed; a copy is only stored when
+/// the file differs from the last copy of that profile (SHA-256).
+/// </summary>
+[Injectable(InjectionType.Singleton)]
+public sealed class HistoryStore(AuthSettings settings)
+{
+    private readonly object _lock = new();
+    private SqliteConnection? _connection;
+
+    private SqliteConnection Db
+    {
+        get
+        {
+            if (_connection is not null)
+            {
+                return _connection;
+            }
+            NativeSqlite.Init(settings.Paths.ModDirectory);
+            var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = settings.Paths.HistoryDatabase,
+                Mode = SqliteOpenMode.ReadWriteCreate,
+                Pooling = false,
+            }.ToString());
+            connection.Open();
+            Execute(connection, """
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS snapshots(
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    profile_id TEXT NOT NULL,
+                    time_utc TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    by TEXT NULL,
+                    sha256 TEXT NOT NULL,
+                    size INTEGER NOT NULL,
+                    nickname TEXT NULL,
+                    level INTEGER NULL,
+                    items INTEGER NOT NULL,
+                    roubles INTEGER NOT NULL,
+                    data BLOB NOT NULL);
+                CREATE INDEX IF NOT EXISTS ix_snapshots_profile ON snapshots(profile_id, id);
+                INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', '1');
+                """);
+            _connection = connection;
+            return connection;
+        }
+    }
+
+    /// <summary>SHA-256 of the newest copy of each profile.</summary>
+    public Dictionary<string, string> LatestHashes()
+    {
+        lock (_lock)
+        {
+            using var cmd = Command(Db, """
+                SELECT s.profile_id, s.sha256 FROM snapshots s
+                JOIN (SELECT profile_id, MAX(id) AS id FROM snapshots GROUP BY profile_id) m ON m.id = s.id
+                """);
+            using var reader = cmd.ExecuteReader();
+            var result = new Dictionary<string, string>();
+            while (reader.Read())
+            {
+                result[reader.GetString(0)] = reader.GetString(1);
+            }
+            return result;
+        }
+    }
+
+    public long Insert(string profileId, string reason, string? by, string sha256, byte[] json, ProfileSummary summary)
+    {
+        byte[] packed;
+        using (var buffer = new MemoryStream())
+        {
+            using (var brotli = new BrotliStream(buffer, CompressionLevel.Optimal, leaveOpen: true))
+            {
+                brotli.Write(json);
+            }
+            packed = buffer.ToArray();
+        }
+        lock (_lock)
+        {
+            using var cmd = Command(Db, """
+                INSERT INTO snapshots(profile_id, time_utc, reason, by, sha256, size, nickname, level, items, roubles, data)
+                VALUES($p, $t, $r, $b, $h, $s, $n, $l, $i, $m, $d);
+                SELECT last_insert_rowid();
+                """,
+                ("$p", profileId), ("$t", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)), ("$r", reason),
+                ("$b", (object?)by ?? DBNull.Value), ("$h", sha256), ("$s", json.LongLength),
+                ("$n", (object?)summary.Nickname ?? DBNull.Value), ("$l", (object?)summary.Level ?? DBNull.Value),
+                ("$i", summary.Items), ("$m", summary.Roubles), ("$d", packed));
+            return (long)cmd.ExecuteScalar()!;
+        }
+    }
+
+    public List<ProfileSnapshot> List(string profileId, int limit = 1000)
+    {
+        lock (_lock)
+        {
+            using var cmd = Command(Db, """
+                SELECT id, profile_id, time_utc, reason, by, size, nickname, level, items, roubles
+                FROM snapshots WHERE profile_id = $p ORDER BY id DESC LIMIT $n
+                """, ("$p", profileId), ("$n", limit));
+            using var reader = cmd.ExecuteReader();
+            var result = new List<ProfileSnapshot>();
+            while (reader.Read())
+            {
+                result.Add(new ProfileSnapshot(reader.GetInt64(0), reader.GetString(1),
+                    DateTime.Parse(reader.GetString(2), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+                    reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.GetInt64(5),
+                    reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetInt32(7),
+                    reader.GetInt32(8), reader.GetInt64(9)));
+            }
+            return result;
+        }
+    }
+
+    /// <summary>Number of copies and stored (compressed) bytes for each profile.</summary>
+    public Dictionary<string, (int Count, long Bytes)> Totals()
+    {
+        lock (_lock)
+        {
+            using var cmd = Command(Db, "SELECT profile_id, COUNT(*), SUM(LENGTH(data)) FROM snapshots GROUP BY profile_id");
+            using var reader = cmd.ExecuteReader();
+            var result = new Dictionary<string, (int, long)>();
+            while (reader.Read())
+            {
+                result[reader.GetString(0)] = (reader.GetInt32(1), reader.GetInt64(2));
+            }
+            return result;
+        }
+    }
+
+    /// <summary>The profile JSON of one copy, or null when the copy does not belong to that profile.</summary>
+    public byte[]? Load(string profileId, long id)
+    {
+        byte[] packed;
+        lock (_lock)
+        {
+            using var cmd = Command(Db, "SELECT data FROM snapshots WHERE id = $id AND profile_id = $p", ("$id", id), ("$p", profileId));
+            if (cmd.ExecuteScalar() is not byte[] data)
+            {
+                return null;
+            }
+            packed = data;
+        }
+        using var input = new BrotliStream(new MemoryStream(packed), CompressionMode.Decompress);
+        using var output = new MemoryStream();
+        input.CopyTo(output);
+        return output.ToArray();
+    }
+
+    /// <summary>Keeps the newest keepLast copies, then the last copy of each local day for keepDays days.</summary>
+    public int Prune(string profileId, int keepLast, int keepDays)
+    {
+        var all = List(profileId, int.MaxValue);
+        var doomed = new List<long>();
+        var days = new HashSet<DateOnly>();
+        var oldest = DateOnly.FromDateTime(DateTime.Now.AddDays(-keepDays));
+        for (int i = 0; i < all.Count; i++)
+        {
+            var day = DateOnly.FromDateTime(all[i].TimeUtc.ToLocalTime());
+            // the list is newest first, so the first copy seen of a day is that day's last one;
+            // days already covered by the newest copies need no extra daily copy
+            if (i < keepLast)
+            {
+                days.Add(day);
+                continue;
+            }
+            if (keepDays > 0 && day > oldest && days.Add(day))
+            {
+                continue;
+            }
+            doomed.Add(all[i].Id);
+        }
+        if (doomed.Count == 0)
+        {
+            return 0;
+        }
+        lock (_lock)
+        {
+            using var tx = Db.BeginTransaction();
+            foreach (var id in doomed)
+            {
+                Execute(Db, "DELETE FROM snapshots WHERE id = $id", ("$id", id));
+            }
+            tx.Commit();
+        }
+        return doomed.Count;
+    }
+
+    private static SqliteCommand Command(SqliteConnection db, string sql, params (string Name, object Value)[] parameters)
+    {
+        var cmd = db.CreateCommand();
+        cmd.CommandText = sql;
+        foreach (var (name, value) in parameters)
+        {
+            cmd.Parameters.AddWithValue(name, value);
+        }
+        return cmd;
+    }
+
+    private static void Execute(SqliteConnection db, string sql, params (string Name, object Value)[] parameters)
+    {
+        using var cmd = Command(db, sql, parameters);
+        cmd.ExecuteNonQuery();
+    }
+}
+
+/// <summary>What the history list shows of a copy, read from the profile JSON.</summary>
+public sealed record ProfileSummary(string? Nickname, int? Level, int Items, long Roubles)
+{
+    private const string Rouble = "5449016a4bdc2d6f028b456f";
+
+    public static ProfileSummary Read(byte[] json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("characters", out var characters)
+            || !characters.TryGetProperty("pmc", out var pmc) || pmc.ValueKind != JsonValueKind.Object)
+        {
+            return new ProfileSummary(null, null, 0, 0);
+        }
+        string? nickname = null;
+        int? level = null;
+        if (pmc.TryGetProperty("Info", out var info) && info.ValueKind == JsonValueKind.Object)
+        {
+            nickname = info.TryGetProperty("Nickname", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
+            level = info.TryGetProperty("Level", out var l) && l.TryGetInt32(out var lv) ? lv : null;
+        }
+        int items = 0;
+        long roubles = 0;
+        if (pmc.TryGetProperty("Inventory", out var inventory) && inventory.TryGetProperty("items", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in list.EnumerateArray())
+            {
+                items++;
+                if (item.TryGetProperty("_tpl", out var tpl) && tpl.GetString() == Rouble)
+                {
+                    roubles += item.TryGetProperty("upd", out var upd) && upd.TryGetProperty("StackObjectsCount", out var count) && count.TryGetInt64(out var c) ? c : 1;
+                }
+            }
+        }
+        return new ProfileSummary(nickname, level, items, roubles);
+    }
+
+    /// <summary>
+    /// SHA-256 of the profile without fields the server moves on every save, so an idle profile is not copied every minute.
+    /// Found 19.12.2026 on 5.0: characters.*.battlePassDocumentLimitData.*.nextResetTime advances at each autosave.
+    /// </summary>
+    public static string ContentHash(byte[] json)
+    {
+        var root = JsonNode.Parse(json);
+        if (root?["characters"] is JsonObject characters)
+        {
+            foreach (var (_, character) in characters)
+            {
+                if (character?["battlePassDocumentLimitData"] is JsonObject limits)
+                {
+                    foreach (var (_, limit) in limits)
+                    {
+                        (limit as JsonObject)?.Remove("nextResetTime");
+                    }
+                }
+            }
+        }
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(root?.ToJsonString() ?? "")));
+    }
+}
+
+/// <summary>
+/// Stores a copy whenever the server wrote a changed profile file, and puts an old copy back on request.
+/// A rollback is refused while the player is active; the state before it is stored first, so a rollback can be undone.
+/// </summary>
+[Injectable(InjectionType.Singleton)]
+public sealed class ProfileHistory(
+    AuthSettings settings,
+    HistoryStore history,
+    AuthStore store,
+    SaveServer saves,
+    ProfileActivityService activity,
+    ISptLogger<ProfileHistory> logger) : IOnUpdate
+{
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Dictionary<string, (DateTime Written, long Length)> _seen = [];
+    private Dictionary<string, string>? _hashes;
+    private bool _broken;
+
+    private HistoryOptions Options => settings.Options.ProfileHistory;
+    public bool Enabled => Options.Enabled && !_broken;
+    private static string ProfileDirectory => Path.GetFullPath(Path.Combine("user", "profiles"));
+    private static string FileOf(string profileId) => Path.Combine(ProfileDirectory, profileId + ".json");
+
+    public async Task<bool> OnUpdateAsync(long secondsSinceLastRun, CancellationToken cancellationToken)
+    {
+        if (!Enabled || secondsSinceLastRun < Options.ScanSeconds)
+        {
+            return false;
+        }
+        await ScanAsync(cancellationToken);
+        return true;
+    }
+
+    /// <summary>Stores a copy of every profile file that changed since the last check.</summary>
+    public async Task ScanAsync(CancellationToken cancellationToken = default)
+    {
+        if (!await _gate.WaitAsync(0, cancellationToken))
+        {
+            return; // a rollback or manual copy is running
+        }
+        try
+        {
+            _hashes ??= history.LatestHashes();
+            foreach (var id in saves.GetProfiles().Keys.Select(k => k.ToString()))
+            {
+                var file = new FileInfo(FileOf(id));
+                if (!file.Exists)
+                {
+                    continue;
+                }
+                var stamp = (file.LastWriteTimeUtc, file.Length);
+                if (_seen.TryGetValue(id, out var last) && last == stamp)
+                {
+                    continue;
+                }
+                if (await Capture(id, "auto", null, cancellationToken) is not null || _hashes.ContainsKey(id))
+                {
+                    _seen[id] = stamp;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            // never let the history disturb the server: report once and switch it off until the next start
+            _broken = true;
+            logger.Error($"[Authenticator] Profile history stopped: {ex.Message}");
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Stores the current profile file when it differs from the last copy. Returns the new copy id.</summary>
+    private async Task<long?> Capture(string profileId, string reason, string? by, CancellationToken cancellationToken, bool force = false)
+    {
+        byte[] json;
+        try
+        {
+            json = await File.ReadAllBytesAsync(FileOf(profileId), cancellationToken);
+        }
+        catch (IOException)
+        {
+            return null; // the server is writing it: next check
+        }
+        ProfileSummary summary;
+        try
+        {
+            summary = ProfileSummary.Read(json);
+        }
+        catch (JsonException)
+        {
+            return null; // half written or broken: never store it
+        }
+        string hash = ProfileSummary.ContentHash(json);
+        _hashes ??= history.LatestHashes();
+        if (!force && _hashes.TryGetValue(profileId, out var known) && known == hash)
+        {
+            return null;
+        }
+        long id = history.Insert(profileId, reason, by, hash, json, summary);
+        _hashes[profileId] = hash;
+        history.Prune(profileId, Options.KeepLast, Options.KeepDailyDays);
+        return id;
+    }
+
+    public List<ProfileSnapshot> List(string profileId, int limit = 1000) => history.List(profileId, limit);
+
+    /// <summary>All server profiles with a display name (PMC nickname, else account name), sorted by name.</summary>
+    public List<(string Id, string Name)> Profiles() => saves.GetProfiles()
+        .Select(p => (p.Key.ToString(), p.Value.CharacterData?.PmcData?.Info?.Nickname is { Length: > 0 } nick
+            ? $"{nick} ({p.Value.ProfileInfo?.Username})" : p.Value.ProfileInfo?.Username ?? p.Key.ToString()))
+        .OrderBy(p => p.Item2, StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
+    public Dictionary<string, (int Count, long Bytes)> Totals() => history.Totals();
+
+    /// <summary>Saves the profile from memory and stores a copy now, even when nothing changed.</summary>
+    public async Task<(long? Id, string? Error)> SnapshotAsync(string profileId, string by)
+    {
+        if (!Enabled)
+        {
+            return (null, "history-off");
+        }
+        var mongo = new MongoId(profileId);
+        if (!saves.ProfileExists(mongo))
+        {
+            return (null, "no-profile");
+        }
+        await _gate.WaitAsync();
+        try
+        {
+            await saves.SaveProfileAsync(mongo);
+            var id = await Capture(profileId, "manual", by, CancellationToken.None, force: true);
+            if (id is null)
+            {
+                return (null, "failed");
+            }
+            store.Audit("profile_snapshot", profileId, Username(profileId), null, $"#{id} ({by})");
+            return (id, null);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Why a rollback is not possible right now, or null.</summary>
+    public string? Blocker(string profileId)
+    {
+        var mongo = new MongoId(profileId);
+        if (!saves.ProfileExists(mongo))
+        {
+            return "no-profile";
+        }
+#if !SPT41
+        if (activity.IsInRaid(mongo))
+        {
+            return "in-raid";
+        }
+#endif
+        return activity.ActiveWithinLastMinutes(mongo, Options.ActiveBlockMinutes) ? "active" : null;
+    }
+
+    /// <summary>
+    /// Puts copy <paramref name="snapshotId"/> back: stores the current state ("before_rollback"), writes the copy to
+    /// user/profiles/&lt;id&gt;.json and loads it into the server (migration and load callbacks run as at startup).
+    /// </summary>
+    public async Task<(long? UndoId, string? Error)> RollbackAsync(string profileId, long snapshotId, string by)
+    {
+        if (!Enabled)
+        {
+            return (null, "history-off");
+        }
+        if (Blocker(profileId) is { } blocker)
+        {
+            return (null, blocker);
+        }
+        await _gate.WaitAsync();
+        try
+        {
+            if (Blocker(profileId) is { } late)
+            {
+                return (null, late);
+            }
+            if (history.Load(profileId, snapshotId) is not { } json)
+            {
+                return (null, "no-snapshot");
+            }
+            try
+            {
+                ProfileSummary.Read(json);
+            }
+            catch (JsonException)
+            {
+                return (null, "broken-snapshot");
+            }
+            var mongo = new MongoId(profileId);
+            // the file on disk must be the memory state before it is kept as the undo copy
+            await saves.SaveProfileAsync(mongo);
+            long? undo = await Capture(profileId, "before_rollback", by, CancellationToken.None, force: true);
+            if (undo is null)
+            {
+                return (null, "failed");
+            }
+            string file = FileOf(profileId);
+            string temporary = file + ".rollback.tmp";
+            await File.WriteAllBytesAsync(temporary, json);
+            File.Move(temporary, file, true);
+            await saves.LoadProfileAsync(mongo);
+            if (saves.IsProfileInvalidOrUnloadable(mongo))
+            {
+                // the copy does not load: put the state from before back
+                if (history.Load(profileId, undo.Value) is { } previous)
+                {
+                    await File.WriteAllBytesAsync(temporary, previous);
+                    File.Move(temporary, file, true);
+                    await saves.LoadProfileAsync(mongo);
+                }
+                return (null, "broken-snapshot");
+            }
+            _hashes ??= history.LatestHashes();
+            _seen.Remove(profileId);
+            string detail = $"#{snapshotId}, undo #{undo} ({by})";
+            store.Audit("profile_rollback", profileId, Username(profileId), null, detail);
+            logger.Warning($"[Authenticator] Profile {profileId} rolled back to copy #{snapshotId} by {by}; the state before is copy #{undo}.");
+            return (undo, null);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private string? Username(string profileId)
+    {
+        try
+        {
+            return saves.GetProfile(new MongoId(profileId))?.ProfileInfo?.Username;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}

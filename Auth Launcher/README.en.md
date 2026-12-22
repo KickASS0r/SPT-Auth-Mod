@@ -61,6 +61,10 @@ On the first start SPT AUTH takes over the data of SPT Echo:
 
 Afterwards `SPT.Echo.Launcher.exe` and the old server mod `user\mods\SptEcho.SaveConfirmation` can be deleted (stop the server first). The old mod has no function with SPT AUTH.
 
+### Mod files (bundles)
+
+Some server mods bring their own files for weapons, clothing or maps. If your PC does not have them, SPT AUTH shows list and size before the game starts and, after your click, downloads them from the server to `SPT_Runtime\user\cache\bundles`. Every file is checked. You do not need the official SPT launcher for this.
+
 ### BepInEx console
 
 The BepInEx console window stays hidden while you play. Turn this off under settings → "Hide the BepInEx console while playing", then `BepInEx.cfg` decides again. The log `BepInEx\LogOutput.log` is written either way.

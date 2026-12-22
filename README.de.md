@@ -10,11 +10,11 @@ SPT kennt von Haus aus keine Passwörter: Wer deinen Server erreicht, kann jedes
 
 ## Download
 
-| Du ... | Paket | The Forge | Version 1.9.0 |
+| Du ... | Paket | The Forge | Version 1.9.1 |
 |---|---|---|---|
-| betreibst den Server | **SPT AUTH Host** | [Mod-Seite](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.9.0/SPT.Auth.Host-1.9.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.9.0/SPT.Auth.Host-1.9.0-SPT4.1.zip) |
-| betreibst ihn unter Linux | **SPT AUTH für Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.9.0/SPT.Auth.Linux-1.9.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.9.0/SPT.Auth.Linux-1.9.0-SPT4.1.zip) |
-| spielst darauf | **SPT AUTH Launcher** | [Mod-Seite](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.9.0/SPT.Auth.Launcher-1.9.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.9.0/SPT.Auth.Launcher-1.9.0-SPT4.1.zip) |
+| betreibst den Server | **SPT AUTH Host** | [Mod-Seite](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.9.1/SPT.Auth.Host-1.9.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.9.1/SPT.Auth.Host-1.9.1-SPT4.1.zip) |
+| betreibst ihn unter Linux | **SPT AUTH für Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.9.1/SPT.Auth.Linux-1.9.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.9.1/SPT.Auth.Linux-1.9.1-SPT4.1.zip) |
+| spielst darauf | **SPT AUTH Launcher** | [Mod-Seite](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.9.1/SPT.Auth.Launcher-1.9.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.9.1/SPT.Auth.Launcher-1.9.1-SPT4.1.zip) |
 
 Beides auf einem PC? Dann nimm beide Pakete. Achte auf deine SPT-Version: Ein Server-Mod für die falsche Version führt dazu, dass SPT alle Server-Mods abschaltet. Alle Pakete sollten dieselbe Version haben. Weitere Versionen: [Releases](https://github.com/KickASS0r/SPT-Auth-Mod/releases).
 

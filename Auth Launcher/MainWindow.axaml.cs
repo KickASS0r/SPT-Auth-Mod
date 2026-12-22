@@ -522,11 +522,10 @@ public partial class MainWindow : Window
             // mod sync: same client files as the server hands out (replaces NarcoNet); only BepInEx, before the client is prepared
             if(!await SyncModsAsync(gamePath))return;
             if(IsGameRunning())return;
+            if(!await FetchBundlesAsync(gamePath,runtime,local,manifest))return;
+            if(IsGameRunning())return;
             PlayText.Text=R("Подготовка клиента…","Preparing client…");
-            await Task.Run(()=>{
-                GameReadiness.PrepareInstalledFiles(gamePath,runtime);
-                GameReadiness.CheckBundles(gamePath,runtime,local,manifest);
-            });
+            await Task.Run(()=>GameReadiness.PrepareInstalledFiles(gamePath,runtime));
             if(local && _settings.AutoBackup && !await BackupBeforePlay(fresh))return;
             PlayText.Text=R("Запуск…","Starting…");
             if(IsGameRunning())return;

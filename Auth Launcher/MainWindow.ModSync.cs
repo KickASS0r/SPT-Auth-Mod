@@ -147,6 +147,7 @@ public partial class MainWindow
         SyncProgressBox.IsVisible = true;
         SyncFile.Text = R("Подключение…", "Connecting…");
         SyncFileSize.Text = SyncStats.Text = SyncSpeed.Text = "";
+        SyncFileBar.IsVisible = true;
         SyncFileBar.Value = SyncTotalBar.Value = 0;
     }
 

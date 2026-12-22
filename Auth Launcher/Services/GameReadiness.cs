@@ -68,26 +68,28 @@ public static class GameReadiness
         return a.Length==b.Length && SHA256.HashData(a).AsSpan().SequenceEqual(SHA256.HashData(b));
     }
 
-    public static void CheckBundles(string gamePath,string runtime,bool local,IReadOnlyList<BundleManifestItem> bundles)
+    public static string BundleCache(string gamePath)=>Path.Combine(gamePath,"SPT_Runtime","user","cache","bundles");
+
+    public static string CachedBundle(string gamePath,BundleManifestItem bundle)=>
+        Under(BundleCache(gamePath),Path.Combine(bundle.Crc.ToString("X8"),bundle.FileName));
+
+    /// <summary>Bundles of the server's mods that neither the cache nor, for the own server, the mod folder has.</summary>
+    public static List<BundleManifestItem> MissingBundles(string gamePath,string runtime,bool local,IReadOnlyList<BundleManifestItem> bundles)
     {
-        var cache=Path.Combine(gamePath,"SPT_Runtime","user","cache","bundles");
-        var missing=new List<string>(4);
-        var totalMissing=0;
+        var missing=new List<BundleManifestItem>();
         foreach(var bundle in bundles)
         {
             if(string.IsNullOrWhiteSpace(bundle.FileName) || bundle.Size<=0)
                 throw new InvalidDataException(Loc.T("invalidBundleList"));
-            var cached=Under(cache,Path.Combine(bundle.Crc.ToString("X8"),bundle.FileName));
-            if(HasBundle(cached,bundle,trustTimestamp:false))continue;
+            if(HasBundle(CachedBundle(gamePath,bundle),bundle,trustTimestamp:false))continue;
             if(local)
             {
                 string mod=Under(runtime,Path.Combine(bundle.ModPath??string.Empty,"bundles",bundle.FileName));
                 if(HasBundle(mod,bundle,trustTimestamp:true))continue;
             }
-            totalMissing++;
-            if(missing.Count<4)missing.Add(bundle.FileName);
+            missing.Add(bundle);
         }
-        if(totalMissing>0)throw new InvalidDataException(Loc.F("stockBundlesNeeded",totalMissing,string.Join(", ",missing)));
+        return missing;
     }
 
     private static bool HasBundle(string path,BundleManifestItem bundle,bool trustTimestamp)

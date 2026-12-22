@@ -225,10 +225,16 @@ public sealed class SptApi : IDisposable
     }
 
     /// <summary>Streams one file of the manifest into sink, chunk by chunk.</summary>
-    public async Task DownloadSyncFileAsync(string profile, string path, Func<ReadOnlyMemory<byte>, ValueTask> sink, CancellationToken token)
+    public Task DownloadSyncFileAsync(string profile, string path, Func<ReadOnlyMemory<byte>, ValueTask> sink, CancellationToken token) =>
+        DownloadAsync("/sptauth/sync/file?profile=" + Uri.EscapeDataString(profile) + "&path=" + Uri.EscapeDataString(path), sink, token);
+
+    /// <summary>Streams one bundle of /singleplayer/bundles into sink; served by SPT itself.</summary>
+    public Task DownloadBundleAsync(string name, Func<ReadOnlyMemory<byte>, ValueTask> sink, CancellationToken token) =>
+        DownloadAsync("/files/bundle/" + string.Join('/', name.Split('/').Select(Uri.EscapeDataString)), sink, token);
+
+    private async Task DownloadAsync(string url, Func<ReadOnlyMemory<byte>, ValueTask> sink, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get,
-            "/sptauth/sync/file?profile=" + Uri.EscapeDataString(profile) + "&path=" + Uri.EscapeDataString(path));
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
         AddSession(request);
         using var resp = await _long.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         resp.EnsureSuccessStatusCode();

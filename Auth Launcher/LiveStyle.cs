@@ -84,6 +84,7 @@ public partial class MainWindow
         ToolTip.SetTip(BsgPathBox,R("Необязательно. Укажи папку BsgLauncher, если SPT AUTH не нашёл шрифты, фон и значки автоматически.","Optional. Set the BsgLauncher folder if automatic detection misses fonts, wallpaper or icons."));
         BackupBox.Content=R("Автокопия перед игрой · последние 10","Back up before playing · keep the last 10");
         LaunchTitle.Text=R("Запуск и резервные копии","Launch and backups");
+        HideConsoleBox.Content=R("Скрывать консоль BepInEx в игре","Hide the BepInEx console while playing");
         CloseToTrayBox.Content=R("Сворачивать в трей по крестику","Close to tray");
         Tool(AccountAccess,"icon_key",R("Доступ и запуск","Access and startup"),"◇");
         Tool(AccountCreate,"icon_plus",Loc.T("menuCreate"),"+");

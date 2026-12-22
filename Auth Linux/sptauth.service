@@ -1,0 +1,39 @@
+[Unit]
+Description=SPT AUTH - SPT server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=@USER@
+Group=@GROUP@
+Environment=DOTNET_ROOT=@DOTNET@
+Environment=HOME=/var/lib/sptauth
+Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1
+ExecStart=/usr/local/lib/sptauth/SPT.Auth.Linux run
+StateDirectory=sptauth
+StateDirectoryMode=0700
+RuntimeDirectory=sptauth
+RuntimeDirectoryMode=0700
+UMask=0077
+
+# SIGTERM only for the service: it lets the server save before it ends
+KillMode=mixed
+TimeoutStopSec=150
+# crashes of the server are handled by the service itself; 3 = it gave up on purpose
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=3
+
+NoNewPrivileges=true
+ProtectSystem=full
+# the server sees nothing of /home and /root except its own folder (which may be below /home)
+ProtectHome=tmpfs
+BindPaths=@FOLDER@
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

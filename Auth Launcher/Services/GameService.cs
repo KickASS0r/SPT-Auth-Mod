@@ -87,7 +87,7 @@ public static class GameService
             s.Build>=0 && (s.Major,s.Minor,s.Build)==(c.Major,c.Minor,c.Build);
     }
 
-    public static Process Launch(string gamePath, string profileId, string serverAddress)
+    public static Process Launch(string gamePath, string profileId, string serverAddress, bool hideConsole)
     {
         var exe = Path.Combine(gamePath, GameExe);
         if (!File.Exists(exe))
@@ -98,6 +98,8 @@ public static class GameService
             throw new InvalidDataException(Loc.Message("Invalid profile ID or address."));
         var args = $"-force-gfx-jobs native -token={profileId} " +
                    $"-config={{'BackendUrl':'https://{serverAddress}','Version':'live','MatchingVersion':'live'}}";
+        // BepInEx 5 and 6 read this themselves; it overrides [Logging.Console] Enabled without touching BepInEx.cfg
+        if (hideConsole) args += " --enable-console false";
 
         return Process.Start(new ProcessStartInfo(exe, args)
         {

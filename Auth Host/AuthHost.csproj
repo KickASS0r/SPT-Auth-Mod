@@ -11,7 +11,7 @@
     <AssemblyName>SPT.Auth.Host</AssemblyName>
     <Version>$(SptAuthVersion)</Version>
     <Product>SPT AUTH Host</Product>
-    <Title>SPT.Auth.Host</Title>
+    <AssemblyTitle>SPT AUTH Host - starts and manages the SPT server</AssemblyTitle>
     <ApplicationIcon>..\Auth Launcher\assets\icon.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <PublishSingleFile>true</PublishSingleFile>

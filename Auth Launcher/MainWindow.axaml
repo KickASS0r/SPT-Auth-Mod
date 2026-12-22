@@ -1216,6 +1216,7 @@
             <StackPanel Grid.Column="2" Spacing="8">
               <TextBlock x:Name="LaunchTitle" Classes="muted" FontSize="14" Margin="0,0,0,5"/>
               <CheckBox x:Name="MinimizeBox" Content="{DynamicResource L.minimizeOnLaunch}"/>
+              <CheckBox x:Name="HideConsoleBox"/>
               <CheckBox x:Name="CloseToTrayBox"/>
               <TextBlock Text="{DynamicResource L.ownedServerExit}" Classes="muted" FontSize="13" TextWrapping="Wrap"/>
               <CheckBox x:Name="BackupBox"/>

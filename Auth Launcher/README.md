@@ -61,6 +61,10 @@ Beim ersten Start übernimmt SPT AUTH die Daten von SPT Echo:
 
 Danach können `SPT.Echo.Launcher.exe` und der alte Server-Mod `user\mods\SptEcho.SaveConfirmation` gelöscht werden (vorher den Server beenden). Der alte Mod ist mit SPT AUTH ohne Funktion.
 
+### BepInEx-Konsole
+
+Das Konsolenfenster von BepInEx bleibt beim Spielen ausgeblendet. Unter Einstellungen → „BepInEx-Konsole im Spiel ausblenden“ lässt sich das abschalten, dann gilt wieder `BepInEx.cfg`. Das Protokoll `BepInEx\LogOutput.log` entsteht in beiden Fällen.
+
 ### Mod-Abgleich
 
 Hat der Server `SptAuth.Server` ab 1.5.0 mit eingeschaltetem Mod-Abgleich, prüft SPT AUTH vor jedem Spielstart die Client-Mods (`BepInEx\plugins`, `BepInEx\patchers`). Ein Fenster zeigt, welche Dateien neu kommen oder entfernt werden, wie groß sie sind, und beim Laden Datei, Gesamtfortschritt, Tempo und Restzeit. Jede Datei wird per SHA-256 geprüft, bevor sie ersetzt wird. Entfernte Dateien liegen danach in `SptAuth-sync\backup` im Spielordner (die 5 letzten Abgleiche). „Ohne Abgleich spielen“ gibt es nur, wenn der Server den Abgleich nicht verlangt. Was verteilt wird, stellt der Server-Betreiber im SPT AUTH Host ein. Ersetzt NarcoNet.

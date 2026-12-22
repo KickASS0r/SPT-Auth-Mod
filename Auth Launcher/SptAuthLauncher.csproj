@@ -10,7 +10,7 @@
     <AssemblyName>SPT.Auth.Launcher</AssemblyName>
     <Version>$(SptAuthVersion)</Version>
     <Product>SPT AUTH</Product>
-    <Title>SPT.Auth.Launcher</Title>
+    <AssemblyTitle>SPT AUTH - launcher for SPT</AssemblyTitle>
     <ApplicationIcon>assets\icon.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <PublishSingleFile>true</PublishSingleFile>

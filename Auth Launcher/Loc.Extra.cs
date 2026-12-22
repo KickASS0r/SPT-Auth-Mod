@@ -52,6 +52,7 @@ public static partial class Loc
         ["Optional. Set the BsgLauncher folder if automatic detection misses fonts, wallpaper or icons."]=("Optional. Gib den BsgLauncher-Ordner an, wenn Schriftarten, Hintergrund oder Symbole nicht automatisch gefunden werden.","可选。如果未能自动找到字体、背景或图标，请指定 BsgLauncher 文件夹。"),
         ["Back up before playing · keep the last 10"]=("Vor Spielstart sichern · letzte 10 behalten","启动游戏前自动备份 · 保留最近 10 份"),
         ["Launch and backups"]=("Spielstart und Sicherungen","游戏启动与备份"),
+        ["Hide the BepInEx console while playing"]=("BepInEx-Konsole im Spiel ausblenden","游戏时隐藏 BepInEx 控制台"),
         ["Close to tray"]=("Beim Schließen in den Infobereich minimieren","点击关闭时最小化到托盘"),
         ["Access and startup"]=("Zugriff und Start","访问与启动"),
         ["Game folder"]=("Spielordner","游戏文件夹"),

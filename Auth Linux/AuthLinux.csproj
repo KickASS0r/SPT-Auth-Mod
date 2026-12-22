@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\Auth Server\Version.props" />
+
+  <!-- SPT AUTH for Linux: service that runs SPT.Server.Linux, and the command "sptauth". No window. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SptAuth.Linux</RootNamespace>
+    <AssemblyName>SPT.Auth.Linux</AssemblyName>
+    <Version>$(SptAuthVersion)</Version>
+    <Product>SPT AUTH for Linux</Product>
+    <AssemblyTitle>SPT AUTH for Linux - runs and manages the SPT server</AssemblyTitle>
+    <SptTarget Condition="'$(SptTarget)' == ''">5.0</SptTarget>
+    <DefineConstants Condition="'$(SptTarget)' == '4.1'">$(DefineConstants);SPT41</DefineConstants>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- the same code as SPT AUTH Host -->
+    <Compile Include="..\Auth Host\Text.cs" Link="Shared\Text.cs" />
+    <Compile Include="..\Auth Host\Backup.cs" Link="Shared\Backup.cs" />
+    <Compile Include="..\Auth Host\Diagnosis.cs" Link="Shared\Diagnosis.cs" />
+    <Compile Include="..\Auth Host\Protection.cs" Link="Shared\Protection.cs" />
+    <Compile Include="..\Auth Launcher\Services\ModScanner.cs" Link="Shared\ModScanner.cs" />
+  </ItemGroup>
+</Project>

@@ -15,7 +15,7 @@ public sealed record Metadata : IModMetadata
     public string ModGuid {get;init;}="com.kickass0r.sptauth";
     public string Name {get;init;}="SptAuthServer";
     public string Author {get;init;}="KickASS0r";
-    public SemanticVersioning.Version Version {get;init;}=new("1.8.0",false);
+    public SemanticVersioning.Version Version {get;init;}=new("1.9.0",false);
 #if SPT41
     public SemanticVersioning.Range SptVersion {get;init;}=new("~4.1.6",false);
 #else

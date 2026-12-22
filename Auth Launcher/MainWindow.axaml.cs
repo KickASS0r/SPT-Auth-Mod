@@ -537,7 +537,7 @@ public partial class MainWindow : Window
 
             // Authenticator: the game gets the session token, never the profile ID
             var launchToken=_authServer ? _api.SessionToken ?? throw new InvalidOperationException(AuthMessage(new AuthReply{Error="not_logged_in"})) : fresh.ProfileId;
-            using var launched=GameService.Launch(gamePath, launchToken, _settings.CurrentAddress);
+            using var launched=GameService.Launch(gamePath, launchToken, _settings.CurrentAddress, _settings.HideBepInExConsole);
             SetStatus(null);
             _gameRunning = true;
             UpdatePlayButton();
@@ -710,6 +710,7 @@ public partial class MainWindow : Window
         GamePathBox.Text = _settings.GamePath ?? "";
         MinimizeBox.IsChecked = _settings.MinimizeOnLaunch;
         CloseToTrayBox.IsChecked = _settings.CloseToTray;
+        HideConsoleBox.IsChecked = _settings.HideBepInExConsole;
         ShowForgeCardBox.IsChecked = _settings.ShowForgeCard;
         ShowProfileCardBox.IsChecked = _settings.ShowProfileCard;
         ShowGithubCardBox.IsChecked = _settings.ShowGithubCard;
@@ -757,6 +758,7 @@ public partial class MainWindow : Window
         _settings.GamePath = gamePath;
         _settings.MinimizeOnLaunch = MinimizeBox.IsChecked == true;
         _settings.CloseToTray = CloseToTrayBox.IsChecked == true;
+        _settings.HideBepInExConsole = HideConsoleBox.IsChecked == true;
         _settings.ShowForgeCard = ShowForgeCardBox.IsChecked == true;
         _settings.ShowProfileCard = ShowProfileCardBox.IsChecked == true;
         _settings.ShowGithubCard = ShowGithubCardBox.IsChecked == true;

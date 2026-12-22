@@ -22,6 +22,9 @@ public sealed class Settings
     /// <summary>Крестик прячет лаунчер в трей вместо закрытия (сервер продолжает работать).</summary>
     public bool CloseToTray { get; set; } = true;
 
+    /// <summary>Starts the game without the BepInEx console window. Off: BepInEx.cfg decides.</summary>
+    public bool HideBepInExConsole { get; set; } = true;
+
     /// <summary>Показывать карточки SPT Forge и GitHub на главном экране.</summary>
     /// <summary>Чужие серверы (Fika и т.п.). Локальный сервер — это ServerAddress, в список не входит.</summary>
     public List<ServerEntry> Servers { get; set; } = [];

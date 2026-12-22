@@ -61,6 +61,10 @@ On the first start SPT AUTH takes over the data of SPT Echo:
 
 Afterwards `SPT.Echo.Launcher.exe` and the old server mod `user\mods\SptEcho.SaveConfirmation` can be deleted (stop the server first). The old mod has no function with SPT AUTH.
 
+### BepInEx console
+
+The BepInEx console window stays hidden while you play. Turn this off under settings → "Hide the BepInEx console while playing", then `BepInEx.cfg` decides again. The log `BepInEx\LogOutput.log` is written either way.
+
 ### Mod sync
 
 If the server has `SptAuth.Server` 1.5.0 or later with mod sync on, SPT AUTH checks the client mods (`BepInEx\plugins`, `BepInEx\patchers`) before every game start. A window shows which files will be added or removed and how large they are, and while loading the file, total progress, speed and time left. Every file is checked by SHA-256 before it replaces the old one. Removed files are kept in `SptAuth-sync\backup` in the game folder (the last 5 syncs). "Play without sync" is only offered if the server does not require the sync. The server owner chooses what is handed out in SPT AUTH Host. Replaces NarcoNet.

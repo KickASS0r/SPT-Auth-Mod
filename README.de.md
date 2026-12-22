@@ -2,7 +2,7 @@
 
 English version: [README.md](README.md)
 
-**Passwort-Anmeldung für deinen SPT-Server, eine Steuerzentrale für den Betreiber und ein Launcher für alle Mitspieler.** Für SPT 5.0 und SPT 4.1 (ab 4.1.6) unter Windows x64, läuft mit Fika.
+**Passwort-Anmeldung für deinen SPT-Server, eine Steuerzentrale für den Betreiber und ein Launcher für alle Mitspieler.** Für SPT 5.0 und SPT 4.1 (ab 4.1.6) unter Windows x64, läuft mit Fika. Der Server kann auch unter Linux laufen.
 
 SPT kennt von Haus aus keine Passwörter: Wer deinen Server erreicht, kann jedes Profil öffnen. SPT AUTH schließt diese Lücke und nimmt dir die tägliche Arbeit rund um einen gemeinsamen Server ab.
 
@@ -10,12 +10,13 @@ SPT kennt von Haus aus keine Passwörter: Wer deinen Server erreicht, kann jedes
 
 ## Download
 
-| Du ... | Paket | The Forge | Version 1.8.0 |
+| Du ... | Paket | The Forge | Version 1.9.0 |
 |---|---|---|---|
-| betreibst den Server | **SPT AUTH Host** | [Mod-Seite](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.8.0/SPT.Auth.Host-1.8.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.8.0/SPT.Auth.Host-1.8.0-SPT4.1.zip) |
-| spielst darauf | **SPT AUTH Launcher** | [Mod-Seite](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.8.0/SPT.Auth.Launcher-1.8.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.8.0/SPT.Auth.Launcher-1.8.0-SPT4.1.zip) |
+| betreibst den Server | **SPT AUTH Host** | [Mod-Seite](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.9.0/SPT.Auth.Host-1.9.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.9.0/SPT.Auth.Host-1.9.0-SPT4.1.zip) |
+| betreibst ihn unter Linux | **SPT AUTH für Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.9.0/SPT.Auth.Linux-1.9.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.9.0/SPT.Auth.Linux-1.9.0-SPT4.1.zip) |
+| spielst darauf | **SPT AUTH Launcher** | [Mod-Seite](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.9.0/SPT.Auth.Launcher-1.9.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.9.0/SPT.Auth.Launcher-1.9.0-SPT4.1.zip) |
 
-Beides auf einem PC? Dann nimm beide Pakete. Achte auf deine SPT-Version: Ein Server-Mod für die falsche Version führt dazu, dass SPT alle Server-Mods abschaltet. Host und Launcher sollten dieselbe Version haben. Weitere Versionen: [Releases](https://github.com/KickASS0r/SPT-Auth-Mod/releases).
+Beides auf einem PC? Dann nimm beide Pakete. Achte auf deine SPT-Version: Ein Server-Mod für die falsche Version führt dazu, dass SPT alle Server-Mods abschaltet. Alle Pakete sollten dieselbe Version haben. Weitere Versionen: [Releases](https://github.com/KickASS0r/SPT-Auth-Mod/releases).
 
 ## Funktionen
 
@@ -24,11 +25,13 @@ Beides auf einem PC? Dann nimm beide Pakete. Achte auf deine SPT-Version: Ein Se
 - **Mod-Abgleich:** Mitspieler bekommen die Client-Mods des Servers vor dem Spielstart, mit Dateiliste, Fortschritt und SHA-256-Prüfung.
 - **Sicherheitsnetz:** Profilverlauf mit Zurücksetzen, Komplettsicherungen mit Wiederherstellen, Mod-Diagnose.
 - **Fika-Headless-Clients:** anlegen, einrichten, starten und überwachen.
+- **Linux-Server:** läuft als Systemdienst ohne Bildschirm, mit dem Befehl `sptauth` für Konsole, Sicherungen, täglichen Neustart und den Umzug von Windows.
 - **Sprachen:** Englisch, Deutsch, Russisch und Chinesisch.
 
 ## Schnellstart
 
 1. **Betreiber:** Server beenden, Host-ZIP in den SPT-Ordner entpacken (der Ordner mit `SPT_Runtime`) und `SPT_Runtime\SPT.Auth.Host.exe` starten.
+   Unter Linux nimm stattdessen das Linux-Paket und folge seiner [Anleitung](Auth%20Linux/README.md).
 2. **Mitspieler:** Launcher-ZIP in den SPT-Ordner entpacken, `SPT_Runtime\SPT.Auth.Launcher.exe` starten und die Serveradresse hinzufügen.
 3. Mit Passwortschutz meldet sich jeder beim ersten Mal mit dem Einrichtungscode des Betreibers an. Der offizielle SPT-Launcher kann sich an so einem Server nicht anmelden.
 
@@ -37,9 +40,10 @@ Einstellungen, Netzwerkzugriffe und Deinstallation stehen in der Anleitung des j
 | Ordner | Inhalt | Enthalten in |
 |---|---|---|
 | [`Auth Host`](Auth%20Host/README.md) | Programm für den Betreiber | Host |
-| [`Authenticator`](Authenticator/README.md) | Server-Mod für Anmeldung, Profilverlauf und Admin-Seite | Host |
+| [`Authenticator`](Authenticator/README.md) | Server-Mod für Anmeldung, Profilverlauf und Admin-Seite | Host, Linux |
+| [`Auth Linux`](Auth%20Linux/README.md) | Dienst und Befehl `sptauth` für einen Linux-Server | Linux |
 | [`Auth Launcher`](Auth%20Launcher/README.md) | Launcher für die Mitspieler | Launcher |
-| `Auth Server` | Server-Mod `SptAuth.Server`: Konsolenbefehle, sauberes Beenden, Mod-Abgleich | beiden |
+| `Auth Server` | Server-Mod `SptAuth.Server`: Konsolenbefehle, sauberes Beenden, Mod-Abgleich | allen |
 
 ## Bilder
 
@@ -96,6 +100,7 @@ Alle Ansichten:
 ## Voraussetzungen
 
 - Windows x64 und die .NET 10 x64 Runtime.
+- Für das Linux-Paket: Linux x86_64 mit systemd. Das Spiel selbst und Headless-Clients brauchen weiter Windows.
 - SPT 5.0 oder SPT 4.1 ab 4.1.6, das Spiel einmal mit dem offiziellen SPT-Launcher vorbereitet.
 
 ## Bauen
@@ -105,9 +110,10 @@ Nötig sind das .NET SDK 10 x64 und eine SPT-Installation der Zielversion. Der B
 ```powershell
 & '.\Auth Host\build.ps1' -SptRuntime 'D:\Games\SPT-5.0\SPT_Runtime'
 & '.\Auth Launcher\build.ps1' -SptRuntime 'D:\Games\SPT-5.0\SPT_Runtime'
+& '.\Auth Linux\build.ps1' -SptRuntime 'D:\Games\SPT-5.0\SPT_Runtime'
 ```
 
-Für SPT 4.1 kommt `-Spt 4.1` dazu, und `-SptRuntime` zeigt auf eine 4.1-Installation. Die ZIP-Dateien landen in `Auth Host\dist` und `Auth Launcher\dist`. Die Builds nacheinander ausführen, sie teilen sich Build-Ordner.
+Für SPT 4.1 kommt `-Spt 4.1` dazu, und `-SptRuntime` zeigt auf eine 4.1-Installation. Die ZIP-Dateien landen im Ordner `dist` des jeweiligen Teils. Die Builds nacheinander ausführen, sie teilen sich Build-Ordner.
 
 ## Herkunft und Lizenz
 

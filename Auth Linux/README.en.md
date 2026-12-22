@@ -1,0 +1,73 @@
+# SPT AUTH for Linux
+
+Runs the SPT server on a Linux machine without a screen: as a service that starts with the system, with the command `sptauth` for everything else. Password protection, accounts, profile history and mod sync are the same as in SPT AUTH Host for Windows. Your players keep playing on Windows with the SPT AUTH launcher.
+
+## Requirements
+
+- Linux x86_64 with systemd, e.g. Ubuntu, Debian, Fedora, openSUSE or Arch.
+- The folder `SPT_Runtime` of an SPT installation. It already contains SPT's Linux server (`SPT.Server.Linux`).
+- ASP.NET Core Runtime 10 and ICU. If they are missing, the install script offers to get them.
+- The matching package: `SPT.Auth.Linux-<version>.zip` for SPT 5.0, ending in `-SPT4.1` for SPT 4.1 from 4.1.6.
+
+## Installation
+
+The SPT folder can be anywhere, e.g. in `/home/server/spt` or `/opt/spt`. The examples use `/home/server/spt`.
+
+1. Stop the server on Windows and copy `SPT_Runtime` to `/home/server/spt/SPT_Runtime`. For a new installation unpack the archive from the [release page of SPT](https://github.com/SP-Tushonka/build/releases) into `/home/server/spt` instead. If players should get your client mods through the mod sync, also copy `BepInEx` to `/home/server/spt/BepInEx`. The game itself is not needed.
+2. Unpack the package into `/home/server/spt`: `sudo unzip -o SPT.Auth.Linux-<version>.zip -d /home/server/spt`
+3. Install: `sudo bash /home/server/spt/install-linux.sh`
+
+If your system has no `sudo` or your user may not use it, sign in as root with `su -` and leave out `sudo` in all commands.
+
+Below `/home/<name>` the server runs as the user `<name>`, anywhere else the script creates the user `sptauth` for it. `SPT_Runtime` and `BepInEx` then belong to this user. The server sees nothing else of `/home`. It asks whether other computers may connect.
+
+With `--yes --open` it runs without questions, `--port 6970` sets the port, `--uninstall` removes service and command. SPT, profiles and backups stay.
+
+## Commands
+
+| Command | Effect |
+|---|---|
+| `sudo sptauth start`, `stop`, `restart` | Start, save and stop, restart |
+| `sudo sptauth status` | State, memory, protection, next restart |
+| `sudo sptauth console` | Live output with input; Ctrl+C leaves, the server keeps running |
+| `sudo sptauth logs` | Follow the log |
+| `sudo sptauth backup`, `backups` | Back up now, list the backups |
+| `sudo sptauth restore <file> [parts]` | Put a backup back; parts: `profiles,mods,settings` |
+| `sudo sptauth import <file>` | Take over profiles and accounts from a backup of the Windows host |
+| `sudo sptauth schedule restart 05:00` | Daily restart, `off` switches it off |
+| `sudo sptauth schedule backup 04:30` | Daily backup, the newest 7 are kept |
+| `sudo sptauth network open 6969` | Open for other computers, `local` closes it again |
+| `sudo sptauth protect on` | Password protection on or off |
+| `sudo sptauth diagnose` | Which mods loaded, and why others did not |
+
+Everything else goes to the server console, e.g. `sudo sptauth players`, `sudo sptauth msg all Hello`, `sudo sptauth setupcode Alice` or `sudo sptauth accounts`. `sudo sptauth help` lists everything.
+
+## Moving from a Windows PC
+
+1. In SPT AUTH Host open "Backups" and click "Back up now" (host 1.8.0 or later).
+2. Copy the ZIP to the Linux machine, e.g. to `/home/server`.
+3. `sudo sptauth import /home/server/<backup>.zip`
+
+Profiles, accounts, passwords and profile history are taken over. They replace those on the Linux server; the previous state is backed up first. Mods and settings stay as they are. If server mods from the backup are missing, the command names them. Play on only one of the two servers afterwards, they do not sync.
+
+## Connecting players
+
+1. `sudo sptauth network open`, then `sudo sptauth restart`.
+2. Open the port (default TCP 6969) in the firewall of the machine, e.g. `sudo ufw allow 6969/tcp`, for a home connection also in the router, for a rented server in its control panel.
+3. Players enter the address of the server in the SPT AUTH launcher. Existing profiles need a code once: `sudo sptauth setupcode <name>`.
+
+Keep the password protection on when the server can be reached from the internet.
+
+`network open` allows the well-known default account of the web console (SIC) only from the server itself. From your PC you reach it through a tunnel: `ssh -L 6969:127.0.0.1:6969 <user>@<server>`, then open `https://127.0.0.1:6969`.
+
+## Good to know
+
+- **Protection not effective:** A single server mod that does not fit can make SPT switch off all mods, including the password protection. The service checks this at every start. If the protection is switched on but not active, it stops the server again. `sudo sptauth diagnose` names the reason.
+- **Crashes:** The server restarts after 5 seconds, at most three times in 10 minutes.
+- **Daily restart:** Players get a message 10 minutes and 1 minute before. On SPT 5.0 it waits up to 30 minutes for running raids.
+- **Backups** are in `/var/backups/sptauth` and contain account data. Sign-ins of the web console and certificates are not included.
+- **Adding mods:** copy them to `/home/server/spt/SPT_Runtime/user/mods`, then `sudo sptauth restart`. Outside `/home` or after copying as root set the owner first, e.g. `sudo chown -R sptauth: /opt/spt/SPT_Runtime`.
+- **Updating:** unpack the new package over the SPT folder and run `install-linux.sh` again. Accounts and settings stay.
+- **Keeping .NET up to date:** If the script downloaded .NET itself, it is in `/usr/local/lib/sptauth/dotnet` and not updated by the system. For a newer version delete that folder and run the script again.
+- **More settings:** `/etc/sptauth/config.json` (`RestartWarnMinutes`, `BackupKeep`, `BackupFolder`).
+- **Fika:** The server mod runs on the Linux server. Headless clients are the Windows game and do not run through this package.

@@ -20,6 +20,8 @@ public enum BackupParts
     Settings = 4,
     /// <summary>BepInEx/plugins and BepInEx/patchers (several GB with map mods)</summary>
     ClientMods = 8,
+    /// <summary>Only for a restore, never together with Mods: accounts, passwords and profile history out of the server mods</summary>
+    Accounts = 16,
 }
 
 public sealed record BackupFile(string Path, long Size, string Sha256);
@@ -56,6 +58,7 @@ public static partial class Backup
         (BackupParts.Settings, "BepInEx/config"),
         (BackupParts.ClientMods, "BepInEx/plugins"),
         (BackupParts.ClientMods, "BepInEx/patchers"),
+        (BackupParts.Accounts, "SPT_Runtime/user/mods/Authenticator/data"),
     ];
 
     private static readonly EnumerationOptions Walk = new()
@@ -81,7 +84,9 @@ public static partial class Backup
     {
         try
         {
-            var version = System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.Combine(runtime, "SPT.Server.exe")).ProductVersion ?? "";
+            // Linux cannot read the version of a Windows program, only that of a .NET library
+            var file = OperatingSystem.IsWindows() ? "SPT.Server.exe" : "SPTarkov.Server.Core.dll";
+            var version = System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.Combine(runtime, file)).ProductVersion ?? "";
             return version.Split('+')[0].Split('-')[0];
         }
         catch (IOException)
@@ -353,8 +358,9 @@ public static partial class Backup
     {
         Recover(runtime);
         var manifest = backup.Manifest;
-        var roots = Roots.Where(r => parts.HasFlag(r.Part) && manifest.Parts.HasFlag(r.Part)
-            && (manifest.Folders.Contains(r.Path) || manifest.Files.Any(f => f.Path == r.Path))).Select(r => r.Path).ToList();
+        if (parts.HasFlag(BackupParts.Mods)) parts &= ~BackupParts.Accounts; // already part of the mods
+        var roots = Roots.Where(r => parts.HasFlag(r.Part) && (manifest.Folders.Contains(r.Path)
+            || manifest.Files.Any(f => f.Path == r.Path || f.Path.StartsWith(r.Path + "/", StringComparison.Ordinal)))).Select(r => r.Path).ToList();
         if (roots.Count == 0) throw new IOException(Text.T("bakNothingChosen"));
         string? RootFor(string path) => roots.FirstOrDefault(r => path == r || path.StartsWith(r + "/", StringComparison.Ordinal));
         var files = manifest.Files.Where(f => RootFor(f.Path) != null).ToList();

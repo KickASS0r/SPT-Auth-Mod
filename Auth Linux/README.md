@@ -1,0 +1,73 @@
+# SPT AUTH für Linux
+
+Betreibt den SPT-Server auf einem Linux-Rechner ohne Bildschirm: als Dienst, der mit dem System startet, mit dem Befehl `sptauth` für alles Weitere. Passwortschutz, Konten, Profilverlauf und Mod-Abgleich sind dieselben wie beim SPT AUTH Host für Windows. Deine Mitspieler spielen weiter unter Windows mit dem Launcher SPT AUTH.
+
+## Voraussetzungen
+
+- Linux x86_64 mit systemd, z. B. Ubuntu, Debian, Fedora, openSUSE oder Arch.
+- Der Ordner `SPT_Runtime` einer SPT-Installation. Er enthält den Linux-Server von SPT schon (`SPT.Server.Linux`).
+- ASP.NET Core Runtime 10 und ICU. Fehlen sie, bietet das Installationsskript an, sie zu holen.
+- Das passende Paket: `SPT.Auth.Linux-<Version>.zip` für SPT 5.0, mit der Endung `-SPT4.1` für SPT 4.1 ab 4.1.6.
+
+## Installation
+
+Der SPT-Ordner kann überall liegen, z. B. unter `/home/server/spt` oder `/opt/spt`. Die Beispiele nehmen `/home/server/spt`.
+
+1. Den Server unter Windows beenden und `SPT_Runtime` nach `/home/server/spt/SPT_Runtime` kopieren. Für eine neue Installation stattdessen das Archiv von der [Release-Seite von SPT](https://github.com/SP-Tushonka/build/releases) nach `/home/server/spt` entpacken. Sollen Mitspieler deine Client-Mods über den Mod-Abgleich bekommen, kopiere auch `BepInEx` nach `/home/server/spt/BepInEx`. Das Spiel selbst wird nicht gebraucht.
+2. Das Paket nach `/home/server/spt` entpacken: `sudo unzip -o SPT.Auth.Linux-<Version>.zip -d /home/server/spt`
+3. Installieren: `sudo bash /home/server/spt/install-linux.sh`
+
+Kennt dein System `sudo` nicht oder darf dein Benutzer es nicht verwenden, melde dich mit `su -` als root an und lass `sudo` in allen Befehlen weg.
+
+Unter `/home/<Name>` läuft der Server als Benutzer `<Name>`, an jedem anderen Ort legt das Skript dafür den Benutzer `sptauth` an. `SPT_Runtime` und `BepInEx` gehören danach diesem Benutzer. Vom übrigen Inhalt von `/home` sieht der Server nichts. Es fragt, ob andere Rechner zugreifen dürfen.
+
+Mit `--yes --open` läuft es ohne Fragen, `--port 6970` setzt den Port, `--uninstall` entfernt Dienst und Befehl. SPT, Profile und Sicherungen bleiben dabei erhalten.
+
+## Befehle
+
+| Befehl | Wirkung |
+|---|---|
+| `sudo sptauth start`, `stop`, `restart` | Starten, speichern und beenden, neu starten |
+| `sudo sptauth status` | Zustand, Speicher, Schutz, nächster Neustart |
+| `sudo sptauth console` | Live-Ausgabe mit Eingabe; Strg+C verlässt sie, der Server läuft weiter |
+| `sudo sptauth logs` | Protokoll mitlesen |
+| `sudo sptauth backup`, `backups` | Jetzt sichern, Sicherungen auflisten |
+| `sudo sptauth restore <Datei> [Teile]` | Sicherung zurückspielen; Teile: `profiles,mods,settings` |
+| `sudo sptauth import <Datei>` | Profile und Konten aus einer Sicherung des Windows-Hosts übernehmen |
+| `sudo sptauth schedule restart 05:00` | Täglicher Neustart, `off` schaltet ihn aus |
+| `sudo sptauth schedule backup 04:30` | Tägliche Sicherung, die neuesten 7 bleiben |
+| `sudo sptauth network open 6969` | Für andere Rechner öffnen, `local` schließt wieder |
+| `sudo sptauth protect on` | Passwortschutz an oder aus |
+| `sudo sptauth diagnose` | Welche Mods geladen wurden und welche warum nicht |
+
+Alles andere geht an die Server-Konsole, z. B. `sudo sptauth players`, `sudo sptauth msg all Hallo`, `sudo sptauth setupcode Alice` oder `sudo sptauth accounts`. `sudo sptauth help` listet alles.
+
+## Vom Windows-PC umziehen
+
+1. Im SPT AUTH Host „Sicherungen“ öffnen und „Jetzt sichern“ klicken (Host ab 1.8.0).
+2. Die ZIP auf den Linux-Rechner kopieren, z. B. nach `/home/server`.
+3. `sudo sptauth import /home/server/<Sicherung>.zip`
+
+Übernommen werden Profile, Konten, Passwörter und Profilverlauf. Sie ersetzen die auf dem Linux-Server; der bisherige Stand wird vorher gesichert. Mods und Einstellungen bleiben, wie sie sind. Fehlen Server-Mods, die in der Sicherung enthalten sind, nennt der Befehl sie. Spiel danach nur noch auf einem der beiden Server, die Stände gleichen sich nicht ab.
+
+## Mitspieler verbinden
+
+1. `sudo sptauth network open`, dann `sudo sptauth restart`.
+2. Den Port (Standard TCP 6969) in der Firewall des Rechners öffnen, z. B. `sudo ufw allow 6969/tcp`, bei einem Heimanschluss auch im Router, bei einem gemieteten Server in dessen Verwaltung.
+3. Die Spieler tragen die Adresse des Servers im Launcher SPT AUTH ein. Vorhandene Profile brauchen einmalig einen Code: `sudo sptauth setupcode <Name>`.
+
+Lass den Passwortschutz an, wenn der Server aus dem Internet erreichbar ist.
+
+`network open` erlaubt das bekannte Standardkonto der Web-Konsole (SIC) nur noch vom Server selbst. Von deinem PC aus erreichst du sie über einen Tunnel: `ssh -L 6969:127.0.0.1:6969 <Benutzer>@<Server>`, dann `https://127.0.0.1:6969` öffnen.
+
+## Gut zu wissen
+
+- **Schutz nicht wirksam:** Ein einziger unpassender Server-Mod kann dazu führen, dass SPT alle Mods abschaltet, auch den Passwortschutz. Der Dienst prüft das bei jedem Start. Ist der Schutz eingeschaltet, aber nicht aktiv, beendet er den Server wieder. `sudo sptauth diagnose` nennt den Grund.
+- **Abstürze:** Der Server startet nach 5 Sekunden neu, höchstens dreimal in 10 Minuten.
+- **Täglicher Neustart:** Spieler bekommen 10 Minuten und 1 Minute vorher eine Nachricht. Unter SPT 5.0 wartet er bis zu 30 Minuten auf laufende Raids.
+- **Sicherungen** liegen in `/var/backups/sptauth` und enthalten Kontodaten. Nicht dabei sind Anmeldungen der Web-Konsole und Zertifikate.
+- **Mods hinzufügen:** in `/home/server/spt/SPT_Runtime/user/mods` kopieren, dann `sudo sptauth restart`. Außerhalb von `/home` oder nach dem Kopieren als root vorher den Besitzer setzen, z. B. `sudo chown -R sptauth: /opt/spt/SPT_Runtime`.
+- **Aktualisieren:** neues Paket über den SPT-Ordner entpacken und `install-linux.sh` erneut ausführen. Konten und Einstellungen bleiben.
+- **.NET aktuell halten:** Hat das Skript .NET selbst geholt, liegt es in `/usr/local/lib/sptauth/dotnet` und wird nicht vom System aktualisiert. Für eine neuere Fassung diesen Ordner löschen und das Skript erneut ausführen.
+- **Weitere Einstellungen:** `/etc/sptauth/config.json` (`RestartWarnMinutes`, `BackupKeep`, `BackupFolder`).
+- **Fika:** Der Server-Mod läuft auf dem Linux-Server mit. Headless-Clients sind das Windows-Spiel und laufen nicht über dieses Paket.

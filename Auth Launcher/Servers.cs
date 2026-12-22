@@ -133,7 +133,11 @@ public static class Hosting
             {
                 var text = File.ReadAllText(path);
                 using var d=System.Text.Json.JsonDocument.Parse(text,new System.Text.Json.JsonDocumentOptions{AllowTrailingCommas=true,CommentHandling=System.Text.Json.JsonCommentHandling.Skip});
-                ip=d.RootElement.GetProperty("http").GetProperty("ip").GetString();
+                var root=d.RootElement;
+                // current Fika: server.SPT.http, old versions: http
+                var http=root.TryGetProperty("server",out var server) && server.TryGetProperty("SPT",out var spt)
+                    && spt.TryGetProperty("http",out var nested)?nested:root.GetProperty("http");
+                ip=http.GetProperty("ip").GetString();
             }
             catch { /* конфиг не читается — покажем как «неизвестно» */ }
         }
@@ -157,24 +161,34 @@ public static class Hosting
         var json = new System.Text.Json.Utf8JsonReader(bytes.AsSpan(start), new System.Text.Json.JsonReaderOptions {
             CommentHandling=System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas=true });
         var ranges = new Dictionary<string,(int Start,int End)>();
-        bool http=false,seen=false;
+        // names of the objects around the current token; "" for an object without a name
+        var path=new List<string>(); var name=""; string? found=null;
         while(json.Read())
         {
-            if(json.TokenType==System.Text.Json.JsonTokenType.EndObject && json.CurrentDepth==1) http=false;
-            if(json.TokenType!=System.Text.Json.JsonTokenType.PropertyName) continue;
-            if(json.CurrentDepth==1 && json.ValueTextEquals("http"))
+            switch(json.TokenType)
             {
-                if(seen || !json.Read() || json.TokenType!=System.Text.Json.JsonTokenType.StartObject) throw new InvalidDataException("http");
-                seen=http=true;
+                case System.Text.Json.JsonTokenType.PropertyName:
+                    name=json.GetString()!;
+                    continue;
+                case System.Text.Json.JsonTokenType.StartObject or System.Text.Json.JsonTokenType.StartArray:
+                    path.Add(name);
+                    break;
+                case System.Text.Json.JsonTokenType.EndObject or System.Text.Json.JsonTokenType.EndArray:
+                    path.RemoveAt(path.Count-1);
+                    break;
+                default:
+                    var place=string.Join('/',path);
+                    // current Fika: server.SPT.http, old versions: http
+                    if((place is "/server/SPT/http" or "/http") && (name is "ip" or "backendIp"))
+                    {
+                        if(json.TokenType!=System.Text.Json.JsonTokenType.String || (found??=place)!=place) throw new InvalidDataException(place+"/"+name);
+                        ranges.Add(name,(start+(int)json.TokenStartIndex,start+(int)json.BytesConsumed));
+                    }
+                    break;
             }
-            else if(http && json.CurrentDepth==2 && json.GetString() is "ip" or "backendIp")
-            {
-                var key=json.GetString()!;
-                if(!json.Read() || json.TokenType!=System.Text.Json.JsonTokenType.String) throw new InvalidDataException(key);
-                ranges.Add(key,(start+(int)json.TokenStartIndex,start+(int)json.BytesConsumed));
-            }
+            name="";
         }
-        if(ranges.Count!=2) throw new InvalidDataException("Fika · http.ip / backendIp");
+        if(ranges.Count!=2) throw new InvalidDataException("Fika · server.SPT.http.ip / backendIp");
         var result=bytes;
         foreach(var pair in ranges.Values.OrderByDescending(x=>x.Start))
             result=[..result[..pair.Start],..System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(open?"0.0.0.0":"127.0.0.1"),..result[pair.End..]];

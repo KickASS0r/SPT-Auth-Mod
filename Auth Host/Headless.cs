@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 namespace SptAuth.Host;
 
 /// <summary>
-/// Fika headless clients (SPT 4.1 only, Fika has no 5.0 version). Everything here works on files and processes; the
+/// Fika headless clients (SPT 4.1 with Fika 2, SPT 5.0 with Fika 3). Everything here works on files and processes; the
 /// window part is in MainWindow.Headless.cs.
 ///
 /// Start of one client: FikaHeadlessManager.exe --prepare (patches the client from *.spt-bak and downloads the bundles,
@@ -206,6 +206,36 @@ public static partial class Headless
         return -1;
     }
 
+    [GeneratedRegex("^[0-9a-f]{24}$")]
+    private static partial Regex ProfileId();
+
+    /// <summary>
+    /// Takes a headless profile away while the server is stopped: Fika's minimum ("amount") goes down first, otherwise Fika
+    /// creates a new profile at the next start; then alias and Fika's generated script folder; the profile file itself moves
+    /// to <paramref name="keepIn"/>. Refuses every profile that is not a headless one. Returns an error text or null.
+    /// </summary>
+    public static string? RemoveProfile(string runtime, string profileId, string keepIn)
+    {
+        var profiles = Profiles(runtime);
+        if (!ProfileId().IsMatch(profileId) || profiles.All(p => p.Id != profileId)) return profileId + ": no headless profile";
+        try
+        {
+            int left = profiles.Count - 1;
+            if ((FikaNumber(runtime, "amount") ?? 0) > left && SetFikaNumber(runtime, "amount", left) is { } amountError) return amountError;
+            if (Aliases(runtime).ContainsKey(profileId) && SetAlias(runtime, profileId, null) is { } aliasError) return aliasError;
+            var script = Path.Combine(FikaFolder(runtime), "assets", "scripts", profileId);
+            if (Directory.Exists(script)) Directory.Delete(script, true);
+            Directory.CreateDirectory(keepIn);
+            File.Move(Path.Combine(runtime, "user", "profiles", profileId + ".json"),
+                Path.Combine(keepIn, $"{profileId}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.json"));
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ex.Message;
+        }
+    }
+
     // ---------- Fika web API ----------
 
     public sealed record Online(string ProfileId, bool Ready, int Players);
@@ -339,37 +369,42 @@ public static partial class Headless
     /// <summary>True for an existing folder without any entry.</summary>
     public static bool IsEmptyFolder(string path) => Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any();
 
-    public sealed record ClonePlan(string Source, string Target, int Links, int Copies, long CopyBytes, long LinkBytes);
+    public sealed record ClonePlan(string Source, string Target, int Links, int Copies, long CopyBytes, long LinkBytes, bool OwnGame);
 
     /// <summary>
     /// Plan for a new game folder next to <paramref name="source"/>: big read-only game data (EscapeFromTarkov_Data
     /// without Managed, the bundle cache, files that already are hard links) becomes hard links, so the new folder
-    /// costs little space; everything a client writes (Managed is patched, BepInEx, configs, logs) is copied.
-    /// From SPT_Runtime only what a client uses is taken: SPT_Data\Launcher (patches), user\cache and linked server
-    /// mods. Never followed: junctions and other reparse points.
+    /// costs little space; everything a client writes (the files SPT patches, BepInEx, configs, logs) is copied.
+    /// From SPT_Runtime only what a client uses is taken: SPT_Data\Launcher (patches), user\cache and the bundles of the
+    /// server mods. Never followed: junctions and other reparse points.
+    /// <paramref name="ownGame"/>: the source is the player's own game folder, which holds more than a client needs (server,
+    /// tools, backups): only the known parts of the game are taken. On another drive everything is copied.
     /// </summary>
-    public static ClonePlan PlanClone(string source, string? target = null)
+    public static ClonePlan PlanClone(string source, string? target = null, bool ownGame = false)
     {
         source = Path.GetFullPath(source).TrimEnd(Path.DirectorySeparatorChar);
         if (target != null)
         {
             target = Path.GetFullPath(target).TrimEnd(Path.DirectorySeparatorChar);
             if (!IsEmptyFolder(target)) throw new IOException(target + ": not empty");
+            if (target.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new IOException(Text.F("hlCloneInside", source));
         }
         else
         {
-            target = source + "-2";
-            for (int n = 3; Directory.Exists(target) || File.Exists(target); n++) target = source + "-" + n;
+            target = source + (ownGame ? "-Headless" : "-2");
+            for (int n = ownGame ? 2 : 3; Directory.Exists(target) || File.Exists(target); n++) target = source + (ownGame ? "-Headless" : "-") + n;
         }
         int links = 0, copies = 0;
         long copyBytes = 0, linkBytes = 0;
-        foreach (var (file, link) in CloneFiles(source))
+        foreach (var (file, link) in CloneFiles(source, target, ownGame))
         {
             long size = new FileInfo(file).Length;
             if (link) { links++; linkBytes += size; }
             else { copies++; copyBytes += size; }
         }
-        return new ClonePlan(source, target, links, copies, copyBytes, linkBytes);
+        long free = new DriveInfo(Path.GetPathRoot(target)!).AvailableFreeSpace;
+        if (free < copyBytes + (1L << 30)) throw new IOException(Text.F("hlCloneSpace", Path.GetPathRoot(target), free / 1073741824.0, copyBytes / 1073741824.0));
+        return new ClonePlan(source, target, links, copies, copyBytes, linkBytes, ownGame);
     }
 
     public static async Task<string?> CloneAsync(ClonePlan plan, string backendUrl, IProgress<int> progress)
@@ -382,7 +417,7 @@ public static partial class Headless
                 if (File.Exists(plan.Target) || (Directory.Exists(plan.Target) && !IsEmptyFolder(plan.Target))) return plan.Target + ": not empty";
                 Directory.CreateDirectory(plan.Target);
                 int done = 0, total = plan.Links + plan.Copies;
-                foreach (var (file, link) in CloneFiles(plan.Source))
+                foreach (var (file, link) in CloneFiles(plan.Source, plan.Target, plan.OwnGame))
                 {
                     var rel = Path.GetRelativePath(plan.Source, file);
                     var destination = Path.Combine(plan.Target, rel);
@@ -441,12 +476,75 @@ public static partial class Headless
         return copied;
     }
 
-    private static IEnumerable<(string File, bool Link)> CloneFiles(string source)
+    /// <summary>
+    /// SPT 5.0 keeps the game's registry values in user\sptRegistry\registry.json. Fika.Headless 2.0.0 marks the season
+    /// intro as seen at the end of its Load(), but UnityEngine.PlayerPrefs throws there with SPT 5.0.0, so a fresh headless
+    /// folder waits for that intro forever and never registers with Fika (found 22.12.2026). Writes the same value before
+    /// the start; other values stay, an unreadable file is left alone. Returns true when it wrote something.
+    /// </summary>
+    public static bool SkipSeasonIntro(string folder)
     {
-        foreach (var file in Walk(source))
+        const string key = "seasons_intro_shown";
+        if (!Directory.Exists(Path.Combine(folder, "BepInEx", "plugins", "sptushonka"))) return false;
+        var path = Path.Combine(folder, "SPT_Runtime", "user", "sptRegistry", "registry.json");
+        JsonObject values = [];
+        if (File.Exists(path))
+        {
+            try
+            {
+                if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject existing) return false;
+                values = existing;
+            }
+            catch (JsonException) { return false; }
+        }
+        if (values.ContainsKey(key)) return false;
+        values[key] = 1;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temporary = path + ".tmp";
+        File.WriteAllText(temporary, values.ToJsonString());
+        File.Move(temporary, path, true);
+        return true;
+    }
+
+    /// <summary>Folders of a game folder a client needs (both game lines). Everything else there is not part of the game.</summary>
+    private static readonly string[] ClientFolders = ["escapefromtarkov_data", "bepinex", "spt_runtime", "d3d12", "dotnet", "monobleedingedge", "nlog"];
+
+    /// <summary>Graphics mods Fika.Headless refuses to run with (same as in the default sync rules).</summary>
+    private const string GraphicsMod = "bepinex\\plugins\\amandsgraphics";
+
+    private static bool PartOfGame(string lower)
+    {
+        int slash = lower.IndexOf('\\');
+        if (slash > 0) return ClientFolders.Contains(lower[..slash]) && !lower.StartsWith(GraphicsMod, StringComparison.Ordinal);
+        return lower == Game.ToLowerInvariant() || lower == Manager.ToLowerInvariant() || lower.StartsWith("license", StringComparison.Ordinal)
+            || lower.StartsWith("fikaheadlessmanager", StringComparison.Ordinal) || Path.GetExtension(lower) is ".dll" or ".ini" or ".config" or ".spt-bak";
+    }
+
+    /// <summary>
+    /// Files SPT patches (one .delta each). A client patches them again before every start, so they must never be the same
+    /// file as in the player's game: 4.1 Managed\Assembly-CSharp.dll, 5.0 GameAssembly.dll and global-metadata.dat.
+    /// </summary>
+    private static HashSet<string> PatchedFiles(string source)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var patches = Path.Combine(source, "SPT_Runtime", "SPT_Data", "Launcher", "Patches");
+        if (!Directory.Exists(patches)) return result;
+        foreach (var set in Directory.GetDirectories(patches))
+            foreach (var delta in Directory.EnumerateFiles(set, "*.delta", SearchOption.AllDirectories))
+                result.Add(Path.GetRelativePath(set, delta)[..^".delta".Length]);
+        return result;
+    }
+
+    private static IEnumerable<(string File, bool Link)> CloneFiles(string source, string target, bool ownGame)
+    {
+        var patched = PatchedFiles(source);
+        // hard links only exist within one drive
+        bool sameDrive = string.Equals(Path.GetPathRoot(source), Path.GetPathRoot(target), StringComparison.OrdinalIgnoreCase);
+        foreach (var file in Walk(source, ownGame ? folder => ClientFolders.Contains(Path.GetFileName(folder).ToLowerInvariant()) : null))
         {
             var rel = Path.GetRelativePath(source, file).Replace('/', '\\');
             var lower = rel.ToLowerInvariant();
+            if (ownGame && !PartOfGame(lower)) continue;
             if (lower == Config.ToLowerInvariant() || lower.EndsWith(".log", StringComparison.Ordinal) || lower.StartsWith("logs\\", StringComparison.Ordinal)
                 || lower.StartsWith("bepinex\\logoutput", StringComparison.Ordinal) || lower.StartsWith("bepinex\\cache\\", StringComparison.Ordinal))
                 continue;
@@ -454,16 +552,23 @@ public static partial class Headless
             {
                 // the client part only, never the server itself (a test copy keeps its server in the same folder)
                 if (lower.StartsWith("spt_runtime\\spt_data\\launcher\\", StringComparison.Ordinal)) { yield return (file, false); continue; }
-                if (lower.StartsWith("spt_runtime\\user\\cache\\", StringComparison.Ordinal)) { yield return (file, true); continue; }
-                if (lower.StartsWith("spt_runtime\\user\\mods\\", StringComparison.Ordinal) && LinkCount(file) > 1) { yield return (file, true); continue; }
+                // of the player's own cache only the bundles: a file somebody writes to must not be shared
+                if (lower.StartsWith(ownGame ? "spt_runtime\\user\\cache\\bundles\\" : "spt_runtime\\user\\cache\\", StringComparison.Ordinal)) { yield return (file, sameDrive); continue; }
+                if (lower.StartsWith("spt_runtime\\user\\mods\\", StringComparison.Ordinal)
+                    && (ownGame ? lower.Contains("\\bundles\\", StringComparison.Ordinal) : LinkCount(file) > 1)) { yield return (file, sameDrive); continue; }
                 continue;
             }
             bool data = lower.StartsWith("escapefromtarkov_data\\", StringComparison.Ordinal) && !lower.StartsWith("escapefromtarkov_data\\managed\\", StringComparison.Ordinal);
-            yield return (file, data || LinkCount(file) > 1);
+            if (patched.Contains(rel) || lower.EndsWith(".spt-bak", StringComparison.Ordinal) || lower.StartsWith("escapefromtarkov_data\\il2cpp_data\\metadata\\", StringComparison.Ordinal))
+            {
+                yield return (file, false);
+                continue;
+            }
+            yield return (file, sameDrive && (data || (!ownGame && LinkCount(file) > 1)));
         }
     }
 
-    private static IEnumerable<string> Walk(string folder)
+    private static IEnumerable<string> Walk(string folder, Func<string, bool>? top = null)
     {
         var pending = new Stack<string>();
         pending.Push(folder);
@@ -480,7 +585,7 @@ public static partial class Headless
             foreach (var file in files)
                 if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0) yield return file;
             foreach (var sub in folders)
-                if ((new DirectoryInfo(sub).Attributes & FileAttributes.ReparsePoint) == 0) pending.Push(sub);
+                if ((top is null || current != folder || top(sub)) && (new DirectoryInfo(sub).Attributes & FileAttributes.ReparsePoint) == 0) pending.Push(sub);
         }
     }
 

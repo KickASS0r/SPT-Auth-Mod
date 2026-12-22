@@ -143,7 +143,7 @@
                                                     @T(account.HasPassword ? "pw-set" : "pw-none")
                                                     @if (account.HasPassword && account.PasswordChangedUtc is { } changed)
                                                     {
-                                                        <span class="sic-faint">@Time(changed)</span>
+                                                        <span class="sic-faint">&nbsp;@Time(changed)</span>
                                                     }
                                                     @if (account.SetupCodeExpiresUtc is { } codeUntil)
                                                     {

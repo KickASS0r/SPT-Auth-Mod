@@ -35,8 +35,10 @@ public partial class MainWindow
         MonitorClose.Click += (_, _) => ToggleMonitor();
         FilterBar.SizeChanged += (_, _) => FitFilterBar();
         FilterRight.SizeChanged += (_, _) => FitFilterBar();
-        // a narrower console wraps its lines, the newest one stays in view
-        ConsoleList.SizeChanged += (_, _) => { if (FollowToggle.IsChecked == true) ScrollToEnd(); };
+        // a narrower console wraps its lines, the newest one stays in view; not during the layout pass itself,
+        // the list would leave a copy of the line behind
+        ConsoleList.SizeChanged += (_, _) => Dispatcher.UIThread.Post(
+            () => { if (FollowToggle.IsChecked == true) ScrollToEnd(); }, DispatcherPriority.Background);
         if (_settings.ShowMonitor) OpenMonitor();
     }
 

@@ -34,7 +34,6 @@ public sealed class ConsoleCommands(
     IServiceProvider services) : IOnLoad
 {
     public const string Prefix = "[Console] ";
-    private static readonly Stopwatch Uptime = Stopwatch.StartNew();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _started;
     private List<Provider>? _providers;
@@ -216,7 +215,7 @@ public sealed class ConsoleCommands(
     {
         var profiles = saves.GetProfiles();
         var active = activity.GetActiveProfileIdsWithinMinutes(5) ?? [];
-        var up = Uptime.Elapsed;
+        var up = DateTime.Now - Process.GetCurrentProcess().StartTime;
         var text = new StringBuilder();
         text.Append("SPT ").Append(ProgramStatics.SPT_VERSION()).Append(", up ")
             .Append($"{(int)up.TotalHours}:{up.Minutes:00}:{up.Seconds:00}");

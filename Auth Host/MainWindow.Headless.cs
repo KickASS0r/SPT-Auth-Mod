@@ -9,9 +9,10 @@ using Avalonia.Threading;
 namespace SptAuth.Host;
 
 /// <summary>
-/// Headless view (only when fika-server is installed, i.e. SPT 4.1 with Fika): one card per Fika headless profile with
+/// Headless view (only when fika-server is installed): one card per Fika headless profile with
 /// its game folder, Fika's state (ready / in raid / not connected), memory and CPU, start / stop / restart, folder
-/// choice, a new hard-linked game folder and "Set up" (service token from the Authenticator into HeadlessConfig.json).
+/// choice, a new hard-linked game folder (from the player's game for the first client), "Set up" (missing headless parts,
+/// service token from the Authenticator into HeadlessConfig.json) and delete.
 /// Options: start with the server, restart when a client ends, Fika's restartAfterAmountOfRaids.
 /// </summary>
 public partial class MainWindow
@@ -22,7 +23,7 @@ public partial class MainWindow
         public required TextBlock State;
         public required TextBlock Usage;
         public required TextBlock Folder;
-        public required Button Start, Stop, Restart, Setup, Clone, Log;
+        public required Button Start, Stop, Restart, Setup, Clone, Log, Delete;
     }
 
     private static readonly Version AuthenticatorTokens = new(0, 7, 0);
@@ -32,6 +33,7 @@ public partial class MainWindow
     private List<Headless.Profile> _headlessProfiles = [];
     private DateTime _onlineAt;
     private bool _onlineBusy;
+    private bool _headlessBusy;
 
     private bool HasFika => Headless.HasFika(RuntimeFolder);
 
@@ -41,6 +43,7 @@ public partial class MainWindow
         CloseHeadlessButton.Click += (_, _) => HideModal();
         HeadlessRefreshButton.Click += async (_, _) => { RenderHeadless(); await RefreshOnline(force: true); };
         HeadlessAddButton.Click += async (_, _) => await AddHeadlessProfile();
+        HeadlessPluginButton.Click += async (_, _) => await MovePluginOut();
         HeadlessWithServerBox.IsCheckedChanged += (_, _) =>
         {
             _settings.HeadlessWithServer = HeadlessWithServerBox.IsChecked == true;
@@ -74,6 +77,8 @@ public partial class MainWindow
         HeadlessRaidsSave.Content = Text.T("hlSave");
         HeadlessAddButton.Content = Text.T("hlAdd");
         HeadlessRefreshButton.Content = Text.T("refresh");
+        HeadlessPluginText.Text = Text.T("hlPluginInGame");
+        HeadlessPluginButton.Content = Text.T("hlPluginMove");
         CloseHeadlessButton.Content = Text.T("close");
         ToolTip.SetTip(HeadlessButton, Text.T("hlHint"));
         ToolTip.SetTip(HeadlessAddButton, Text.T("hlAddHint"));
@@ -119,6 +124,7 @@ public partial class MainWindow
         if (_headlessProfiles.Count == 0)
         {
             HeadlessList.Children.Add(Muted(Text.T("hlNone")));
+            UpdateHeadlessCards();
             return;
         }
         foreach (var profile in _headlessProfiles) HeadlessList.Children.Add(HeadlessCardFor(profile));
@@ -140,6 +146,7 @@ public partial class MainWindow
             Setup = SmallButton(Text.T("hlSetup")),
             Clone = SmallButton(Text.T("hlClone")),
             Log = SmallButton(Text.T("hlLog")),
+            Delete = SmallButton(Text.T("hlDelete")),
         };
         _headlessCards[profile.Id] = card;
         var choose = SmallButton(Text.T("hlFolder"));
@@ -163,6 +170,8 @@ public partial class MainWindow
             var log = Path.Combine(setting.Folder, "BepInEx", "LogOutput.log");
             Open(File.Exists(log) ? log : setting.Folder);
         };
+        card.Delete.Click += async (_, _) => await DeleteHeadless(setting, profile);
+        ToolTip.SetTip(card.Delete, Text.T("hlDeleteHint"));
         ToolTip.SetTip(card.Setup, Text.T("hlSetupHint"));
         ToolTip.SetTip(card.Clone, Text.T("hlCloneHint"));
         ToolTip.SetTip(auto, Text.T("hlAutoHint"));
@@ -200,7 +209,7 @@ public partial class MainWindow
                     card.Folder,
                     new WrapPanel
                     {
-                        Children = { Spaced(card.Start), Spaced(card.Stop), Spaced(card.Restart), Spaced(choose), Spaced(card.Clone), Spaced(card.Setup), Spaced(card.Log), Spaced(rename), Spaced(auto) },
+                        Children = { Spaced(card.Start), Spaced(card.Stop), Spaced(card.Restart), Spaced(choose), Spaced(card.Clone), Spaced(card.Setup), Spaced(card.Log), Spaced(rename), Spaced(card.Delete), Spaced(auto) },
                     },
                 },
             },
@@ -220,6 +229,8 @@ public partial class MainWindow
     private void UpdateHeadlessCards()
     {
         bool serverUp = _server.Running && _state == State.Running;
+        HeadlessPluginNotice.IsVisible = PluginInGame;
+        HeadlessPluginButton.IsEnabled = !_headlessBusy;
         foreach (var profile in _headlessProfiles)
         {
             if (!_headlessCards.TryGetValue(profile.Id, out var card)) continue;
@@ -246,18 +257,20 @@ public partial class MainWindow
             card.Usage.Text = run?.Usage() is { } u ? $"RAM {u.Bytes / 1048576.0 / 1024:0.00} GB  ·  CPU {u.Cpu:0} %" : "";
 
             string folderText = !hasFolder ? Text.T("hlNoFolder")
-                : info is { HasGame: false } or { HasManager: false } ? setting.Folder + "  ·  " + Text.F("hlNoGame", "")
+                : info is { HasGame: false } ? setting.Folder + "  ·  " + Text.T("hlNoGame")
+                : info is { HasManager: false } ? setting.Folder + "  ·  " + Text.T("hlNoManager")
                 : info is { HasPlugin: false } ? setting.Folder + "  ·  " + Text.T("hlNoPlugin")
                 : setting.Folder + "  ·  " + (info?.ProfileId is null ? Text.T("hlNotSetUp") : Text.T("hlSetUpDone"));
             card.Folder.Text = folderText;
 
-            bool ready = hasFolder && info is { HasGame: true, HasManager: true, ProfileId: not null };
-            card.Start.IsEnabled = serverUp && ready && !ours && foreign == 0;
+            bool ready = hasFolder && info is { HasGame: true, HasManager: true, HasPlugin: true, ProfileId: not null };
+            card.Start.IsEnabled = serverUp && ready && !ours && foreign == 0 && !_headlessBusy;
             card.Stop.IsEnabled = ours;
             card.Restart.IsEnabled = ours && run?.Preparing != true;
-            card.Setup.IsEnabled = serverUp && hasFolder && !ours;
-            // a card without a folder of its own clones the folder of another client
-            card.Clone.IsEnabled = CloneSourceFor(setting) != null;
+            card.Setup.IsEnabled = serverUp && info is { HasGame: true } && !ours && !_headlessBusy;
+            // a card without a folder of its own copies another client's folder or the game folder
+            card.Clone.IsEnabled = !_headlessBusy && CloneSourceFor(setting) != null;
+            card.Delete.IsEnabled = !_headlessBusy;
             card.Log.IsEnabled = hasFolder;
         }
     }
@@ -328,6 +341,8 @@ public partial class MainWindow
         HeadlessLine(setting, Text.F("hlStarting", setting.Folder));
         if (HeadlessPanel.IsVisible) UpdateHeadlessCards();
         EnsureHeadlessGameFiles(setting.Folder, setting);
+        try { Headless.SkipSeasonIntro(setting.Folder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { HeadlessLine(setting, ex.Message, LineKind.Warning); }
         // same client mods as the server hands out (replaces NarcoNet inside the headless client)
         await SyncHeadlessFolder(setting);
         if (run.UserStop) return;
@@ -409,7 +424,7 @@ public partial class MainWindow
         var profiles = Headless.Profiles(RuntimeFolder).Select(p => p.Id).ToHashSet();
         foreach (var setting in _settings.Headless.Where(h => h.AutoStart && profiles.Contains(h.ProfileId) && h.Folder.Length > 0).ToList())
         {
-            if (Headless.Inspect(setting.Folder) is not { HasGame: true, HasManager: true, ProfileId: not null }) continue;
+            if (Headless.Inspect(setting.Folder) is not { HasGame: true, HasManager: true, HasPlugin: true, ProfileId: not null }) continue;
             await StartHeadless(setting);
         }
     }
@@ -421,9 +436,15 @@ public partial class MainWindow
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false, Title = Text.T("hlFolder") });
         if (folders.Count == 0 || folders[0].TryGetLocalPath() is not { } path) return;
         var info = Headless.Inspect(path);
-        if (!info.HasGame || !info.HasManager)
+        // the game folder itself: a headless client there would turn the player's own game into one, so make a copy
+        if (SameFolder(path, GameRoot) && !(info.HasManager && info.HasPlugin))
         {
-            // an empty folder: offer to put a copy of another client's folder there
+            await CloneHeadlessFolder(setting);
+            return;
+        }
+        if (!info.HasGame)
+        {
+            // an empty folder: offer to put a copy of a game folder there
             if (Headless.IsEmptyFolder(path) && CloneSourceFor(setting) != null)
             {
                 await CloneHeadlessFolder(setting, path);
@@ -432,28 +453,67 @@ public partial class MainWindow
             HeadlessStatus.Text = Text.F("hlNoGameChosen", path);
             return;
         }
-        if (_settings.Headless.Any(h => h != setting && string.Equals(h.Folder, path, StringComparison.OrdinalIgnoreCase)))
+        if (_settings.Headless.Any(h => h != setting && SameFolder(h.Folder, path)))
         {
             HeadlessStatus.Text = Text.T("hlFolderUsed");
             return;
         }
         setting.Folder = path;
         _settings.Save();
-        HeadlessStatus.Text = info.HasPlugin ? Text.T("hlFolderSet") : Text.T("hlNoPlugin");
+        HeadlessStatus.Text = Text.T("hlFolderSet");
         UpdateHeadlessCards();
+    }
+
+    /// <summary>"Set up": fetches missing headless parts and writes HeadlessConfig.json, after one question for both.</summary>
+    private async Task SetUpHeadless(HeadlessSetting setting, Headless.Profile profile)
+    {
+        if (_headlessBusy) return;
+        SetHeadlessBusy(true);
+        try
+        {
+            List<HeadlessParts.Part> parts;
+            try
+            {
+                parts = await HeadlessParts.MissingAsync(setting.Folder, PartSources(setting));
+            }
+            catch (Exception ex)
+            {
+                HeadlessStatus.Text = ex.Message;
+                return;
+            }
+            bool token = AuthenticatorVersion() is { } auth && auth >= AuthenticatorTokens;
+            if ((token || parts.Count > 0) && !await Confirm(Text.T("hlSetup"),
+                    (Text.F(token ? "hlSetupText" : "hlSetupParts", profile.Name, setting.Folder) + PartsText(parts)), Text.T("hlSetup")))
+                return;
+            try
+            {
+                await HeadlessParts.InstallAsync(parts, setting.Folder);
+            }
+            catch (Exception ex)
+            {
+                HeadlessStatus.Text = ex.Message;
+                return;
+            }
+            await WriteHeadlessSetup(setting, profile);
+        }
+        finally
+        {
+            SetHeadlessBusy(false);
+        }
     }
 
     /// <summary>
     /// Writes HeadlessConfig.json: with the Authenticator a new service token for 127.0.0.1 (the client runs on this PC),
-    /// without it the profile id. The token goes only into that file, never into the console or the log.
+    /// without it the profile id. The token goes only into that file, never into the console or the log. The result is in
+    /// the status line; true when the file is written.
     /// </summary>
-    private async Task SetUpHeadless(HeadlessSetting setting, Headless.Profile profile)
+    private async Task<bool> WriteHeadlessSetup(HeadlessSetting setting, Headless.Profile profile)
     {
         var url = SicUrl(RuntimeFolder, out var error)?.TrimEnd('/');
         if (url is null)
         {
             HeadlessStatus.Text = error ?? "?";
-            return;
+            return false;
         }
         // the client runs on this PC: connect through the loopback address even when the server listens everywhere
         url = System.Text.RegularExpressions.Regex.Replace(url, "^https://[^/]+:", "https://127.0.0.1:");
@@ -464,14 +524,13 @@ public partial class MainWindow
             if (auth < AuthenticatorTokens)
             {
                 HeadlessStatus.Text = Text.T("hlAuthOld");
-                return;
+                return false;
             }
-            if (!await Confirm(Text.T("hlSetup"), Text.F("hlSetupText", profile.Name, setting.Folder), Text.T("hlSetup"))) return;
             var reply = await Query($"servicetoken {profile.Id} 127.0.0.1 SPT AUTH Host --json", "servicetoken");
             if (reply is not { } r)
             {
                 HeadlessStatus.Text = Text.T("playersNoAnswer");
-                return;
+                return false;
             }
             if (r.TryGetProperty("error", out var failed))
             {
@@ -479,7 +538,7 @@ public partial class MainWindow
                 if (failed.GetString() != "disabled")
                 {
                     HeadlessStatus.Text = Text.F("hlSetupFailed", failed.GetString());
-                    return;
+                    return false;
                 }
             }
             else if (r.TryGetProperty("token", out var token) && token.GetString() is { Length: > 0 } t)
@@ -491,75 +550,203 @@ public partial class MainWindow
         HeadlessStatus.Text = written ?? (value == profile.Id ? Text.T("hlSetupPlain") : Text.T("hlSetupToken"));
         HeadlessLine(setting, HeadlessStatus.Text, written is null ? LineKind.Host : LineKind.Error);
         UpdateHeadlessCards();
+        return written is null;
     }
 
+    private static bool SameFolder(string a, string b) =>
+        a.Length > 0 && b.Length > 0 && string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasGameFolder(HeadlessSetting setting) =>
+        setting.Folder.Length > 0 && File.Exists(Path.Combine(setting.Folder, Headless.Game));
+
     /// <summary>
-    /// The folder "New folder" copies for this card: its own folder when it holds a game, otherwise the first other
-    /// client's folder with a game (one with Fika.Headless first).
+    /// The folder "New folder" copies for this card: its own folder, else another client's (one with Fika.Headless first),
+    /// else the player's game folder next to SPT_Runtime. Null only when there is no game at all.
     /// </summary>
-    private HeadlessSetting? CloneSourceFor(HeadlessSetting setting)
+    private string? CloneSourceFor(HeadlessSetting setting)
     {
-        static bool Game(HeadlessSetting s, out Headless.FolderInfo info)
-        {
-            info = s.Folder.Length > 0 && Directory.Exists(s.Folder) ? Headless.Inspect(s.Folder) : default!;
-            return info is { HasGame: true, HasManager: true };
-        }
-        if (Game(setting, out _)) return setting;
-        HeadlessSetting? fallback = null;
-        foreach (var other in _settings.Headless)
-        {
-            if (other == setting || !Game(other, out var info)) continue;
-            if (info.HasPlugin) return other;
-            fallback ??= other;
-        }
-        return fallback;
+        if (HasGameFolder(setting)) return setting.Folder;
+        var other = _settings.Headless.Where(h => h != setting && HasGameFolder(h))
+            .OrderByDescending(h => File.Exists(Path.Combine(h.Folder, Headless.Manager)) && File.Exists(Path.Combine(h.Folder, HeadlessParts.Plugin)))
+            .FirstOrDefault();
+        return other?.Folder ?? (File.Exists(Path.Combine(GameRoot, Headless.Game)) ? GameRoot : null);
     }
 
+    /// <summary>Folders on this PC that may already hold the headless parts.</summary>
+    private List<string> PartSources(HeadlessSetting? except) =>
+        _settings.Headless.Where(h => h != except && HasGameFolder(h)).Select(h => h.Folder).Append(GameRoot).ToList();
+
+    /// <summary>Fika.Headless.dll lies in the folder the player plays from, and that folder is not a headless client's.</summary>
+    private bool PluginInGame => File.Exists(Path.Combine(GameRoot, HeadlessParts.Plugin)) && !_settings.Headless.Any(h => SameFolder(h.Folder, GameRoot));
+
+    private static string PartsText(IEnumerable<HeadlessParts.Part> parts) => string.Concat(parts.Select(p => "\n\n" + (p.Download
+        ? Text.F("hlPartDownload", p.Name, p.Size / 1024, new Uri(p.Url).Host + string.Join('/', new Uri(p.Url).AbsolutePath.Split('/')[..3]))
+        : Text.F("hlPartLocal", p.Name, p.From))));
+
     /// <summary>
-    /// "New folder" on <paramref name="card"/>: copies the card's folder (or another client's, see <see cref="CloneSourceFor"/>)
-    /// next to it, or into <paramref name="target"/> when the user picked an empty folder. A card without a usable folder
-    /// gets the new one; otherwise the first profile without a folder does.
+    /// "New folder" on <paramref name="card"/>: copies a game folder (see <see cref="CloneSourceFor"/>) next to it, or into
+    /// <paramref name="target"/> when the user picked an empty folder, adds missing headless parts and sets the client up.
+    /// One question for all of it. A card without a usable folder gets the new one; otherwise the first profile without one.
     /// </summary>
     private async Task CloneHeadlessFolder(HeadlessSetting card, string? target = null)
     {
+        if (_headlessBusy) return;
         var source = CloneSourceFor(card);
         if (source is null)
         {
-            HeadlessStatus.Text = Text.T("hlCloneNoSource");
+            HeadlessStatus.Text = Text.F("hlCloneNoSource", GameRoot);
             return;
         }
-        bool forCard = source != card;
-        HeadlessStatus.Text = Text.T("hlCloneCounting");
-        Headless.ClonePlan plan;
+        var owner = !HasGameFolder(card) ? card : _headlessProfiles.Select(p => SettingFor(p.Id)).FirstOrDefault(s => !HasGameFolder(s));
+        SetHeadlessBusy(true);
         try
         {
-            plan = await Task.Run(() => Headless.PlanClone(source.Folder, target));
+            HeadlessStatus.Text = Text.T("hlCloneCounting");
+            // the game folder also holds the server: only the game's own parts are taken from there
+            bool ownGame = SameFolder(source, GameRoot);
+            Headless.ClonePlan plan;
+            List<HeadlessParts.Part> parts;
+            try
+            {
+                plan = await Task.Run(() => Headless.PlanClone(source, target, ownGame));
+                parts = await HeadlessParts.MissingAsync(source, PartSources(null));
+            }
+            catch (Exception ex)
+            {
+                HeadlessStatus.Text = Text.F("hlCloneFailed", ex.Message);
+                return;
+            }
+            HeadlessStatus.Text = "";
+            bool move = ownGame && PluginInGame;
+            bool setUp = owner != null && _server.Running && _state == State.Running;
+            if (!await Confirm(Text.T("hlClone"), Text.F("hlCloneText", plan.Source, plan.Target, plan.Copies, plan.CopyBytes / 1048576.0 / 1024,
+                    plan.Links, plan.LinkBytes / 1048576.0 / 1024) + PartsText(parts) + (move ? "\n\n" + Text.T("hlCloneMoves") : "")
+                    + (setUp ? "\n\n" + Text.T("hlCloneSetsUp") : ""), Text.T("hlClone")))
+                return;
+            var backend = SicUrl(RuntimeFolder, out _)?.TrimEnd('/') ?? "";
+            var progress = new Progress<int>(p => HeadlessStatus.Text = Text.F("hlCloneProgress", p));
+            var error = await Headless.CloneAsync(plan, backend, progress);
+            if (error != null)
+            {
+                HeadlessStatus.Text = Text.F("hlCloneFailed", error);
+                return;
+            }
+            EnsureHeadlessGameFiles(plan.Target, null);
+            // the new folder goes to the card it was made for, else to the first headless profile without a folder
+            if (owner != null) owner.Folder = plan.Target;
+            _settings.Save();
+            try
+            {
+                await HeadlessParts.InstallAsync(parts, plan.Target);
+                if (move) await Task.Run(() => HeadlessParts.MovePlugin(GameRoot, [plan.Target]));
+            }
+            catch (Exception ex)
+            {
+                RenderHeadless();
+                HeadlessStatus.Text = Text.F("hlCloneParts", plan.Target, ex.Message);
+                return;
+            }
+            RenderHeadless();
+            if (setUp && _headlessProfiles.FirstOrDefault(p => p.Id == owner!.ProfileId) is { } profile
+                && await WriteHeadlessSetup(owner!, profile))
+                HeadlessStatus.Text = Text.F("hlCloneReady", plan.Target);
+            else if (!setUp)
+                HeadlessStatus.Text = Text.F("hlCloneDone", plan.Target) + (owner == null ? "  " + Text.T("hlCloneNoProfile") : "");
+        }
+        finally
+        {
+            SetHeadlessBusy(false);
+        }
+    }
+
+    /// <summary>Copying, downloading, deleting: one at a time, the buttons for it are off meanwhile.</summary>
+    private void SetHeadlessBusy(bool busy)
+    {
+        _headlessBusy = busy;
+        UpdateHeadlessCards();
+    }
+
+    private async Task MovePluginOut()
+    {
+        if (_headlessBusy || !PluginInGame) return;
+        var folders = _settings.Headless.Where(HasGameFolder).Select(h => h.Folder).ToList();
+        if (folders.Count == 0)
+        {
+            HeadlessStatus.Text = Text.T("hlPluginNoFolder");
+            return;
+        }
+        if (Headless.GameProcesses(GameRoot) is { Count: > 0 } running)
+        {
+            foreach (var p in running) p.Dispose();
+            HeadlessStatus.Text = Text.T("hlPluginGameRuns");
+            return;
+        }
+        if (!await Confirm(Text.T("hlPluginMove"), Text.F("hlPluginMoveText", GameRoot, string.Join("\n", folders)), Text.T("hlPluginMove"))) return;
+        SetHeadlessBusy(true);
+        try
+        {
+            await Task.Run(() => HeadlessParts.MovePlugin(GameRoot, folders));
+            HeadlessStatus.Text = Text.T("hlPluginMoved");
         }
         catch (Exception ex)
         {
             HeadlessStatus.Text = ex.Message;
-            return;
         }
-        HeadlessStatus.Text = "";
-        if (!await Confirm(Text.T("hlClone"), Text.F("hlCloneText", plan.Source, plan.Target, plan.Copies, plan.CopyBytes / 1048576.0 / 1024,
-                plan.Links, plan.LinkBytes / 1048576.0 / 1024), Text.T("hlClone")))
-            return;
-        var backend = Headless.Inspect(source.Folder).BackendUrl ?? SicUrl(RuntimeFolder, out _)?.TrimEnd('/') ?? "";
-        var progress = new Progress<int>(p => HeadlessStatus.Text = Text.F("hlCloneProgress", p));
-        var error = await Headless.CloneAsync(plan, backend, progress);
-        if (error != null)
+        finally
         {
-            HeadlessStatus.Text = Text.F("hlCloneFailed", error);
+            SetHeadlessBusy(false);
+        }
+    }
+
+    /// <summary>
+    /// Deletes a headless profile. The server keeps profiles in memory and would write the file again, so a running server
+    /// is stopped for it and started afterwards. The file goes to the backup folder, the game folder stays.
+    /// </summary>
+    private async Task DeleteHeadless(HeadlessSetting setting, Headless.Profile profile)
+    {
+        if (_headlessBusy) return;
+        bool wasRunning = _server.Running && _state == State.Running;
+        if (!wasRunning && (_server.Running || _state == State.Foreign))
+        {
+            HeadlessStatus.Text = Text.T("hlDeleteState");
             return;
         }
-        EnsureHeadlessGameFiles(plan.Target, null);
-        // the new folder goes to the card it was made for, else to the first headless profile without a folder
-        var free = forCard ? card
-            : _headlessProfiles.Select(p => SettingFor(p.Id)).FirstOrDefault(s => s.Folder.Length == 0 || !Directory.Exists(s.Folder));
-        if (free != null) free.Folder = plan.Target;
-        _settings.Save();
-        HeadlessStatus.Text = Text.F("hlCloneDone", plan.Target) + (free == null ? "  " + Text.T("hlCloneNoProfile") : "");
-        RenderHeadless();
+        if (setting.Folder.Length > 0 && !(_headless.TryGetValue(setting.ProfileId, out var run) && run.Running) && CountForeign(setting.Folder) > 0)
+        {
+            HeadlessStatus.Text = Text.T("hlForeign");
+            return;
+        }
+        var keepIn = Path.Combine(BackupFolder, "headless");
+        if (!await Confirm(Text.T("hlDelete"), Text.F("hlDeleteText", profile.Name, keepIn)
+                + (setting.Folder.Length > 0 ? "\n\n" + Text.F(SameFolder(setting.Folder, GameRoot) ? "hlDeleteOwnGame" : "hlDeleteFolder", setting.Folder) : "")
+                + (wasRunning ? "\n\n" + Text.T("hlDeleteRestart") : ""), Text.T("hlDelete")))
+            return;
+        SetHeadlessBusy(true);
+        try
+        {
+            await StopHeadless(setting, ask: false);
+            if (wasRunning)
+            {
+                if (AuthenticatorVersion() is { } auth && auth >= AuthenticatorTokens) _server.Send("revoketokens " + profile.Id);
+                if (!await StopServer()) return;
+            }
+            var error = _server.Running ? Text.T("hlDeleteState") : Headless.RemoveProfile(RuntimeFolder, profile.Id, keepIn);
+            if (error is null)
+            {
+                _settings.Headless.Remove(setting);
+                _settings.Save();
+                _headless.Remove(profile.Id);
+            }
+            var message = error is null ? Text.F("hlDeleted", profile.Name) : Text.F("hlDeleteFailed", error);
+            HostLine(message, error is null ? LineKind.Host : LineKind.Error);
+            if (wasRunning) StartServer();
+            RenderHeadless();
+            HeadlessStatus.Text = message;
+        }
+        finally
+        {
+            SetHeadlessBusy(false);
+        }
     }
 
     /// <summary>Alias for a headless profile in fika.jsonc; an empty name goes back to Fika's "headless_…".</summary>

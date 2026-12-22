@@ -428,7 +428,7 @@
           </Grid>
         </Border>
 
-        <!-- Fika headless clients (SPT 4.1): one card per headless profile -->
+        <!-- Fika headless clients: one card per headless profile -->
         <Border x:Name="HeadlessPanel" IsVisible="False" Margin="40,30" MaxWidth="1040" MaxHeight="700"
                 HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                 Background="{DynamicResource T.Surface}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1" Padding="26,22">
@@ -438,7 +438,15 @@
               <TextBlock x:Name="HeadlessTitle" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" VerticalAlignment="Center"/>
               <Button x:Name="HeadlessAddButton" Grid.Column="1" Classes="side"/>
             </Grid>
-            <TextBlock x:Name="HeadlessMachine" Grid.Row="2" Classes="muted" FontSize="13" TextWrapping="Wrap"/>
+            <StackPanel Grid.Row="2" Spacing="12">
+              <TextBlock x:Name="HeadlessMachine" Classes="muted" FontSize="13" TextWrapping="Wrap"/>
+              <Border x:Name="HeadlessPluginNotice" IsVisible="False" Background="{DynamicResource T.Raised}" BorderBrush="#C69026" BorderThickness="1" Padding="14,10">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                  <TextBlock x:Name="HeadlessPluginText" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  <Button x:Name="HeadlessPluginButton" Grid.Column="1" Classes="side" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+            </StackPanel>
             <Border Grid.Row="3" Background="{DynamicResource T.Field}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1">
               <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                 <StackPanel x:Name="HeadlessList" Margin="14,14,18,4"/>

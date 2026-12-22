@@ -284,6 +284,9 @@ public sealed record ProfileSummary(string? Nickname, int? Level, int Items, lon
         {
             foreach (var (_, character) in characters)
             {
+                // the server stamps both every minute, also when nothing else happened
+                (character?["Health"] as JsonObject)?.Remove("UpdateTime");
+                (character?["Hideout"] as JsonObject)?.Remove("sptUpdateLastRunTimestamp");
                 if (character?["battlePassDocumentLimitData"] is JsonObject limits)
                 {
                     foreach (var (_, limit) in limits)

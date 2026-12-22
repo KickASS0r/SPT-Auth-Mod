@@ -221,7 +221,7 @@ public partial class MainWindow : Window
 #if DEBUG
     private void LoadDemo()
     {
-        _editions = new() { ["Standard"] = "Demo", ["Edge Of Darkness"] = "Demo" };
+        _editions = new() { ["Standard"] = "Standard edition: basic stash and starting gear.", ["Edge Of Darkness"] = "Biggest stash and best starting gear." };
         _profiles.Clear();
         _profiles.Add(new MiniProfile { Username = "operator", Nickname = "Shadow", Side = "Bear", CurrentLevel = 69,
             PrevLevelExp = 1000, CurrentExp = 1640, NextLevelExp = 2000, Edition = "Edge Of Darkness", ProfileId = "demo1" });
@@ -236,7 +236,12 @@ public partial class MainWindow : Window
 
         // для проверки вёрстки: минимальный размер окна и открытые настройки
         if (Environment.GetEnvironmentVariable("SPTLL_DEMO_SMALL") == "1") { Width = MinWidth; Height = MinHeight; }
-        if (Environment.GetEnvironmentVariable("SPTLL_DEMO_SETTINGS") == "1") ShowSettingsPanel();
+        if (Environment.GetEnvironmentVariable("SPTLL_DEMO_SETTINGS") is { Length: > 0 } page)
+        {
+            ShowSettingsPanel();
+            var tab = page == "appearance" ? AppearanceTab : page == "animations" ? AnimationsTab : null;
+            tab?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
         if (Environment.GetEnvironmentVariable("SPTLL_DEMO_HOST") == "1") OnHosting(null, new RoutedEventArgs());
         if (Environment.GetEnvironmentVariable("SPTLL_DEMO_ADDSERVER") == "1") OnAddServer(null, new RoutedEventArgs());
         if (Environment.GetEnvironmentVariable("SPTLL_DEMO_AVATAR") is { Length: > 0 } avatarFile)
@@ -256,8 +261,42 @@ public partial class MainWindow : Window
             case "login": _authServer = true; _ = RequestServerAuth(change: false); break;
             case "sync": DemoSync(progress: false); break;
             case "syncprogress": DemoSync(progress: true); break;
-            case "backups": Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = ShowBackups(), TimeSpan.FromSeconds(2)); break;
+            case "backups":
+                After(2, () => _ = ShowBackups());
+                After(4, DemoBackups);
+                break;
+            case "create": _authServer = true; ShowCreatePanel(); break;
+            case "account": After(1, OpenAccount); break;
+            case "journal": After(2, ShowJournal); break;
+            case "hosting":
+                OnHosting(null, new RoutedEventArgs());
+                // never the real addresses of this PC in a picture
+                HostConfigText.Text = R("В конфиге выбраны все IPv4-интерфейсы. Нужен перезапуск.","Configured for all IPv4 interfaces. Restart required.");
+                HostConfigText.Foreground = FikaStatusText.Foreground;
+                OpenHostButton.IsVisible = true;
+                OpenHostButton.Content = R("Вернуть локальный режим","Local only");
+                _hostAddresses.Clear();
+                _hostAddresses.Add(new HostAddress { Label = "Ethernet", Value = "192.168.1.10:6969" });
+                _hostAddresses.Add(new HostAddress { Label = "Wi-Fi", Value = "192.168.1.20:6969" });
+                break;
         }
+    }
+
+    private static void After(double seconds, Action action) =>
+        Avalonia.Threading.DispatcherTimer.RunOnce(action, TimeSpan.FromSeconds(seconds));
+
+    private void DemoBackups()
+    {
+        var day = new DateTime(2026, 12, 22, 19, 42, 10);
+        BackupsEmpty.IsVisible = false;
+        BackupsList.ItemsSource = new List<Services.Snapshot>
+        {
+            new("", "demo1", "operator", day, "auto"),
+            new("", "demo1", "operator", day.AddHours(-3.4), "manual"),
+            new("", "demo1", "operator", day.AddDays(-1).AddMinutes(17), "auto"),
+            new("", "demo2", "recruit", day.AddDays(-2).AddHours(-1.2), "wipe"),
+            new("", "demo1", "operator", day.AddDays(-3).AddHours(1.1), "restore"),
+        };
     }
 
     private void DemoSync(bool progress)
@@ -265,7 +304,7 @@ public partial class MainWindow : Window
         SyncTitle.Text = R("Синхронизация модов", "Mod sync");
         SyncSummary.Text = "Server " + _settings.CurrentAddress + " sets the client mods. To download: 6 files, 48.3 MB. Not on the server: 1 files.";
         SyncList.Text = string.Join("\n",
-            "↓  BepInEx/plugins/LiveMap/LiveMap.Client.dll   35.5 KB",
+            "↓  BepInEx/plugins/QuickLoot/QuickLoot.dll   35.5 KB",
             "↓  BepInEx/plugins/SAIN/SAIN.dll   1.2 MB",
             "↓  BepInEx/plugins/SAIN/Presets/Default.json   84.0 KB",
             "↓  BepInEx/plugins/Questing/Questing.dll   640.0 KB",

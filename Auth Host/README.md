@@ -1,6 +1,6 @@
 # SPT AUTH Host
 
-Startet `SPT.Server.exe` im Fensterdesign von SPT AUTH: Live-Konsole mit Farben, Filter und Suche, Start, Beenden mit Speichern, Neustart, Befehlszeile, Liste der installierten Mods wie im Launcher (Server und Client, mit Version und Suche), Button „SIC“ öffnet die Webkonsole des Servers im Browser, Spieler-Ansicht mit Nachricht, Profilverlauf und Kontoaktionen, Infobereich und Start mit Windows, geplanter täglicher Neustart, Desktop-Meldung bei Absturz, RAM/CPU, Zertifikat für die SIC vertrauen, Update-Hinweis, Headless-Clients für Fika (SPT 4.1), Komplettsicherung mit Wiederherstellen, Mod-Diagnose und Diagnosepaket. English: [README.en.md](README.en.md).
+Startet `SPT.Server.exe` im Fensterdesign von SPT AUTH: Live-Konsole mit Farben, Filter und Suche, Start, Beenden mit Speichern, Neustart, Befehlszeile, Liste der installierten Mods wie im Launcher (Server und Client, mit Version und Suche), Button „SIC“ öffnet die Webkonsole des Servers im Browser, Spieler-Ansicht mit Nachricht, Profilverlauf und Kontoaktionen, Infobereich und Start mit Windows, geplanter täglicher Neustart, Desktop-Meldung bei Absturz, RAM/CPU, Zertifikat für die SIC vertrauen, Update-Hinweis, Headless-Clients für Fika, Komplettsicherung mit Wiederherstellen, Mod-Diagnose und Diagnosepaket. English: [README.en.md](README.en.md).
 
 Bauen: `./build.ps1 -SptRuntime D:\Games\SPT-5.0\SPT_Runtime` (oder `-Spt 4.1` mit einem 4.1-`SPT_Runtime`).
 
@@ -94,7 +94,7 @@ Ein Klick auf den Zustand oben links („Läuft ›“) fährt links neben der K
 ein zweiter klappt ihn wieder ein. Der Host merkt sich das.
 - Server: PID, Laufzeit, CPU und RAM mit Verlauf der letzten 5 Minuten und Spitzenwerten seit dem Start.
   Die Maus auf der Kurve zeigt den Wert zu einem Zeitpunkt.
-- Laufende Headless-Clients (SPT 4.1): RAM und CPU je Client.
+- Laufende Headless-Clients: RAM und CPU je Client.
 - Dieser PC: CPU, RAM und freier Platz auf dem Laufwerk des Servers.
 - Geplant: nächster täglicher Neustart und nächste tägliche Sicherung.
 CPU-Werte sind der Anteil an der ganzen CPU des PCs (alle Kerne = 100 %).
@@ -166,19 +166,25 @@ SPT_Runtime). SPT AUTH gleicht vor jedem Spielstart ab und zeigt Dateien, Größ
   NarcoNet-Ordner unter BepInEx\plugins aus dem Spielordner entfernen. Der nächste Abgleich entfernt NarcoNet dann auch bei den
   Spielern (mit Sicherung) und in den Headless-Ordnern.
 
-HEADLESS-CLIENTS (nur SPT 4.1 mit Fika)
+HEADLESS-CLIENTS (SPT 4.1 und 5.0 mit Fika)
 
 Der Button "Headless" erscheint, wenn user\mods\fika-server vorhanden ist. Für jedes Fika-Headless-Profil
 gibt es eine Karte mit Zustand (Aus, Vorbereitung, Spiel lädt, Bereit, Im Raid mit Spielerzahl, Läuft
 woanders), RAM und CPU sowie Starten, Beenden, Neu starten, Log.
-- Ein Headless braucht einen eigenen Spielordner (Spiel mit Fika und Fika.Headless, ohne Grafik-Mods wie
-  Amands's Graphics, dazu FikaHeadlessManager.exe). "Ordner wählen..." nimmt einen vorhandenen Spielordner;
-  bei einem leeren Ordner bietet der Host an, dort eine Kopie anzulegen. "Neuer Ordner" kopiert den Ordner
-  dieses Clients, oder, wenn er noch keinen hat, den eines anderen Clients (<Ordner>-2, -3 ...): Programmdateien,
-  BepInEx und Einstellungen werden kopiert, die großen Spieldaten als Hardlinks angelegt (kein zusätzlicher
-  Platz, gleiches Laufwerk nötig). Logs, Serverordner und HeadlessConfig.json kommen nicht mit. Vor jedem
-  Start gleicht der Host die Mods des Ordners ab (Profil Headless, siehe Mod-Abgleich); nur nach einem
-  Spiel-Update die Kopie löschen und neu anlegen.
+- Ein Headless braucht einen eigenen Spielordner, ohne Grafik-Mods wie Amands's Graphics.
+  "Neuer Ordner" legt ihn an: Vorlage ist der Ordner dieses Clients, sonst der eines anderen Clients, sonst
+  dein normaler Spielordner. Der bleibt dabei unverändert. Programmdateien, BepInEx und Einstellungen werden
+  kopiert, die großen Spieldaten sind Hardlinks (kein zusätzlicher Platz; auf einem anderen Laufwerk wird
+  alles kopiert). Dateien, die SPT patcht, sind immer eigene Kopien. Profile, Zugangsdaten, Logs und
+  Server-Einstellungen kommen nicht mit. Danach richtet der Host den Client ein, es fehlt nur noch "Starten".
+- Fehlen FikaHeadlessManager.exe oder Fika.Headless.dll, lädt der Host sie von den offiziellen Fika-Releases
+  auf GitHub, passend zur installierten Fika-Version und mit Prüfsumme. Die Rückfrage nennt die Dateien vorher.
+- Liegt Fika.Headless.dll in deinem normalen Spielordner, kann dein eigenes Spiel als Headless starten. Der
+  Host weist darauf hin und verschiebt die Datei auf Wunsch.
+- "Ordner wählen..." nimmt einen vorhandenen Headless-Ordner; bei einem leeren Ordner bietet der Host an, dort
+  eine Kopie anzulegen. Vor jedem Start gleicht er die Mods des Ordners ab (Profil Headless, siehe
+  Mod-Abgleich). Nach einem Spiel-Update die Kopie löschen und neu anlegen.
+- Der allererste Start eines neuen Ordners unter SPT 5.0 dauert einige Minuten.
 - "Einrichten": erzeugt mit Passwortschutz ein Dienst-Token nur für 127.0.0.1 und schreibt es mit der
   Serveradresse in HeadlessConfig.json des Ordners. Das Token steht nur in dieser Datei. Ohne Passwortschutz
   schreibt der Host die Profil-ID hinein.
@@ -194,6 +200,9 @@ woanders), RAM und CPU sowie Starten, Beenden, Neu starten, Log.
 - "Umbenennen" gibt einem Headless-Profil einen Namen wie "SPT-Server #1" (Alias in fika.jsonc,
   headless.profiles.aliases). Fika zeigt ihn den Spielern bei der Auswahl des Headless-Hosts; er gilt nach
   einem Server-Neustart. Leer lassen = wieder "headless_...".
+- "Löschen" entfernt ein Headless-Profil nach Rückfrage: Der Host beendet den Client, startet den Server neu,
+  legt das Profil in den Backup-Ordner (Unterordner headless) und verringert headless.profiles.amount, damit
+  Fika es nicht neu anlegt. Der Spielordner bleibt liegen.
 
 WIE VIELE HEADLESS AUF EINEM PC?
 Fika setzt keine Grenze, RAM und CPU tun es. Gemessen im Leerlauf (nur SPT und Fika): etwa 2,7 GB RAM je
@@ -206,8 +215,10 @@ Spielordner. Das Dienst-Token gilt nur vom eigenen PC aus.
 INTERNETZUGRIFFE
 
 SPT AUTH Host und die beiden Server-Mods sammeln keine Daten und haben keine Telemetrie.
-Nach außen verbindet sich nur der Host, und zwar mit
-api.github.com, und nur nach Klick auf "Jetzt prüfen" oder wenn du die Update-Suche beim Öffnen einschaltest.
+Nach außen verbindet sich nur der Host, und zwar nur mit GitHub:
+- Update-Suche: nach Klick auf "Jetzt prüfen" oder wenn du sie beim Öffnen einschaltest (api.github.com).
+- Headless: Fehlt bei "Neuer Ordner" oder "Einrichten" eine Fika-Datei, fragt der Host die Fika-Releases ab
+  und lädt sie erst nach deiner Bestätigung (api.github.com, github.com und dessen Download-Server).
 GitHub sieht dabei deine IP-Adresse sowie Name und Version des Programms.
 Der Mod-Abgleich gibt Dateien nur an Clients aus, die sich an deinem Server anmelden.
 

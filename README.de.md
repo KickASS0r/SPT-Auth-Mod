@@ -25,8 +25,10 @@ Beides auf einem PC? Dann nimm beide Pakete. Achte auf deine SPT-Version: Ein Se
 - **Server steuern:** Live-Konsole mit Befehlen, Start, Beenden und Neustart mit Speichern, Spieler-Ansicht, täglicher Neustart, Leistungsmonitor.
 - **Mod-Abgleich:** Mitspieler bekommen die Client-Mods des Servers vor dem Spielstart, mit Dateiliste, Fortschritt und SHA-256-Prüfung.
 - **Profil mitnehmen:** Spieler laden ihr Profil herunter, spielen auf dem eigenen Server weiter und laden es wieder hoch. Der Serverbesitzer gibt Uploads frei und kann die Funktion ausschalten.
+- **Komfort im Launcher:** merkt sich auf Wunsch dein Passwort und kann nach dem Spiel speichern, den eigenen Server beenden und sich ganz schließen. Beides ist ab Werk aus.
 - **Sicherheitsnetz:** Profilverlauf mit Zurücksetzen, Komplettsicherungen mit Wiederherstellen, Mod-Diagnose.
 - **Fika-Headless-Clients:** anlegen, einrichten, starten und überwachen.
+- **Status-Tools:** Tools wie Fika Hub dürfen auf dem Server-PC Spieler, Raids und Fika-Version ohne Anmeldung lesen, sonst nichts.
 - **Linux-Server:** läuft als Systemdienst ohne Bildschirm, mit dem Befehl `sptauth` für Konsole, Sicherungen, täglichen Neustart und den Umzug von Windows.
 - **Linux-Launcher (experimentell):** startet das Spiel über `umu-run` (Proton) und übernimmt Prefix, Proton und Startoptionen aus dem SPT-Launcher. Probleme bitte als Issue melden.
 - **Sprachen:** Englisch, Deutsch, Russisch und Chinesisch.

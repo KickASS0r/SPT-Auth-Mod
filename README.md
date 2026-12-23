@@ -25,8 +25,10 @@ Doing both on one PC? Take both. Pick the package for your SPT version: a server
 - **Server control:** live console with commands, start, stop and restart with save, players view, daily restart, performance monitor.
 - **Mod sync:** players get the server's client mods before the game starts, with file list, progress and SHA-256 check.
 - **Take your profile along:** players download their profile, play on their own server and upload it again. The server owner approves uploads and can switch the function off.
+- **Launcher comfort:** remembers your password on request and can save, stop its own server and exit completely after the game. Both are off by default.
 - **Safety net:** profile history with rollback, full backups with restore, mod diagnosis.
 - **Fika headless clients:** create, set up, start and monitor them.
+- **Status tools:** tools such as Fika Hub may read players, raids and the Fika version on the server PC without signing in, nothing else.
 - **Linux server:** runs as a system service without a screen, with the command `sptauth` for console, backups, daily restart and moving over from Windows.
 - **Linux launcher (experimental):** starts the game through `umu-run` (Proton) and takes prefix, Proton and launch options from the SPT launcher. Please report problems as issues.
 - **Languages:** English, German, Russian and Chinese.

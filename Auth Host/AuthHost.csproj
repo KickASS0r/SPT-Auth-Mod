@@ -34,6 +34,8 @@
     <!-- same mod scan as the launcher's mods page -->
     <Compile Include="..\Auth Launcher\Services\HostLink.cs" Link="Shared\HostLink.cs" />
     <Compile Include="..\Auth Launcher\Services\ModScanner.cs" Link="Shared\ModScanner.cs" />
+    <!-- marks the lines of the mods, so that log text cannot pass for them -->
+    <Compile Include="..\Auth Server\ConsoleChannel.cs" Link="Shared\ConsoleChannel.cs" />
     <Compile Include="..\Auth Server\SyncRules.cs" Link="Shared\SyncRules.cs" />
     <AvaloniaResource Include="..\Auth Launcher\assets\icon.ico" Link="assets\icon.ico" />
     <AvaloniaResource Include="..\Auth Launcher\assets\logo.png" Link="assets\logo.png" />

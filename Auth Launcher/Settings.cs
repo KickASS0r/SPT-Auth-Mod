@@ -107,7 +107,7 @@ public sealed class Settings
         var a = (address ?? "").Trim();
         foreach (var scheme in new[] { "https://", "http://" })
             if (a.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)) a = a[scheme.Length..];
-        a = a.TrimEnd('/');
+        a = a.TrimEnd('/').ToLowerInvariant(); // pin, password and server list must mean the same entry
         if (a.Length == 0) return DefaultAddress;
 
         var hasPort = a.StartsWith('[')

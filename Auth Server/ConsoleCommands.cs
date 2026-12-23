@@ -14,6 +14,7 @@ using SPTarkov.Server.Core.Servers;
 using SPTarkov.Server.Core.Services.Commerce;
 using SPTarkov.Server.Core.Services.Profile;
 using SPTarkov.Server.Core.Utils;
+using SptAuth.Shared;
 
 namespace SptAuth.Server;
 
@@ -33,7 +34,6 @@ public sealed class ConsoleCommands(
     IHostApplicationLifetime lifetime,
     IServiceProvider services) : IOnLoad
 {
-    public const string Prefix = "[Console] ";
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _started;
     private List<Provider>? _providers;
@@ -73,7 +73,7 @@ public sealed class ConsoleCommands(
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine(Prefix + "Console commands unavailable: " + ex.Message);
+            ConsoleChannel.WriteLine("Console commands unavailable: " + ex.Message);
             return;
         }
 
@@ -100,7 +100,13 @@ public sealed class ConsoleCommands(
 
     private static void Reply(string text)
     {
-        foreach (var part in text.Split('\n')) Console.WriteLine(Prefix + part.TrimEnd('\r'));
+        // only the first line may be machine-readable ("@json", "@secret"): the others can contain names chosen by players
+        bool first = true;
+        foreach (var part in text.Split('\n'))
+        {
+            ConsoleChannel.WriteLine(!first && part.StartsWith('@') ? " " + part : part.TrimEnd('\r'));
+            first = false;
+        }
     }
 
     private async Task Execute(string line)
@@ -197,7 +203,7 @@ public sealed class ConsoleCommands(
                 }
                 catch (Exception ex)
                 {
-                    Console.Error.WriteLine(Prefix + $"Console commands of {type.FullName} unavailable: {ex.Message}");
+                    ConsoleChannel.WriteLine($"Console commands of {type.FullName} unavailable: {ex.Message}");
                 }
             }
         }
@@ -342,7 +348,7 @@ public sealed class ConsoleReady : IOnUpdate
     public Task<bool> OnUpdateAsync(long secondsSinceLastRun, CancellationToken cancellationToken)
     {
         if (Interlocked.Exchange(ref _done, 1) == 0)
-            Console.WriteLine(ConsoleCommands.Prefix + "Server ready. Type \"help\" for console commands.");
+            ConsoleChannel.WriteLine("Server ready. Type \"help\" for console commands.");
         return Task.FromResult(false);
     }
 }

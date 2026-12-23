@@ -231,7 +231,7 @@ public static partial class Loc
         ["Server {0} sets the client mods."]=("Der Server {0} gibt die Client-Mods vor.","服务器 {0} 指定了客户端模组。"),
         ["To download: {0} files, {1}."]=("Herunterladen: {0} Dateien, {1}.","需下载：{0} 个文件，{1}。"),
         ["Not on the server: {0} files."]=("Nicht auf dem Server: {0} Dateien.","服务器上没有：{0} 个文件。"),
-        ["… and {0} more"]=("… und {0} weitere","…… 还有 {0} 项"),
+        ["Program files among them: {0}. They will run on this PC with your rights. Only sync with servers whose owner you trust."]=("Darunter Programmdateien: {0}. Sie laufen auf diesem PC als Programmcode mit deinen Rechten. Gleiche nur mit Servern ab, deren Besitzer du vertraust.","其中程序文件：{0} 个。它们会以你的权限在此电脑上运行。请只与你信任其所有者的服务器同步。"),
         ["Remove files the server does not have (backup in SptAuth-sync\\backup)"]=("Dateien entfernen, die der Server nicht hat (Sicherung in SptAuth-sync\\backup)","删除服务器上没有的文件（备份在 SptAuth-sync\\backup）"),
         ["Cancel"]=("Abbrechen","取消"),
         ["Play without sync"]=("Ohne Abgleich spielen","不同步直接游戏"),

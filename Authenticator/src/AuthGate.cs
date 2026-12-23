@@ -29,6 +29,7 @@ public sealed class AuthGate(
     AuthApi api,
     AuthStore store,
     ProfileActivityService activity,
+    PlayerActivity players,
     ISptLogger<AuthGate> logger
 ) : IHttpListener
 {
@@ -52,6 +53,18 @@ public sealed class AuthGate(
         "/singleplayer/bundles",
     };
     private const string BundleFilePrefix = "/files/bundle/";
+
+    // the server finds some routes anywhere inside a path; a real bundle name contains none of these
+    private static readonly string[] NotInBundleNames =
+        ["/client/", "/singleplayer/", "/launcher/", "/notifierserver", "/push/", "/fika/", "/raid/", "/files/"];
+
+    // everything else under /launcher/ is refused: those routes predate this mod's sign-in and name other profiles
+    private const string LauncherPrefix = "/launcher/";
+    private static readonly HashSet<string> LauncherSignedIn = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "/launcher/v2/mods",
+        "/launcher/v2/mod-pages",
+    };
 
     // original launcher routes that only check a username: replaced by /authenticator/v1
     private static readonly HashSet<string> Replaced = new(StringComparer.OrdinalIgnoreCase)
@@ -93,6 +106,13 @@ public sealed class AuthGate(
             return;
         }
         string path = context.Request.Path.Value ?? string.Empty;
+        // The server's router cuts a path at "?retry=" before it looks for the route, so an encoded question mark would
+        // run another route than the one checked here. A real query is not part of Path.
+        if (path.Contains('?'))
+        {
+            await Http.ErrorAsync(context, StatusCodes.Status400BadRequest, "invalid_path");
+            return;
+        }
         context.Request.Cookies.TryGetValue("PHPSESSID", out var cookie);
         bool loggedIn = sessions.TryResolve(cookie, ip, out var session, allowService: true);
 
@@ -112,6 +132,29 @@ public sealed class AuthGate(
             return;
         }
 
+        if (path.StartsWith(LauncherPrefix, StringComparison.OrdinalIgnoreCase)
+            && !Anonymous.Contains(path)
+            && !(loggedIn && LauncherSignedIn.Contains(path))
+            && !IsTrustedTool(context, path, ip))
+        {
+            await Http.ErrorAsync(context, loggedIn ? StatusCodes.Status403Forbidden : StatusCodes.Status401Unauthorized, loggedIn ? "route_not_allowed" : "not_logged_in");
+            return;
+        }
+        if (NotifierPath.Is(path))
+        {
+            // the server takes the profile from the path here, not from the session
+            string last = NotifierPath.LastSegment(path);
+            if (loggedIn && string.Equals(last, cookie, StringComparison.OrdinalIgnoreCase))
+            {
+                context.Request.Path = new PathString(path[..^last.Length] + session.ProfileId);
+            }
+            else if (loggedIn && !string.Equals(last, session.ProfileId, StringComparison.OrdinalIgnoreCase))
+            {
+                await Http.ErrorAsync(context, StatusCodes.Status403Forbidden, "route_not_allowed");
+                return;
+            }
+        }
+
         if (loggedIn)
         {
             await ForwardAsync(context, session, cookie!, cancellationToken);
@@ -122,7 +165,7 @@ public sealed class AuthGate(
             await spt.HandleAsync(MongoId.Empty(), context, cancellationToken);
             return;
         }
-        if ((ServiceHostAnonymous.Contains(path) || path.StartsWith(BundleFilePrefix, StringComparison.OrdinalIgnoreCase))
+        if ((ServiceHostAnonymous.Contains(path) || IsBundleFile(path))
             && sessions.IsServiceHost(ip))
         {
             await spt.HandleAsync(MongoId.Empty(), context, cancellationToken);
@@ -137,7 +180,7 @@ public sealed class AuthGate(
 
         // The lockout only covers requests that are refused anyway. A valid token (96 random bits, bound to its address)
         // and the public routes above keep working, so a misconfigured tool cannot lock out players on the same address.
-        string tokenKey = "token-ip:" + ip;
+        string tokenKey = "token-ip:" + Http.RateKey(ip);
         if (throttle.IsLocked(tokenKey, out int retry))
         {
             await Http.ErrorAsync(context, StatusCodes.Status429TooManyRequests, "too_many_attempts", retry);
@@ -145,13 +188,19 @@ public sealed class AuthGate(
         }
 
         // path and address only, never the cookie value
-        logger.Warning($"[Authenticator] Rejected (no valid sign-in): {path} from {ip}");
+        logger.Warning($"[Authenticator] Rejected (no valid sign-in): {Http.ForLog(path)} from {ip}");
         if (throttle.Fail(tokenKey, settings.Options.MaxInvalidTokensPerIp))
         {
             store.Audit("lockout", null, null, ip.ToString(), "invalid_tokens");
             logger.Warning($"[Authenticator] Too many requests without a valid sign-in from {ip}, locked for {settings.Options.LockoutMinutes} min");
         }
         await Http.ErrorAsync(context, StatusCodes.Status401Unauthorized, "not_logged_in");
+    }
+
+    private static bool IsBundleFile(string path)
+    {
+        return path.StartsWith(BundleFilePrefix, StringComparison.OrdinalIgnoreCase)
+            && !NotInBundleNames.Any(part => path.AsSpan(BundleFilePrefix.Length - 1).Contains(part, StringComparison.OrdinalIgnoreCase));
     }
 
     private bool IsTrustedTool(HttpContext context, string path, IPAddress ip)
@@ -167,6 +216,7 @@ public sealed class AuthGate(
     {
         var profileId = new MongoId(session.ProfileId);
         activity.SetActivityTimestamp(profileId);
+        players.Touch(session.ProfileId);
 
         // SptHttpListener answers with Set-Cookie: PHPSESSID=<session id>; the client must keep its token
         string fromServer = "PHPSESSID=" + session.ProfileId;
@@ -215,7 +265,7 @@ public sealed class AuthGate(
         await spt.SendResponseAsync(profileId, context.Request, context.Response, "{}", output, cancellationToken);
     }
 
-    private const string NotifierHook = "/notifierServer/getwebsocket/";
+    public const string NotifierHook = "/notifierServer/getwebsocket/";
 }
 
 /// <summary>
@@ -224,11 +274,22 @@ public sealed class AuthGate(
 /// (same rules as PHPSESSID) and translated to the profile ID the server expects. A bare profile ID is refused.
 /// Sockets whose path does not end in the session id (Fika-style, "Authorization: Basic base64(id:...)") are
 /// accepted when that header carries a valid token; the header is rewritten to the profile ID.
+/// Path and header always name the same session afterwards: SPT reads one of them, Fika the other.
 /// Other WebSockets (e.g. the web console) are left alone.
+/// An open socket is remembered with its token, so ending the session closes it.
 /// </summary>
 [Injectable(InjectionType.Singleton)]
-public sealed class WebSocketGuard(AuthSettings settings, Sessions sessions) : IStartupFilter
+public sealed class WebSocketGuard(AuthSettings settings, Sessions sessions, PlayerActivity players) : IStartupFilter
 {
+    // the server's own sockets take the profile from the path only
+    private static readonly string[] PathHooks =
+    [
+#if !SPT41
+        SessionRequestWebSocketHandler.HookUrl,
+#endif
+        AuthGate.NotifierHook,
+    ];
+
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
     {
         return app =>
@@ -247,23 +308,57 @@ public sealed class WebSocketGuard(AuthSettings settings, Sessions sessions) : I
                     if (IsAnonymousSocket(path))
                     {
                         // listed in AnonymousWebSockets (e.g. SAIN preset sync): passed on unchanged, no profile attached
+                        await nextMiddleware(context);
+                        return;
                     }
-                    else if (sessions.TryResolve(last, ip, out var session, allowService: true))
+
+                    bool usesPath = PathHooks.Any(h => (context.Request.Path.Value ?? "").Contains(h, StringComparison.OrdinalIgnoreCase));
+                    bool exactHook = PathHooks.Any(h => path == h + last);
+                    bool hasBasic = BasicAuth.TryRead(context.Request.Headers.Authorization, out var user, out var rest);
+                    string? token = null;
+                    if ((!usesPath || exactHook) && sessions.TryResolve(last, ip, out var session, allowService: true))
                     {
+                        token = last;
                         context.Request.Path = new PathString(path[..^last.Length] + session.ProfileId);
+                        if (hasBasic)
+                        {
+                            context.Request.Headers.Authorization = BasicAuth.Write(session.ProfileId, rest);
+                        }
+                        else
+                        {
+                            context.Request.Headers.Remove("Authorization");
+                        }
                     }
-                    else if (BasicAuth.TryRead(context.Request.Headers.Authorization, out var user, out var rest)
-                        && sessions.TryResolve(user, ip, out var headerSession, allowService: true))
+                    else if (!usesPath && hasBasic && sessions.TryResolve(user, ip, out session, allowService: true))
                     {
-                        context.Request.Headers.Authorization = BasicAuth.Write(headerSession.ProfileId, rest);
+                        token = user;
+                        context.Request.Headers.Authorization = BasicAuth.Write(session.ProfileId, rest);
                     }
                     else
                     {
                         context.RequestServices.GetService<ISptLogger<WebSocketGuard>>()?
-                            .Warning($"[Authenticator] WebSocket rejected (no valid sign-in): {path[..^last.Length]}… from {ip}");
+                            .Warning($"[Authenticator] WebSocket rejected (no valid sign-in): {Http.ForLog(path[..^last.Length])}… from {ip}");
                         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                         return;
                     }
+
+                    sessions.AttachSocket(session, context);
+                    try
+                    {
+                        // once more: the session may have been ended between the check and the registration
+                        if (!sessions.TryResolve(token, ip, out _, allowService: true))
+                        {
+                            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                            return;
+                        }
+                        players.Touch(session.ProfileId);
+                        await nextMiddleware(context);
+                    }
+                    finally
+                    {
+                        sessions.DetachSocket(session, context);
+                    }
+                    return;
                 }
                 await nextMiddleware(context);
             });

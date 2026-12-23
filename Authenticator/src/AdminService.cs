@@ -121,9 +121,12 @@ public sealed class AdminService(AuthSettings settings, AuthStore store, Session
             return (null, "service-bad-ip");
         }
         string name = string.IsNullOrWhiteSpace(label) ? "service" : label.Trim();
-        name = name.Length > 40 ? name[..40] : name;
+        name = SptAuth.Shared.ConsoleChannel.Clean(name.Length > 40 ? name[..40] : name);
 
-        string token = sessions.IssueService(account.ProfileId, name, ips);
+        if (sessions.IssueService(account.ProfileId, name, ips) is not { } token)
+        {
+            return (null, "failed");
+        }
         store.Audit("service_token_issued", account.ProfileId, account.Username, null, $"{via}: {admin}; {name}; {string.Join(",", ips)}");
         logger.Warning($"[Authenticator] {via} user '{admin}' issued service token '{name}' for '{account.Username}', valid from {string.Join(", ", ips)}.");
         return (token, null);

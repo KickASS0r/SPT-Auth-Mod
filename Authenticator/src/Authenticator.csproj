@@ -31,6 +31,9 @@
     <Reference Include="SPTarkov.Common" HintPath="$(SptRuntime)\SPTarkov.Common.dll" Private="false" />
     <Reference Include="SemanticVersioning" HintPath="$(SptRuntime)\SemanticVersioning.dll" Private="false" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Auth Server\ConsoleChannel.cs" Link="Shared\ConsoleChannel.cs" />
+  </ItemGroup>
   <Target Name="CheckMetadataVersion" BeforeTargets="CoreCompile">
     <PropertyGroup>
       <MetadataSource>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/Metadata.cs'))</MetadataSource>

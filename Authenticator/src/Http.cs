@@ -16,6 +16,25 @@ internal static class Http
         return ip is { IsIPv4MappedToIPv6: true } ? ip.MapToIPv4() : ip;
     }
 
+    /// <summary>Address for counting attempts: an IPv6 host can pick any address of its /64 network, so the network counts.</summary>
+    public static string RateKey(IPAddress ip)
+    {
+        if (ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6 || ip.IsIPv6LinkLocal || IPAddress.IsLoopback(ip))
+        {
+            return ip.ToString();
+        }
+        var bytes = ip.GetAddressBytes();
+        Array.Clear(bytes, 8, 8);
+        return new IPAddress(bytes) + "/64";
+    }
+
+    /// <summary>Text from a client for the server log: one line, no control characters, not endless.</summary>
+    public static string ForLog(string? text, int max = 120)
+    {
+        string clean = SptAuth.Shared.ConsoleChannel.Clean(text ?? "");
+        return clean.Length <= max ? clean : clean[..max] + "…";
+    }
+
     /// <summary>Reads a small plain JSON body; null when missing, too large or not a JSON object.</summary>
     public static async Task<JsonElement?> ReadJsonAsync(HttpContext context, int maxBytes, CancellationToken cancellationToken)
     {

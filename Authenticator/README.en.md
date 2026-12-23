@@ -103,7 +103,7 @@ Players download their profile in the SPT AUTH launcher, play on their own serve
 - **Undo:** the state before is in the profile history. No uploads are taken while the profile history is off.
 - **Checks:** profile ID, account and user name, same SPT line, duplicate names, whether the server can load the file. Uploads with items the server does not know always wait for approval.
 - **Not detectable:** whether a player edited the profile on their own PC.
-- **Console:** `uploads [on|off] [approval on|off]`, `approveupload <profile>`, `rejectupload <profile>`, `importprofile <file>`. `importprofile` takes a profile file from the server PC, also one of a new player; then issue a setup code with `setupcode <profile>`.
+- **Console:** `uploads [on|off] [approval on|off]`, `approveupload <profile> <#number>`, `rejectupload <profile> <#number>` (`uploads` shows the number, so the decision hits exactly the upload you looked at), `importprofile <file>`. `importprofile` takes a profile file from the server PC, also one of a new player; then issue a setup code with `setupcode <profile>`.
 - **Several servers:** every server needs the profile with the same ID. The first time, the owner of the second server brings it in with `importprofile`; after that the player can upload there. Nothing is synchronised by itself; the state uploaded last counts.
 
 ## Fika (SPT 4.1)

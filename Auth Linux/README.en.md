@@ -6,16 +6,16 @@ Runs the SPT server on a Linux machine without a screen: as a service that start
 
 - Linux x86_64 with systemd, e.g. Ubuntu, Debian, Fedora, openSUSE or Arch.
 - The folder `SPT_Runtime` of an SPT installation. It already contains SPT's Linux server (`SPT.Server.Linux`).
-- ASP.NET Core Runtime 10 and ICU. If they are missing, the install script offers to get them.
+- ASP.NET Core Runtime 10 (10.0.16 or later) and ICU. If they are missing, the install script offers to get them.
 - The matching package: `SPT.Auth.Linux-<version>.zip` for SPT 5.0, ending in `-SPT4.1` for SPT 4.1 from 4.1.6.
 
 ## Installation
 
-The SPT folder can be anywhere, e.g. in `/home/server/spt` or `/opt/spt`. The examples use `/home/server/spt`.
+Put the SPT folder in `/opt/spt`, as in the examples. The server then runs as its own user `sptauth`, and a hole in a mod affects only that user. `/home/<name>` works too, but the server then runs as `<name>` and shares its rights with everything that user owns, including the install script you later run as root.
 
-1. Stop the server on Windows and copy `SPT_Runtime` to `/home/server/spt/SPT_Runtime`. For a new installation unpack the archive from the [release page of SPT](https://github.com/SP-Tushonka/build/releases) into `/home/server/spt` instead. If players should get your client mods through the mod sync, also copy `BepInEx` to `/home/server/spt/BepInEx`. The game itself is not needed.
-2. Unpack the package into `/home/server/spt`: `sudo unzip -o SPT.Auth.Linux-<version>.zip -d /home/server/spt`
-3. Install: `sudo bash /home/server/spt/install-linux.sh`
+1. Stop the server on Windows and copy `SPT_Runtime` to `/opt/spt/SPT_Runtime`. For a new installation unpack the archive from the [release page of SPT](https://github.com/SP-Tushonka/build/releases) into `/opt/spt` instead. If players should get your client mods through the mod sync, also copy `BepInEx` to `/opt/spt/BepInEx`. The game itself is not needed.
+2. Unpack the package into `/opt/spt`: `sudo unzip -o SPT.Auth.Linux-<version>.zip -d /opt/spt`
+3. Install: `sudo bash /opt/spt/install-linux.sh`
 
 If your system has no `sudo` or your user may not use it, sign in as root with `su -` and leave out `sudo` in all commands.
 
@@ -42,9 +42,9 @@ With `--yes --open` it runs without questions, `--port 6970` sets the port, `--u
 
 Everything else goes to the server console, e.g. `sudo sptauth players`, `sudo sptauth msg all Hello`, `sudo sptauth setupcode Alice` or `sudo sptauth accounts`. `sudo sptauth help` lists everything.
 
-Players can take their profile along and upload it again: `sudo sptauth uploads` shows waiting uploads, `approveupload <profile>` and `rejectupload <profile>` decide, `uploads off` switches the function off completely.
+Players can take their profile along and upload it again: `sudo sptauth uploads` shows waiting uploads, `approveupload <profile> <number>` and `rejectupload <profile> <number>` decide, `uploads off` switches the function off completely.
 
-You can put a profile file in place yourself with `sudo sptauth importprofile /home/server/spt/<file>.json`, also one of a new player (then `sudo sptauth setupcode <name>`). Put it in the SPT folder for this: the server does not see `/tmp` or the rest of `/home`. The user the server runs as must be allowed to read it. Delete it afterwards.
+You can put a profile file in place yourself with `sudo sptauth importprofile /opt/spt/<file>.json`, also one of a new player (then `sudo sptauth setupcode <name>`). Put it in the SPT folder for this: the server does not see `/tmp` or the rest of `/home`. The user the server runs as must be allowed to read it. Delete it afterwards.
 
 ## Moving from a Windows PC
 
@@ -70,7 +70,7 @@ Keep the password protection on when the server can be reached from the internet
 - **Crashes:** The server restarts after 5 seconds, at most three times in 10 minutes.
 - **Daily restart:** Players get a message 10 minutes and 1 minute before. On SPT 5.0 it waits up to 30 minutes for running raids.
 - **Backups** are in `/var/backups/sptauth` and contain account data. Sign-ins of the web console and certificates are not included.
-- **Adding mods:** copy them to `/home/server/spt/SPT_Runtime/user/mods`, then `sudo sptauth restart`. Outside `/home` or after copying as root set the owner first, e.g. `sudo chown -R sptauth: /opt/spt/SPT_Runtime`.
+- **Adding mods:** copy them to `/opt/spt/SPT_Runtime/user/mods`, then `sudo sptauth restart`. Outside `/home` or after copying as root set the owner first, e.g. `sudo chown -R sptauth: /opt/spt/SPT_Runtime`.
 - **Updating:** unpack the new package over the SPT folder and run `install-linux.sh` again. Accounts and settings stay.
 - **Keeping .NET up to date:** If the script downloaded .NET itself, it is in `/usr/local/lib/sptauth/dotnet` and not updated by the system. For a newer version delete that folder and run the script again.
 - **More settings:** `/etc/sptauth/config.json` (`RestartWarnMinutes`, `BackupKeep`, `BackupFolder`).

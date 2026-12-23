@@ -68,7 +68,9 @@ public partial class MainWindow
     private void OnSyncEvent(JsonElement e)
     {
         string Str(string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-        double Num(string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+        double Num(string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number
+            && v.TryGetDouble(out var n) && double.IsFinite(n) ? Math.Clamp(n, 0, 1e15) : 0;
+        if (e.ValueKind != JsonValueKind.Object) return;
         string id = Str("id");
         if (id.Length == 0) return;
         string state = Str("state");
@@ -80,8 +82,8 @@ public partial class MainWindow
             SyncOverlayList.Children.Add(view.Card);
         }
         view.Name = Str("name"); view.Ip = Str("ip"); view.Profile = Str("profile"); view.File = Str("file"); view.State = state;
-        view.Files = (int)Num("files"); view.Bytes = (long)Num("bytes");
-        view.SentFiles = (int)Num("sentFiles"); view.SentBytes = (long)Num("sentBytes");
+        view.Files = (int)Math.Min(int.MaxValue, Num("files")); view.Bytes = (long)Num("bytes");
+        view.SentFiles = (int)Math.Min(int.MaxValue, Num("sentFiles")); view.SentBytes = (long)Num("sentBytes");
         view.Rate = Num("rate"); view.Seconds = Num("seconds");
         view.Ended = state is "done" or "cancel" or "failed" ? DateTime.Now : null;
         if (state == "start") SyncOverlay.IsVisible = true; // a new sync always shows the card, even after it was closed
@@ -114,8 +116,8 @@ public partial class MainWindow
         string stats = SyncRules.FormatBytes(v.SentBytes) + " / " + SyncRules.FormatBytes(v.Bytes) + "  ·  " + Text.F("syncFiles", v.SentFiles, v.Files);
         if (v.Ended is null && v.Rate > 0)
         {
-            var left = TimeSpan.FromSeconds(Math.Max(0, (v.Bytes - v.SentBytes) / v.Rate));
-            stats += "  ·  " + SyncRules.FormatBytes((long)v.Rate) + "/s  ·  " + Text.F("syncLeft", left.TotalHours >= 1 ? left.ToString(@"h\:mm\:ss") : left.ToString(@"m\:ss"));
+            stats += "  ·  " + SyncRules.FormatBytes((long)v.Rate) + "/s";
+            if (SyncRules.TimeLeft(v.Bytes - v.SentBytes, v.Rate) is { } left) stats += "  ·  " + Text.F("syncLeft", left);
         }
         v.Stats.Text = stats;
     }

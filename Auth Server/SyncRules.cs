@@ -1,5 +1,6 @@
 // Shared between SptAuth.Server, SPT AUTH (launcher) and SPT AUTH Host: one set of rules decides what is handed out,
 // what a client keeps and what it removes. No dependency beyond the BCL, so the file can be linked into every project.
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -111,7 +112,8 @@ public sealed class SyncPlan
 {
     public List<SyncFile> Download { get; } = [];
     public List<string> Remove { get; } = [];
-    public long DownloadBytes => Download.Sum(f => f.Size);
+    // a server can claim any size: no overflow
+    public long DownloadBytes => Download.Aggregate(0L, (sum, f) => f.Size > long.MaxValue - sum ? long.MaxValue : sum + f.Size);
     public bool Empty => Download.Count == 0 && Remove.Count == 0;
 }
 
@@ -138,7 +140,8 @@ public static class SyncRules
         p = p.Trim('/');
         if (p.Length == 0 || p.Length > 400 || p.Contains(':') || p.StartsWith('~')) return null;
         foreach (char c in p)
-            if (c < 32 || c is '<' or '>' or '"' or '|' or '?' or '*') return null;
+            if (char.GetUnicodeCategory(c) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+                || c is '<' or '>' or '"' or '|' or '?' or '*') return null;
         foreach (var segment in p.Split('/'))
             if (segment is "" or "." or ".." || segment.EndsWith('.') || segment.EndsWith(' ')) return null;
         return p;
@@ -207,7 +210,8 @@ public static class SyncRules
         lock (Compiled)
         {
             if (Compiled.TryGetValue(raw, out var known)) return known;
-            string p = raw.Replace('\\', '/').Trim();
+            // the patterns can come from a server: linear matching, and nothing longer than a path can be
+            string p = raw.Length > 400 ? "<" : raw.Replace('\\', '/').Trim();
             int hash = p.IndexOf(" #", StringComparison.Ordinal);
             if (hash >= 0) p = p[..hash].Trim();
             p = p.Trim('/');
@@ -228,7 +232,7 @@ public static class SyncRules
                 else sb.Append(Regex.Escape(c.ToString()));
             }
             sb.Append('$');
-            var regex = new Regex(sb.ToString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            var regex = new Regex(sb.ToString(), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
             Compiled[raw] = regex;
             return regex;
         }
@@ -310,11 +314,13 @@ public static class SyncRules
     {
         var plan = new SyncPlan();
         var folders = SyncFolders(manifest.Paths);
+        // the core of SPT stays out of reach even when the server does not say so
+        List<string> keep = [.. manifest.Keep, .. CorePatterns];
         var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in manifest.Files)
         {
             var relative = FileInFolders(file.Path, folders);
-            if (relative is null || file.Size < 0 || file.Hash.Length != 64 || Matches(relative, manifest.Keep)) continue;
+            if (relative is null || file.Size < 0 || file.Hash.Length != 64 || Matches(relative, keep)) continue;
             wanted.Add(relative);
             var full = SafeCombine(root, relative);
             if (full is null) continue;
@@ -325,10 +331,25 @@ public static class SyncRules
         foreach (var folder in folders)
         foreach (var (relative, _) in Enumerate(root, folder))
         {
-            if (wanted.Contains(relative) || Matches(relative, manifest.Keep)) continue;
+            if (wanted.Contains(relative) || Matches(relative, keep)) continue;
             if (Matches(relative, manifest.Remove) || manifest.DeleteRemoved) plan.Remove.Add(relative);
         }
         return plan;
+    }
+
+    private static readonly HashSet<string> CodeExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".dll", ".exe", ".so", ".dylib", ".sys", ".com", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".sh", ".py", ".lua", ".msi", ".jar" };
+
+    /// <summary>Files that run as a program or are loaded by one.</summary>
+    public static bool IsCode(string path) => CodeExtensions.Contains(Path.GetExtension(path));
+
+    /// <summary>Remaining time as m:ss or h:mm:ss; null when there is none worth showing (no rate, 100 hours or more).</summary>
+    public static string? TimeLeft(double bytes, double rate)
+    {
+        double seconds = Math.Max(0, bytes) / rate;
+        if (!double.IsFinite(seconds) || seconds < 0 || seconds >= 360000) return null;
+        var left = TimeSpan.FromSeconds(seconds);
+        return left.TotalHours >= 1 ? $"{(int)left.TotalHours}:{left:mm\\:ss}" : left.ToString(@"m\:ss");
     }
 
     public static string FormatBytes(long bytes)

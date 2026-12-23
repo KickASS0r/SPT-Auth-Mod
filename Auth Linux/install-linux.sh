@@ -21,6 +21,12 @@ Usage: sudo bash install-linux.sh [options]
   --uninstall   remove service and command; SPT, profiles and backups stay
 TEXT
 }
+WORK='' RESUME=0
+leave() { # also after an error: no leftovers, and a service that ran before runs again
+    if [ -n "$WORK" ]; then rm -rf "$WORK"; fi
+    if [ "$RESUME" = 1 ]; then systemctl start sptauth || true; fi
+}
+trap leave EXIT
 fail() { echo "ERROR: $*" >&2; exit 1; }
 ask() { # question; true for yes
     [ "$YES" = 1 ] && return 0
@@ -102,28 +108,38 @@ fi
 if [ -z "$DOTNET" ] && has_runtime "$LIB/dotnet"; then DOTNET="$LIB/dotnet"; fi
 if [ -z "$DOTNET" ]; then
     ask "The server needs the ASP.NET Core Runtime 10. Download it from Microsoft into $LIB/dotnet?" || fail ".NET 10 is needed."
-    work="$(mktemp -d)"
-    trap 'rm -rf "$work"' EXIT
-    curl -fsSL --proto '=https' https://dot.net/v1/dotnet-install.sh -o "$work/dotnet-install.sh"
-    bash "$work/dotnet-install.sh" --channel 10.0 --runtime aspnetcore --install-dir "$LIB/dotnet" --no-path
+    WORK="$(mktemp -d)"
+    curl -fsSL --proto '=https' https://dot.net/v1/dotnet-install.sh -o "$WORK/dotnet-install.sh"
+    bash "$WORK/dotnet-install.sh" --channel 10.0 --runtime aspnetcore --install-dir "$LIB/dotnet" --no-path
     has_runtime "$LIB/dotnet" || fail "The .NET runtime does not start."
     DOTNET="$LIB/dotnet"
 fi
 echo ".NET: $DOTNET"
 echo "The server runs as user $ACCOUNT from $ROOT"
 
+# the service stops first: nothing it runs may change files while root works with them
+UPDATE=0
+if [ -f "$UNIT" ]; then
+    UPDATE=1
+    if systemctl is-active --quiet sptauth; then RESUME=1; fi
+    systemctl stop sptauth
+fi
+if pgrep -f 'SPT\.Server\.Linux' >/dev/null; then fail "An SPT server is still running, please stop it first."; fi
+
+# Outside /home the service has its own user. Files of the installer that this user can change do not run as root.
+if [ "$ACCOUNT" = sptauth ] && id sptauth >/dev/null 2>&1; then
+    for path in "$ROOT" "$ROOT/install-linux.sh" "$ROOT/sptauth-linux" "$ROOT/sptauth-linux/SPT.Auth.Linux" "$ROOT/sptauth-linux/sptauth.service"; do
+        if [ -L "$path" ] || runuser -u sptauth -- test -w "$path"; then
+            fail "$path can be changed by the user sptauth. Make it belong to root (sudo chown root:root $path), delete $ROOT/sptauth-linux and unpack the package again."
+        fi
+    done
+fi
+
 # the package must fit the server (4.1 or 5.0)
 chmod 0755 "$ROOT/sptauth-linux/SPT.Auth.Linux"
 DOTNET_ROOT="$DOTNET" "$ROOT/sptauth-linux/SPT.Auth.Linux" check "$RUNTIME"
 
 # ---------- install ----------
-
-UPDATE=0
-if [ -f "$UNIT" ]; then
-    UPDATE=1
-    systemctl stop sptauth
-fi
-if pgrep -f 'SPT\.Server\.Linux' >/dev/null; then fail "An SPT server is still running, please stop it first."; fi
 
 if ! id "$ACCOUNT" >/dev/null 2>&1; then # only ever the user sptauth
     useradd --system --user-group --no-create-home --home-dir /var/lib/sptauth --shell "$(command -v nologin || echo /bin/false)" "$ACCOUNT"
@@ -155,7 +171,9 @@ install -d -m 0700 -o "$ACCOUNT" -g "$GROUP" /var/backups/sptauth
 chown -R root:root "$ROOT/sptauth-linux" "$ROOT/install-linux.sh"
 chown -R "$ACCOUNT:$GROUP" "$RUNTIME"
 if [ -d "$ROOT/BepInEx" ]; then chown -R "$ACCOUNT:$GROUP" "$ROOT/BepInEx"; fi
-chmod 0755 "$RUNTIME/SPT.Server.Linux"
+# as the service user: root would follow a link to any file of the system
+[ ! -L "$RUNTIME/SPT.Server.Linux" ] || fail "$RUNTIME/SPT.Server.Linux is a link, please delete it and unpack SPT again."
+runuser -u "$ACCOUNT" -- chmod 0755 "$RUNTIME/SPT.Server.Linux"
 runuser -u "$ACCOUNT" -- test -r "$RUNTIME/SPT.Server.Linux.dll" || fail "The user $ACCOUNT cannot read $RUNTIME, check the rights of the folders above it."
 
 if [ "$OPEN" = 0 ] && [ "$UPDATE" = 0 ] && [ "$YES" = 0 ] && ask "Allow other computers to connect?"; then OPEN=1; fi
@@ -165,6 +183,7 @@ fi
 
 systemctl daemon-reload
 systemctl enable sptauth
+RESUME=0
 systemctl restart sptauth
 cat <<'TEXT'
 

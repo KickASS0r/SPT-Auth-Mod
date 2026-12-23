@@ -198,18 +198,18 @@ public partial class MainWindow
                 RenderPlayers();
                 return;
             }
-            _players = list.EnumerateArray().Select(p => new Player(
+            _players = list.EnumerateArray().Where(p => p.ValueKind == JsonValueKind.Object && IsId(Str(p, "id"))).Select(p => new Player(
                 Str(p, "id"), Str(p, "nickname"), Str(p, "account"),
-                p.TryGetProperty("level", out var level) && level.ValueKind == JsonValueKind.Number ? level.GetInt32() : null,
+                p.TryGetProperty("level", out var level) && level.ValueKind == JsonValueKind.Number && level.TryGetInt32(out var n) ? n : null,
                 Str(p, "side"), Str(p, "state"))).ToList();
 
             _accounts = [];
             if (HasAuthenticator && await Query("accounts --json", "accounts") is { } accounts
-                && accounts.TryGetProperty("accounts", out var rows) && rows.ValueKind == JsonValueKind.Array)
+                && accounts.ValueKind == JsonValueKind.Object && accounts.TryGetProperty("accounts", out var rows) && rows.ValueKind == JsonValueKind.Array)
             {
-                foreach (var a in rows.EnumerateArray())
+                foreach (var a in rows.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.Object))
                     _accounts[Str(a, "id")] = new Account(Bool(a, "password"), Bool(a, "blocked"),
-                        a.TryGetProperty("sessions", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetInt32() : 0,
+                        a.TryGetProperty("sessions", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt32(out var c) ? c : 0,
                         Opt(a, "setupCodeUntil"), Opt(a, "lastSignIn"));
             }
             await LoadUploads();
@@ -224,7 +224,8 @@ public partial class MainWindow
         }
     }
 
-    private static string Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+    private static bool IsId(string id) => id.Length == 24 && id.All(char.IsAsciiHexDigit);
+    private static string Str(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
     private static string? Opt(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
     private static bool Bool(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
 

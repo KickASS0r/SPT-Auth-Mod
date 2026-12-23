@@ -21,8 +21,8 @@ public sealed class ProfileHistoryConsoleCommandProvider(ProfileHistory history,
         "snapshot|<profile|all>|Store a copy of a profile now",
         "rollback|<profile> <copy>|Put a stored copy back (player must be offline; the current state is stored first)",
         "uploads|[on|off] [approval on|off] [--json]|Uploaded profiles that wait for you; off = players can neither download nor upload their profile",
-        "approveupload|<profile>|Put the uploaded profile of a player in place (waits until they are offline)",
-        "rejectupload|<profile>|Refuse the uploaded profile of a player",
+        "approveupload|<profile> <#number>|Put the uploaded profile of a player in place (waits until they are offline); number as shown by \"uploads\"",
+        "rejectupload|<profile> <#number>|Refuse the uploaded profile of a player",
         "importprofile|<file>|Put a profile file on this PC in place, also of a new player",
     ];
 
@@ -205,7 +205,7 @@ public sealed class ProfileHistoryConsoleCommandProvider(ProfileHistory history,
         foreach (var u in open)
         {
             var now = uploads.Current(u.ProfileId);
-            text.Append(CultureInfo.InvariantCulture, $"\n  {uploads.NameOf(u.ProfileId)}  {u.TimeUtc.ToLocalTime():yyyy-MM-dd HH:mm}  {(u.State == "approved" ? "approved, waits until the player is offline" : "waiting for approval")}");
+            text.Append(CultureInfo.InvariantCulture, $"\n  #{u.Id}  {uploads.NameOf(u.ProfileId)}  {u.TimeUtc.ToLocalTime():yyyy-MM-dd HH:mm}  {(u.State == "approved" ? "approved, waits until the player is offline" : "waiting for approval")}");
             text.Append(CultureInfo.InvariantCulture, $"\n    level {now?.Level} -> {u.Level}, items {now?.Items} -> {u.Items}, roubles {now?.Roubles:N0} -> {u.Roubles:N0}");
             if (u.UnknownItems > 0)
             {
@@ -216,16 +216,22 @@ public sealed class ProfileHistoryConsoleCommandProvider(ProfileHistory history,
                 text.Append($"\n    {ProfileUploads.Explain(u.Note)}");
             }
         }
-        return text.Append("\napproveupload <profile> or rejectupload <profile>").ToString();
+        return text.Append("\napproveupload <profile> <#number> or rejectupload <profile> <#number>").ToString();
     }
 
     private const string Console = "console";
 
-    private async Task<string> Decide(string key, bool approve)
+    /// <summary>
+    /// The number is required: a player can replace an upload at any time, and the decision only counts for the one the
+    /// owner has seen.
+    /// </summary>
+    private async Task<string> Decide(string args, bool approve)
     {
-        if (key.Length == 0)
+        int split = args.LastIndexOf(' ');
+        string key = split < 0 ? "" : args[..split].Trim();
+        if (key.Length == 0 || !long.TryParse(args[(split + 1)..].TrimStart('#'), NumberStyles.None, CultureInfo.InvariantCulture, out var number))
         {
-            return $"Usage: {(approve ? "approveupload" : "rejectupload")} <profile>";
+            return $"Usage: {(approve ? "approveupload" : "rejectupload")} <profile> <#number>   (numbers: uploads)";
         }
         if (Find(key) is not { } id)
         {
@@ -235,6 +241,10 @@ public sealed class ProfileHistoryConsoleCommandProvider(ProfileHistory history,
         if (uploads.OpenOf(id) is not { } open)
         {
             return $"No upload of {name} is waiting.";
+        }
+        if (open.Id != number)
+        {
+            return $"Upload #{number} of {name} is no longer waiting, the current one is #{open.Id}. Look at it first (uploads).";
         }
         if (!approve)
         {

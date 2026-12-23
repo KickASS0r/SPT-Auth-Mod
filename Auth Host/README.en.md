@@ -1,6 +1,6 @@
 # SPT AUTH Host
 
-Runs `SPT.Server.exe` in the SPT AUTH window style: live console with colours, filter and search, start, stop with save, restart, command line, list of installed mods as in the launcher (server and client, with version and search), "SIC" button opens the server's web console in the browser, players view with message, profile history and account actions, notification area and start with Windows, scheduled daily restart, desktop message on crash, RAM/CPU, trust the certificate for the SIC, update hint, headless clients for Fika, full backups with restore, mod diagnosis and support package. Deutsch: [README.md](README.md).
+Runs `SPT.Server.exe` in the SPT AUTH window style: live console with colours, filter and search, start, stop with save, restart, command line, list of installed mods as in the launcher (server and client, with version and search), "SIC" button opens the server's web console in the browser, players view with message, profile history and account actions, notification area and start with Windows, scheduled daily restart, desktop message on crash, RAM/CPU, update hint, headless clients for Fika, full backups with restore, mod diagnosis and support package. Deutsch: [README.md](README.md).
 
 ![SPT AUTH Host](showcase/host-01-console.png)
 
@@ -18,7 +18,7 @@ Do not extract the archive directly into SPT_Runtime.
 
 REQUIREMENTS
 
-- Windows x64 and the .NET 10 x64 runtime.
+- Windows x64 and the .NET 10 x64 runtime, 10.0.16 or later (older ones have known security holes).
 - SPT 5.0: SPT.Auth.Host-<Version>.zip. SPT 4.1 from 4.1.6: SPT.Auth.Host-<Version>-SPT4.1.zip.
 - The included server mod user/mods/SptAuth.Server reads the commands and stops the server cleanly.
   Without it there are no commands, and the server can only be ended by force.
@@ -62,7 +62,8 @@ Taking profiles along (Authenticator, uploads only with password protection):
   uploads                 show waiting profile uploads and the switches
   uploads on|off          switch the whole function on or off (download and upload)
   uploads approval on|off uploads need your approval (default on)
-  approveupload <profile> approve an upload, rejectupload <profile> refuses it
+  approveupload <profile> <#number>  approve an upload, rejectupload <profile> <#number> refuses it;
+                          uploads shows the number
   importprofile <file>    take a profile file from the server PC, also of new players
 
 Accounts (Authenticator, only with password protection):
@@ -118,10 +119,10 @@ SETTINGS (gear)
   starts in the notification area and starts the server. Switching it off removes the value.
 - Restart daily at HH:MM: X minutes and 1 minute before, all players get a message (English), then the host
   saves and restarts the server. While a raid runs (detectable on 5.0 only) it waits 5 minutes, at most 6 times.
-- Certificate for the SIC: "Trust" adds user\certs\server.crt to "Trusted Root Certification Authorities"
-  of your Windows user (Windows asks once). The browser then opens https://127.0.0.1 and https://localhost
-  without a warning; the LAN address still warns. Windows then trusts everything signed with
-  user\certs\server.key: never give that file away, and use "Remove trust" before you delete the SPT install.
+- Certificate for the SIC: the browser warns on first use because the server issues its own certificate.
+  Up to 1.10.1 the host could add it to the certificates Windows trusts. 1.10.2 dropped that, because Windows
+  then trusts everything signed with user\certs\server.key. If you used it before, the host shows
+  "Remove trust". Please click it once.
 - Updates: "Check now" compares host, launcher and Gift Code Lock with the releases on GitHub;
   optionally also when the host opens. Without a click or the checkbox the host contacts nobody.
   If the repository is private, it says the check is not possible.
@@ -232,8 +233,8 @@ Mod sync hands out files only to clients that sign in to your server.
 
 UNINSTALL
 
-1. In the settings switch off "Start with Windows" and choose "Remove trust" for the certificate, if you used
-   them. Both are stored outside the SPT folder.
+1. In the settings switch off "Start with Windows" and choose "Remove trust" for the certificate, if the
+   host offers it. Both are stored outside the SPT folder.
 2. Close the server, the headless clients and the host (also in the notification area).
 3. In SPT_Runtime delete SPT.Auth.Host.exe and all files whose names start with "SptAuthHost" or
    "SptAuth-support".

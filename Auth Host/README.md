@@ -1,6 +1,6 @@
 # SPT AUTH Host
 
-Startet `SPT.Server.exe` im Fensterdesign von SPT AUTH: Live-Konsole mit Farben, Filter und Suche, Start, Beenden mit Speichern, Neustart, Befehlszeile, Liste der installierten Mods wie im Launcher (Server und Client, mit Version und Suche), Button „SIC“ öffnet die Webkonsole des Servers im Browser, Spieler-Ansicht mit Nachricht, Profilverlauf und Kontoaktionen, Infobereich und Start mit Windows, geplanter täglicher Neustart, Desktop-Meldung bei Absturz, RAM/CPU, Zertifikat für die SIC vertrauen, Update-Hinweis, Headless-Clients für Fika, Komplettsicherung mit Wiederherstellen, Mod-Diagnose und Diagnosepaket. English: [README.en.md](README.en.md).
+Startet `SPT.Server.exe` im Fensterdesign von SPT AUTH: Live-Konsole mit Farben, Filter und Suche, Start, Beenden mit Speichern, Neustart, Befehlszeile, Liste der installierten Mods wie im Launcher (Server und Client, mit Version und Suche), Button „SIC“ öffnet die Webkonsole des Servers im Browser, Spieler-Ansicht mit Nachricht, Profilverlauf und Kontoaktionen, Infobereich und Start mit Windows, geplanter täglicher Neustart, Desktop-Meldung bei Absturz, RAM/CPU, Update-Hinweis, Headless-Clients für Fika, Komplettsicherung mit Wiederherstellen, Mod-Diagnose und Diagnosepaket. English: [README.en.md](README.en.md).
 
 ![SPT AUTH Host](showcase/host-01-console.png)
 
@@ -18,7 +18,7 @@ Das Archiv nicht direkt in SPT_Runtime entpacken.
 
 VORAUSSETZUNGEN
 
-- Windows x64 und .NET 10 x64 Runtime.
+- Windows x64 und .NET 10 x64 Runtime, mindestens 10.0.16 (ältere haben bekannte Sicherheitslücken).
 - SPT 5.0: SPT.Auth.Host-<Version>.zip. SPT 4.1 ab 4.1.6: SPT.Auth.Host-<Version>-SPT4.1.zip.
 - Der mitgelieferte Server-Mod user/mods/SptAuth.Server liest die Befehle und beendet den Server
   sauber. Ohne ihn gibt es keine Befehle, und der Server lässt sich nur erzwungen beenden.
@@ -62,7 +62,8 @@ Profile mitnehmen (Authenticator, Hochladen nur mit Passwortschutz):
   uploads                 wartende Profil-Uploads und Schalter zeigen
   uploads on|off          Funktion ganz ein- oder ausschalten (Herunterladen und Hochladen)
   uploads approval on|off Uploads brauchen deine Freigabe (Standard an)
-  approveupload <profil>  Upload freigeben, rejectupload <profil> ablehnen
+  approveupload <profil> <#nummer>  Upload freigeben, rejectupload <profil> <#nummer> ablehnen;
+                          die Nummer steht in uploads
   importprofile <datei>   Profildatei vom Server-PC übernehmen, auch von neuen Spielern
 
 Konten (Authenticator, nur mit Passwortschutz):
@@ -119,11 +120,10 @@ EINSTELLUNGEN (Zahnrad)
 - Täglich neu starten um HH:MM: X Minuten vorher und 1 Minute vorher bekommen alle Spieler eine
   Nachricht (englisch), dann speichert und startet der Host den Server neu. Läuft ein Raid (nur 5.0
   erkennbar), wartet er 5 Minuten, höchstens 6-mal.
-- Zertifikat für die SIC: "Vertrauen" nimmt user\certs\server.crt in die vertrauenswürdigen
-  Stammzertifizierungsstellen deines Windows-Benutzers auf (Windows fragt einmal nach). Danach öffnet der
-  Browser https://127.0.0.1 und https://localhost ohne Warnung, über die LAN-Adresse bleibt sie.
-  Windows vertraut dann allem, was mit user\certs\server.key signiert ist: diese Datei nie weitergeben
-  und das Vertrauen entfernen ("Vertrauen entfernen"), bevor du die SPT-Installation löschst.
+- Zertifikat für die SIC: Der Browser warnt beim ersten Öffnen, weil der Server sein Zertifikat selbst
+  ausstellt. Bis 1.10.1 konnte der Host es unter Windows als vertrauenswürdig eintragen. Das gibt es seit
+  1.10.2 nicht mehr, weil Windows damit allem vertraut, was mit user\certs\server.key signiert ist. Hast du
+  es früher benutzt, zeigt der Host "Vertrauen entfernen". Bitte einmal anklicken.
 - Updates: "Jetzt prüfen" vergleicht Host, Launcher und Gift Code Lock mit den Releases
   auf GitHub; auf Wunsch auch beim Öffnen. Ohne Klick oder Haken nimmt der Host keinen Kontakt auf.
   Ist das Repository privat, meldet er "Prüfen nicht möglich".
@@ -236,7 +236,7 @@ Der Mod-Abgleich gibt Dateien nur an Clients aus, die sich an deinem Server anme
 DEINSTALLATION
 
 1. In den Einstellungen "Mit Windows starten" ausschalten und beim Zertifikat "Vertrauen entfernen" wählen,
-   falls du beides benutzt hast. Beides liegt außerhalb des SPT-Ordners.
+   falls der Host das anbietet. Beides liegt außerhalb des SPT-Ordners.
 2. Server, Headless-Clients und Host beenden (auch im Infobereich).
 3. In SPT_Runtime löschen: SPT.Auth.Host.exe und alle Dateien, die mit "SptAuthHost"
    oder "SptAuth-support" beginnen.

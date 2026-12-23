@@ -1,3 +1,4 @@
+using SptAuth.Shared;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -143,7 +144,7 @@ public sealed partial class ProfileUploads(
         // SPT AUTH Host shows this as a message; a plain console window only gets the log line above
         if (Console.IsOutputRedirected)
         {
-            Console.WriteLine("[Console] @json upload " + JsonSerializer.Serialize(new { id, user = username }));
+            ConsoleChannel.WriteLine("@json upload " + JsonSerializer.Serialize(new { id, user = username }));
         }
     }
 

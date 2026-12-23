@@ -1130,9 +1130,20 @@
           <TextBlock x:Name="SyncTitle" FontSize="25" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" TextWrapping="Wrap"/>
           <TextBlock x:Name="SyncSummary" FontSize="15" Foreground="{DynamicResource T.Text}" TextWrapping="Wrap"/>
           <Border x:Name="SyncListBox" BorderBrush="{DynamicResource T.Line}" BorderThickness="1" Background="{DynamicResource T.Field}" Padding="12,8" MaxHeight="210">
-            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-              <SelectableTextBlock x:Name="SyncList" FontSize="13" LineHeight="19" TextWrapping="Wrap" Foreground="{DynamicResource T.Text}"/>
-            </ScrollViewer>
+            <!-- a list, not one text: it shows every file, however many there are -->
+            <ListBox x:Name="SyncList" Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem">
+                  <Setter Property="Padding" Value="0,1"/>
+                  <Setter Property="MinHeight" Value="0"/>
+                </Style>
+              </ListBox.Styles>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Text="{Binding}" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource T.Text}"/>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
           </Border>
           <CheckBox x:Name="SyncRemove" IsChecked="True" Foreground="{DynamicResource T.Text}"/>
           <StackPanel x:Name="SyncProgressBox" Spacing="8" IsVisible="False">

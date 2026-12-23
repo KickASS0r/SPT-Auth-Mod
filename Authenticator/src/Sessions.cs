@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.Http;
 using SPTarkov.DI.Annotations;
 
 namespace Authenticator;
@@ -46,6 +47,10 @@ public sealed class Sessions
 {
     private readonly ConcurrentDictionary<string, SessionState> _byHash = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ServiceToken> _services = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<HttpContext>> _sockets = new(StringComparer.Ordinal);
+    // Issuing and ending sessions exclude each other, so nothing is issued for an account that is being blocked or whose
+    // password is being changed. Order of locks: this one, then the store's.
+    private readonly Lock _change = new();
     private readonly AuthStore _store;
     private readonly AuthSettings _settings;
     private int _loaded;
@@ -81,13 +86,24 @@ public sealed class Sessions
         }
     }
 
-    public string Issue(string profileId, IPAddress ip)
+    /// <summary>
+    /// New session, or null when the account was blocked, removed or got another password since it was checked
+    /// (<paramref name="checkedHash"/> is the password hash the sign-in was checked against).
+    /// </summary>
+    public string? TryIssue(string profileId, string checkedHash, IPAddress ip)
     {
         string token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
-        var now = DateTime.UtcNow;
-        var state = new SessionState(Hash(token), profileId, ip.ToString(), now, now);
-        _store.InsertSession(new StoredSession(state.TokenHash, profileId, state.Ip, now, now));
-        _byHash[state.TokenHash] = state;
+        lock (_change)
+        {
+            if (_store.GetAccount(profileId) is not { Disabled: false } account || account.PasswordHash != checkedHash)
+            {
+                return null;
+            }
+            var now = DateTime.UtcNow;
+            var state = new SessionState(Hash(token), profileId, ip.ToString(), now, now);
+            _store.InsertSession(new StoredSession(state.TokenHash, profileId, state.Ip, now, now));
+            _byHash[state.TokenHash] = state;
+        }
         return token;
     }
 
@@ -154,14 +170,24 @@ public sealed class Sessions
         return true;
     }
 
-    /// <summary>New service token; returns the token, which is shown once and stored only as its hash.</summary>
-    public string IssueService(string profileId, string label, IReadOnlyList<string> allowedIps)
+    /// <summary>
+    /// New service token; returns the token, which is shown once and stored only as its hash. Null when the account is
+    /// blocked or gone.
+    /// </summary>
+    public string? IssueService(string profileId, string label, IReadOnlyList<string> allowedIps)
     {
         string token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
-        var now = DateTime.UtcNow;
-        var service = new ServiceToken(Hash(token), profileId, label, allowedIps, now, null);
-        _store.InsertServiceToken(new StoredServiceToken(service.TokenHash, profileId, label, string.Join(",", allowedIps), now, null));
-        _services[service.TokenHash] = service;
+        lock (_change)
+        {
+            if (_store.GetAccount(profileId) is not { Disabled: false })
+            {
+                return null;
+            }
+            var now = DateTime.UtcNow;
+            var service = new ServiceToken(Hash(token), profileId, label, allowedIps, now, null);
+            _store.InsertServiceToken(new StoredServiceToken(service.TokenHash, profileId, label, string.Join(",", allowedIps), now, null));
+            _services[service.TokenHash] = service;
+        }
         return token;
     }
 
@@ -183,17 +209,29 @@ public sealed class Sessions
 
     public ServiceToken? RevokeService(string tokenHash)
     {
-        _store.DeleteServiceToken(tokenHash);
-        return _services.TryRemove(tokenHash, out var removed) ? removed : null;
+        ServiceToken? removed;
+        lock (_change)
+        {
+            _store.DeleteServiceToken(tokenHash);
+            _services.TryRemove(tokenHash, out removed);
+        }
+        CloseSockets([tokenHash]);
+        return removed;
     }
 
     public void RevokeServicesOf(string profileId)
     {
-        foreach (var service in _services.Values.Where(s => s.ProfileId == profileId).ToList())
+        List<string> ended;
+        lock (_change)
         {
-            _services.TryRemove(service.TokenHash, out _);
+            ended = _services.Values.Where(s => s.ProfileId == profileId).Select(s => s.TokenHash).ToList();
+            foreach (var hash in ended)
+            {
+                _services.TryRemove(hash, out _);
+            }
+            _store.DeleteServiceTokensOf(profileId);
         }
-        _store.DeleteServiceTokensOf(profileId);
+        CloseSockets(ended);
     }
 
     private static List<string> SplitIps(string value)
@@ -227,17 +265,100 @@ public sealed class Sessions
     public void RevokeAll(string profileId, string? exceptToken = null)
     {
         string? keep = exceptToken is null ? null : Hash(exceptToken);
-        foreach (var state in _byHash.Values.Where(s => s.ProfileId == profileId && s.TokenHash != keep).ToList())
+        List<string> ended;
+        lock (_change)
         {
-            _byHash.TryRemove(state.TokenHash, out _);
+            ended = _byHash.Values.Where(s => s.ProfileId == profileId && s.TokenHash != keep).Select(s => s.TokenHash).ToList();
+            foreach (var hash in ended)
+            {
+                _byHash.TryRemove(hash, out _);
+            }
+            _store.DeleteSessionsOf(profileId, keep);
         }
-        _store.DeleteSessionsOf(profileId, keep);
+        CloseSockets(ended);
     }
 
     private void Remove(string tokenHash)
     {
-        _byHash.TryRemove(tokenHash, out _);
-        _store.DeleteSession(tokenHash);
+        lock (_change)
+        {
+            _byHash.TryRemove(tokenHash, out _);
+            _store.DeleteSession(tokenHash);
+        }
+        CloseSockets([tokenHash]);
+    }
+
+    // ---------- open WebSockets: they are only checked when they open, so they end with their token ----------
+
+    public void AttachSocket(SessionState session, HttpContext context)
+    {
+        lock (_sockets)
+        {
+            if (!_sockets.TryGetValue(session.TokenHash, out var open))
+            {
+                _sockets[session.TokenHash] = open = [];
+            }
+            open.Add(context);
+        }
+    }
+
+    public void DetachSocket(SessionState session, HttpContext context)
+    {
+        lock (_sockets)
+        {
+            if (_sockets.TryGetValue(session.TokenHash, out var open) && open.Remove(context) && open.Count == 0)
+            {
+                _sockets.Remove(session.TokenHash);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Ends sessions that reached their maximum age while a socket was open. A quiet socket is left alone: the idle limit
+    /// is about requests, and service tokens have no limit.
+    /// </summary>
+    public void CloseAgedSockets()
+    {
+        List<string> open;
+        lock (_sockets)
+        {
+            open = _sockets.Keys.ToList();
+        }
+        var now = DateTime.UtcNow;
+        foreach (var hash in open)
+        {
+            if (_byHash.TryGetValue(hash, out var state) ? now - state.CreatedUtc > TimeSpan.FromHours(Options.SessionMaxHours) : !_services.ContainsKey(hash))
+            {
+                Remove(hash);
+            }
+        }
+    }
+
+    private void CloseSockets(IEnumerable<string> tokenHashes)
+    {
+        List<HttpContext> closing = [];
+        lock (_sockets)
+        {
+            foreach (var hash in tokenHashes)
+            {
+                if (_sockets.TryGetValue(hash, out var open))
+                {
+                    closing.AddRange(open);
+                }
+            }
+        }
+        // outside the locks: aborting runs the server's own cleanup
+        foreach (var context in closing)
+        {
+            try
+            {
+                context.Abort();
+            }
+            catch (ObjectDisposedException)
+            {
+                // closed by itself in the meantime
+            }
+        }
     }
 
     private bool IsExpired(SessionState state, DateTime now)
@@ -262,6 +383,7 @@ public sealed class Throttle(AuthSettings settings)
         public DateTime LockedUntilUtc;
     }
 
+    private const int MaxBuckets = 20_000;
     private readonly ConcurrentDictionary<string, Bucket> _buckets = new(StringComparer.Ordinal);
 
     public bool IsLocked(string key, out int retryAfterSeconds)
@@ -286,9 +408,13 @@ public sealed class Throttle(AuthSettings settings)
     /// <returns>true when this failure started a lockout</returns>
     public bool Fail(string key, int limit)
     {
-        var bucket = _buckets.GetOrAdd(key, _ => new Bucket());
         var now = DateTime.UtcNow;
         var window = TimeSpan.FromMinutes(settings.Options.FailureWindowMinutes);
+        if (_buckets.Count > MaxBuckets)
+        {
+            Prune(now, window);
+        }
+        var bucket = _buckets.GetOrAdd(key, _ => new Bucket());
         lock (bucket)
         {
             bucket.Failures.Enqueue(now);
@@ -303,6 +429,21 @@ public sealed class Throttle(AuthSettings settings)
             bucket.LockedUntilUtc = now.AddMinutes(settings.Options.LockoutMinutes);
             bucket.Failures.Clear();
             return true;
+        }
+    }
+
+    /// <summary>Keys contain names a client makes up, so entries without effect must not pile up.</summary>
+    private void Prune(DateTime now, TimeSpan window)
+    {
+        foreach (var (key, bucket) in _buckets)
+        {
+            lock (bucket)
+            {
+                if (bucket.LockedUntilUtc <= now && (bucket.Failures.Count == 0 || now - bucket.Failures.Last() > window))
+                {
+                    _buckets.TryRemove(key, out _);
+                }
+            }
         }
     }
 

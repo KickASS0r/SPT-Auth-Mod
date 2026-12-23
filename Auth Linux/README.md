@@ -6,16 +6,16 @@ Betreibt den SPT-Server auf einem Linux-Rechner ohne Bildschirm: als Dienst, der
 
 - Linux x86_64 mit systemd, z. B. Ubuntu, Debian, Fedora, openSUSE oder Arch.
 - Der Ordner `SPT_Runtime` einer SPT-Installation. Er enthält den Linux-Server von SPT schon (`SPT.Server.Linux`).
-- ASP.NET Core Runtime 10 und ICU. Fehlen sie, bietet das Installationsskript an, sie zu holen.
+- ASP.NET Core Runtime 10 (mindestens 10.0.16) und ICU. Fehlen sie, bietet das Installationsskript an, sie zu holen.
 - Das passende Paket: `SPT.Auth.Linux-<Version>.zip` für SPT 5.0, mit der Endung `-SPT4.1` für SPT 4.1 ab 4.1.6.
 
 ## Installation
 
-Der SPT-Ordner kann überall liegen, z. B. unter `/home/server/spt` oder `/opt/spt`. Die Beispiele nehmen `/home/server/spt`.
+Leg den SPT-Ordner nach `/opt/spt`, wie in den Beispielen. Dort läuft der Server als eigener Benutzer `sptauth`, und eine Lücke in einem Mod betrifft nur ihn. Unter `/home/<Name>` geht es auch, der Server läuft dann aber als `<Name>` und teilt sich die Rechte mit allem, was diesem Benutzer gehört, auch mit dem Installationsskript, das du später als root startest.
 
-1. Den Server unter Windows beenden und `SPT_Runtime` nach `/home/server/spt/SPT_Runtime` kopieren. Für eine neue Installation stattdessen das Archiv von der [Release-Seite von SPT](https://github.com/SP-Tushonka/build/releases) nach `/home/server/spt` entpacken. Sollen Mitspieler deine Client-Mods über den Mod-Abgleich bekommen, kopiere auch `BepInEx` nach `/home/server/spt/BepInEx`. Das Spiel selbst wird nicht gebraucht.
-2. Das Paket nach `/home/server/spt` entpacken: `sudo unzip -o SPT.Auth.Linux-<Version>.zip -d /home/server/spt`
-3. Installieren: `sudo bash /home/server/spt/install-linux.sh`
+1. Den Server unter Windows beenden und `SPT_Runtime` nach `/opt/spt/SPT_Runtime` kopieren. Für eine neue Installation stattdessen das Archiv von der [Release-Seite von SPT](https://github.com/SP-Tushonka/build/releases) nach `/opt/spt` entpacken. Sollen Mitspieler deine Client-Mods über den Mod-Abgleich bekommen, kopiere auch `BepInEx` nach `/opt/spt/BepInEx`. Das Spiel selbst wird nicht gebraucht.
+2. Das Paket nach `/opt/spt` entpacken: `sudo unzip -o SPT.Auth.Linux-<Version>.zip -d /opt/spt`
+3. Installieren: `sudo bash /opt/spt/install-linux.sh`
 
 Kennt dein System `sudo` nicht oder darf dein Benutzer es nicht verwenden, melde dich mit `su -` als root an und lass `sudo` in allen Befehlen weg.
 
@@ -42,9 +42,9 @@ Mit `--yes --open` läuft es ohne Fragen, `--port 6970` setzt den Port, `--unins
 
 Alles andere geht an die Server-Konsole, z. B. `sudo sptauth players`, `sudo sptauth msg all Hallo`, `sudo sptauth setupcode Alice` oder `sudo sptauth accounts`. `sudo sptauth help` listet alles.
 
-Spieler können ihr Profil mitnehmen und wieder hochladen: `sudo sptauth uploads` zeigt wartende Uploads, `approveupload <profil>` und `rejectupload <profil>` entscheiden, `uploads off` schaltet die Funktion ganz aus.
+Spieler können ihr Profil mitnehmen und wieder hochladen: `sudo sptauth uploads` zeigt wartende Uploads, `approveupload <profil> <nummer>` und `rejectupload <profil> <nummer>` entscheiden, `uploads off` schaltet die Funktion ganz aus.
 
-Eine Profildatei übernimmst du selbst mit `sudo sptauth importprofile /home/server/spt/<Datei>.json`, auch die eines neuen Spielers (danach `sudo sptauth setupcode <Name>`). Leg sie dafür in den SPT-Ordner: `/tmp` und den übrigen Inhalt von `/home` sieht der Server nicht. Der Benutzer, unter dem der Server läuft, muss sie lesen dürfen. Lösche sie danach wieder.
+Eine Profildatei übernimmst du selbst mit `sudo sptauth importprofile /opt/spt/<Datei>.json`, auch die eines neuen Spielers (danach `sudo sptauth setupcode <Name>`). Leg sie dafür in den SPT-Ordner: `/tmp` und den übrigen Inhalt von `/home` sieht der Server nicht. Der Benutzer, unter dem der Server läuft, muss sie lesen dürfen. Lösche sie danach wieder.
 
 ## Vom Windows-PC umziehen
 
@@ -70,7 +70,7 @@ Lass den Passwortschutz an, wenn der Server aus dem Internet erreichbar ist.
 - **Abstürze:** Der Server startet nach 5 Sekunden neu, höchstens dreimal in 10 Minuten.
 - **Täglicher Neustart:** Spieler bekommen 10 Minuten und 1 Minute vorher eine Nachricht. Unter SPT 5.0 wartet er bis zu 30 Minuten auf laufende Raids.
 - **Sicherungen** liegen in `/var/backups/sptauth` und enthalten Kontodaten. Nicht dabei sind Anmeldungen der Web-Konsole und Zertifikate.
-- **Mods hinzufügen:** in `/home/server/spt/SPT_Runtime/user/mods` kopieren, dann `sudo sptauth restart`. Außerhalb von `/home` oder nach dem Kopieren als root vorher den Besitzer setzen, z. B. `sudo chown -R sptauth: /opt/spt/SPT_Runtime`.
+- **Mods hinzufügen:** in `/opt/spt/SPT_Runtime/user/mods` kopieren, dann `sudo sptauth restart`. Außerhalb von `/home` oder nach dem Kopieren als root vorher den Besitzer setzen, z. B. `sudo chown -R sptauth: /opt/spt/SPT_Runtime`.
 - **Aktualisieren:** neues Paket über den SPT-Ordner entpacken und `install-linux.sh` erneut ausführen. Konten und Einstellungen bleiben.
 - **.NET aktuell halten:** Hat das Skript .NET selbst geholt, liegt es in `/usr/local/lib/sptauth/dotnet` und wird nicht vom System aktualisiert. Für eine neuere Fassung diesen Ordner löschen und das Skript erneut ausführen.
 - **Weitere Einstellungen:** `/etc/sptauth/config.json` (`RestartWarnMinutes`, `BackupKeep`, `BackupFolder`).

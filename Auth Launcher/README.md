@@ -29,7 +29,7 @@ Die GitHub-Kachel auf der Startseite (Einstellungen → Karten) führt zu SPT AU
 ## Voraussetzungen
 - Windows x64.
 - SPT 5.0 oder SPT 4.1 (ab 4.1.6) mit vorbereitetem Spielclient. Der Launcher erkennt die Linie am Client-Plugin (`SPTushonka.Core.dll` bzw. `spt/spt-core.dll`).
-- .NET 10 x64 Runtime (der Launcher ist nicht eigenständig gebündelt).
+- .NET 10 x64 Runtime, mindestens 10.0.16 (der Launcher ist nicht eigenständig gebündelt).
 - Für Server mit Passwort-Anmeldung muss dort der Mod **Authenticator** laufen. Ohne ihn meldet sich SPT AUTH wie der offizielle Launcher an.
 - Der mitgelieferte Server-Mod `SptAuth.Server` gibt es je Linie: `SPT.Auth.Launcher-<Version>.zip` für Server 5.0 (`~5.0.0-0`), `SPT.Auth.Launcher-<Version>-SPT4.1.zip` für Server 4.1 (`~4.1.6`). Die exe ist in beiden gleich.
 - Zum Bauen: .NET SDK 10 (geprüft mit 10.0.405) und eine SPT-Installation der gewünschten Linie.
@@ -78,6 +78,8 @@ Das Konsolenfenster von BepInEx bleibt beim Spielen ausgeblendet. Unter Einstell
 ### Mod-Abgleich
 
 Hat der Server `SptAuth.Server` ab 1.5.0 mit eingeschaltetem Mod-Abgleich, prüft SPT AUTH vor jedem Spielstart die Client-Mods (`BepInEx\plugins`, `BepInEx\patchers`). Ein Fenster zeigt, welche Dateien neu kommen oder entfernt werden, wie groß sie sind, und beim Laden Datei, Gesamtfortschritt, Tempo und Restzeit. Jede Datei wird per SHA-256 geprüft, bevor sie ersetzt wird. Entfernte Dateien liegen danach in `SptAuth-sync\backup` im Spielordner (die 5 letzten Abgleiche). „Ohne Abgleich spielen“ gibt es nur, wenn der Server den Abgleich nicht verlangt. Was verteilt wird, stellt der Server-Betreiber im SPT AUTH Host ein. Ersetzt NarcoNet.
+
+**Wichtig:** Mods sind Programme. Dateien wie `.dll` laufen auf deinem PC mit deinen Rechten, und welche das sind, bestimmt der Server-Betreiber. Die Prüfsumme zeigt nur, dass die Datei so ankommt, wie der Server sie anbietet, nicht dass sie harmlos ist. Das Fenster listet Programmdateien deshalb zuerst und mit ⚠. Gleiche nur mit Servern ab, deren Besitzer du vertraust.
 
 ### Profil mitnehmen
 

@@ -215,7 +215,9 @@ public partial class MainWindow : Window
                     R("Доверять","Trust"),changed?addr:null,true))
                 {
                     // a new certificate may be another server: it must not get the saved password on its own
-                    if(changed)await _passwords.ForgetAsync(addr);
+                    // (also when the old pin is missing, e.g. the server was removed or the settings were reset)
+                    await _passwords.ForgetAsync(addr);
+                    _authTokens.Remove(addr);
                     _settings.TrustedServers[addr]=digest;
                     _settings.Save();
                     await ConnectCore();
@@ -311,14 +313,14 @@ public partial class MainWindow : Window
     {
         SyncTitle.Text = R("Синхронизация модов", "Mod sync");
         SyncSummary.Text = "Server " + _settings.CurrentAddress + " sets the client mods. To download: 6 files, 48.3 MB. Not on the server: 1 files.";
-        SyncList.Text = string.Join("\n",
-            "↓  BepInEx/plugins/QuickLoot/QuickLoot.dll   35.5 KB",
+        SyncList.ItemsSource = new[] {
+            "⚠  ↓  BepInEx/plugins/QuickLoot/QuickLoot.dll   35.5 KB",
             "↓  BepInEx/plugins/SAIN/SAIN.dll   1.2 MB",
             "↓  BepInEx/plugins/SAIN/Presets/Default.json   84.0 KB",
             "↓  BepInEx/plugins/Questing/Questing.dll   640.0 KB",
             "↓  BepInEx/plugins/WeaponPack/weapons.bundle   45.9 MB",
             "↓  BepInEx/config/com.example.weaponpack.cfg   2.1 KB",
-            "✕  BepInEx/plugins/OldMod/OldMod.dll");
+            "✕  BepInEx/plugins/OldMod/OldMod.dll" };
         SyncListBox.IsVisible = !progress;
         SyncRemove.Content = R("Удалить файлы, которых нет на сервере (копия в SptAuth-sync\\backup)",
             "Remove files the server does not have (backup in SptAuth-sync\\backup)");

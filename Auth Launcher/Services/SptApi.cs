@@ -255,7 +255,16 @@ public sealed class SptApi : IDisposable
         await using var body = await resp.Content.ReadAsStreamAsync(timeout.Token);
         Stream stream = resp.Content.Headers.ContentEncoding.Contains("gzip") ? new GZipStream(body, CompressionMode.Decompress) : body;
         await using (stream)
-            return await JsonSerializer.DeserializeAsync<SptAuth.Sync.SyncManifest>(stream, Json, timeout.Token);
+        {
+            // counted after unpacking: a small answer can hold a huge text
+            var manifest = JsonSerializer.Deserialize<SptAuth.Sync.SyncManifest>(await ReadLimitedAsync(stream, ManifestLimit, timeout.Token), Json);
+            if (manifest is null) return null;
+            if (manifest.Files is null || manifest.Paths is null || manifest.Keep is null || manifest.Remove is null
+                || manifest.Files.Any(f => f?.Path is null || f.Hash is null)) throw new InvalidDataException(Loc.Message("Empty server response."));
+            if (manifest.Files.Count > 100_000 || manifest.Paths.Count > 100 || manifest.Keep.Count + manifest.Remove.Count > 2000)
+                throw new InvalidDataException(Loc.T("responseTooLarge"));
+            return manifest;
+        }
     }
 
     /// <summary>Streams one file of the manifest into sink, chunk by chunk.</summary>
@@ -329,12 +338,19 @@ public sealed class SptApi : IDisposable
     {
         if(content.Headers.ContentLength>WireLimit)throw new InvalidDataException(Loc.T("responseTooLarge"));
         await using var stream=await content.ReadAsStreamAsync(token);
+        return await ReadLimitedAsync(stream,WireLimit,token);
+    }
+
+    private const int ManifestLimit = 32 * 1024 * 1024;
+
+    private static async Task<byte[]> ReadLimitedAsync(Stream stream,long limit,CancellationToken token)
+    {
         using var output=new MemoryStream();
         var buffer=new byte[64*1024];
         int count;
         while((count=await stream.ReadAsync(buffer,token))!=0)
         {
-            if(output.Length+count>WireLimit)throw new InvalidDataException(Loc.T("responseTooLarge"));
+            if(output.Length+count>limit)throw new InvalidDataException(Loc.T("responseTooLarge"));
             output.Write(buffer,0,count);
         }
         return output.ToArray();

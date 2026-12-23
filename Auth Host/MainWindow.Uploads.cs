@@ -12,6 +12,7 @@ namespace SptAuth.Host;
 public partial class MainWindow
 {
     private static readonly Version UploadsNeeded = new(1, 10, 0);
+    private static readonly Version UploadNumbersNeeded = new(1, 10, 2);
     private Dictionary<string, JsonElement> _uploads = [];
 
     private bool HasUploads => AuthenticatorVersion() is { } v && v >= UploadsNeeded;
@@ -21,7 +22,7 @@ public partial class MainWindow
         _uploads = [];
         PlayersImportButton.IsVisible = HasUploads;
         if (!HasUploads || await Query("uploads --json", "uploads") is not { } answer
-            || !answer.TryGetProperty("open", out var open) || open.ValueKind != JsonValueKind.Array) return;
+            || answer.ValueKind != JsonValueKind.Object || !answer.TryGetProperty("open", out var open) || open.ValueKind != JsonValueKind.Array) return;
         foreach (var upload in open.EnumerateArray()) _uploads[Str(upload, "profile")] = upload;
     }
 
@@ -34,7 +35,7 @@ public partial class MainWindow
     private void RenderUpload(Player player, JsonElement upload)
     {
         static string Number(JsonElement e, string name) =>
-            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt64().ToString("N0") : "–";
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n.ToString("N0") : "–";
 
         bool approved = Str(upload, "state") == "approved";
         PlayerDetail.Children.Add(Heading(Text.T("plUpload")));
@@ -45,7 +46,7 @@ public partial class MainWindow
         });
         PlayerDetail.Children.Add(Muted(Text.F("plUploadDiff", Number(upload, "nowLevel"), Number(upload, "level"),
             Number(upload, "nowItems"), Number(upload, "items"), Number(upload, "nowRoubles"), Number(upload, "roubles"))));
-        if (upload.TryGetProperty("unknown", out var unknown) && unknown.TryGetInt32(out var count) && count > 0)
+        if (upload.TryGetProperty("unknown", out var unknown) && unknown.ValueKind == JsonValueKind.Number && unknown.TryGetInt32(out var count) && count > 0)
             PlayerDetail.Children.Add(Muted(Text.F("plUploadUnknown", count)));
         if (Str(upload, "note") == "changed") PlayerDetail.Children.Add(Muted(Text.T("plUploadChanged")));
 
@@ -64,7 +65,9 @@ public partial class MainWindow
         async Task Decide(string command, string title, string text)
         {
             if (!await Confirm(Text.T(title), Text.F(text, player.Nickname), Text.T(title))) return;
-            var reply = await Ask($"{command} {player.Id}", 60) ?? Text.T("playersNoAnswer");
+            // the number ties the decision to the upload shown here: a newer one needs its own look
+            string number = AuthenticatorVersion() >= UploadNumbersNeeded && upload.TryGetProperty("id", out var id) && id.TryGetInt64(out var value) ? $" #{value}" : "";
+            var reply = await Ask($"{command} {player.Id}{number}", 60) ?? Text.T("playersNoAnswer");
             await LoadPlayers();
             _detailStatus.Text = reply;
         }

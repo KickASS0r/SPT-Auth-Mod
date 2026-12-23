@@ -3,22 +3,26 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using SptAuth.Host;
+using SptAuth.Shared;
 
 namespace SptAuth.Linux;
 
 /// <summary>One run of the SPT server. Commands go to its standard input, where the SptAuth.Server mod reads them.</summary>
 public sealed partial class Server
 {
-    public const string Prefix = "[Console] ";
+    public const string Prefix = ConsoleChannel.Prefix;
     private const string Secret = Prefix + "@secret ", Sync = Prefix + "@json sync ", Upload = Prefix + "@json upload ", EndMark = "sptauth-end-";
 
-    [GeneratedRegex(@"\x1B\[[0-9;?]*[A-Za-z]")]
+    // colours, and sequences that set the title or write to the clipboard of a terminal
+    [GeneratedRegex(@"\x1B\[[0-9;?]*[ -/]*[@-~]|\x1B[\]PX^_][^\x07\x1B]*(?:\x07|\x1B\\)?")]
     private static partial Regex Ansi();
 
     [DllImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static extern int SendSignal(int pid, int signal);
 
     private readonly Process _process;
+    private readonly string _key = ConsoleChannel.NewKey();
+    private bool _started;
     private readonly StreamWriter _input;
     private readonly Action<string> _line;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -57,6 +61,7 @@ public sealed partial class Server
                 StandardInputEncoding = utf8, StandardOutputEncoding = utf8, StandardErrorEncoding = utf8,
             },
         };
+        _process.StartInfo.Environment[ConsoleChannel.Variable] = _key;
         _process.OutputDataReceived += (_, e) => OnLine(e.Data);
         _process.ErrorDataReceived += (_, e) => OnLine(e.Data);
         if (!_process.Start()) throw new IOException("The server could not be started.");
@@ -70,7 +75,15 @@ public sealed partial class Server
     private void OnLine(string? data)
     {
         if (data is null) return;
-        var text = Ansi().Replace(data, "");
+        // the log contains text of players, and it ends up in the terminal of an administrator
+        var text = ConsoleChannel.Clean(Ansi().Replace(data, ""));
+        bool ready = text.StartsWith(Prefix + "Server ready", StringComparison.Ordinal);
+        text = ConsoleChannel.Accept(text, _key, out bool genuine);
+        if (ready && !genuine && !_started)
+        {
+            _started = true;
+            _line("SptAuth.Server is older than this service, so commands do not work. Please unpack the whole package again and run install-linux.sh.");
+        }
         lock (_sync)
         {
             if (text.StartsWith(Prefix, StringComparison.Ordinal))
@@ -80,13 +93,13 @@ public sealed partial class Server
                     if (_mark.Length > 0 && text.Contains(_mark, StringComparison.Ordinal)) _replyDone?.TrySetResult();
                     return;
                 }
-                if (text.StartsWith(Prefix + "Server ready", StringComparison.Ordinal)) Ready = true;
+                if (text.StartsWith(Prefix + "Server ready", StringComparison.Ordinal)) Ready = _started = true;
                 else if (text.StartsWith(Sync, StringComparison.Ordinal) || text.StartsWith(Upload, StringComparison.Ordinal)) return; // progress for the window of SPT AUTH Host
                 else _reply?.Add(text[Prefix.Length..]);
             }
         }
-        if (Diagnosis.IsStartFailure(text)) StartFailed = true;
-        if (!Ready && Diagnosis.IsAllModsOff(_runtime, text)) ModsOff = true;
+        if (!_started && Diagnosis.IsStartFailure(text)) StartFailed = true;
+        if (!_started && Diagnosis.IsAllModsOff(_runtime, text)) ModsOff = true;
         _line(text.StartsWith(Secret, StringComparison.Ordinal) ? Secret + "(hidden)" : text);
     }
 

@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using SptAuth.Shared;
 
 namespace SptAuth.Host;
 
@@ -66,6 +67,9 @@ public partial class MainWindow : Window
             }
         };
         _server.Exited += code => Dispatcher.UIThread.Post(() => OnExited(code));
+
+        // one faulty line or click must not end the window: the server is a child of it
+        Dispatcher.UIThread.UnhandledException += OnUiException;
 
         WireWindow();
         WireControls();
@@ -566,6 +570,18 @@ public partial class MainWindow : Window
         CommandBox.CaretIndex = text.Length;
     }
 
+    private readonly Queue<DateTime> _uiErrors = new();
+
+    private void OnUiException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        var now = DateTime.Now;
+        while (_uiErrors.Count > 0 && now - _uiErrors.Peek() > TimeSpan.FromSeconds(10)) _uiErrors.Dequeue();
+        _uiErrors.Enqueue(now);
+        if (_uiErrors.Count > 20) return; // broken for good: let it end
+        e.Handled = true;
+        _incoming.Enqueue(("SPT AUTH Host: " + ConsoleChannel.Clean(e.Exception.ToString()), LineKind.Error, null, now));
+    }
+
     // ---------- console view ----------
 
     private static readonly Dictionary<Color, IBrush> Brushes = [];
@@ -620,6 +636,7 @@ public partial class MainWindow : Window
         if (ready && _state == State.Starting)
         {
             SetState(State.Running);
+            if (_server.OutdatedMod) Dispatcher.UIThread.Post(() => HostLine(Text.T("oldServerMod"), LineKind.Warning));
             _ = CheckServerMods();
             _ = StartHeadlessWithServer();
         }

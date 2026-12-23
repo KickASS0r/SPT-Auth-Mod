@@ -97,6 +97,7 @@ public sealed class AuthStore
                     last_used_utc TEXT NULL);
                 CREATE INDEX IF NOT EXISTS ix_sessions_profile ON sessions(profile_id);
                 CREATE INDEX IF NOT EXISTS ix_codes_profile ON setup_codes(profile_id);
+                CREATE INDEX IF NOT EXISTS ix_audit_profile ON audit(profile_id, event);
                 """);
             Execute(connection, "INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', $v)", ("$v", SchemaVersion.ToString(CultureInfo.InvariantCulture)));
             _connection = connection;
@@ -172,6 +173,50 @@ public sealed class AuthStore
                 ("$hash", passwordHash), ("$now", Now()), ("$id", profileId));
             // a password replaces any pending setup code
             Execute(Db, "DELETE FROM setup_codes WHERE profile_id = $id", ("$id", profileId));
+        }
+    }
+
+    /// <summary>
+    /// Replaces a password hash only while it is still the one that was checked. With <paramref name="newPassword"/>
+    /// false it is the same password with newer hash settings, and pending setup codes stay valid.
+    /// </summary>
+    public bool TryReplacePassword(string profileId, string checkedHash, string passwordHash, bool newPassword)
+    {
+        lock (_lock)
+        {
+            using (var cmd = Command(Db, "UPDATE accounts SET password_hash = $hash WHERE profile_id = $id AND password_hash = $old AND disabled = 0",
+                ("$hash", passwordHash), ("$id", profileId), ("$old", checkedHash)))
+            {
+                if (cmd.ExecuteNonQuery() != 1)
+                {
+                    return false;
+                }
+            }
+            if (newPassword)
+            {
+                Execute(Db, "UPDATE accounts SET password_changed_utc = $now WHERE profile_id = $id", ("$now", Now()), ("$id", profileId));
+                Execute(Db, "DELETE FROM setup_codes WHERE profile_id = $id", ("$id", profileId));
+            }
+            return true;
+        }
+    }
+
+    /// <summary>Addresses this account has signed in from successfully.</summary>
+    public List<string> SignInAddresses(string profileId)
+    {
+        lock (_lock)
+        {
+            using var cmd = Command(Db, """
+                SELECT DISTINCT ip FROM audit WHERE profile_id = $id AND ip IS NOT NULL
+                    AND event IN ('login', 'register', 'password_setup', 'password_reset')
+                """, ("$id", profileId));
+            using var reader = cmd.ExecuteReader();
+            var result = new List<string>();
+            while (reader.Read())
+            {
+                result.Add(reader.GetString(0));
+            }
+            return result;
         }
     }
 

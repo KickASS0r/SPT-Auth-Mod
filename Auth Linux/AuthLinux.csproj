@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <!-- the same code as SPT AUTH Host -->
+    <Compile Include="..\Auth Server\ConsoleChannel.cs" Link="Shared\ConsoleChannel.cs" />
     <Compile Include="..\Auth Host\Text.cs" Link="Shared\Text.cs" />
     <Compile Include="..\Auth Host\Backup.cs" Link="Shared\Backup.cs" />
     <Compile Include="..\Auth Host\Diagnosis.cs" Link="Shared\Diagnosis.cs" />

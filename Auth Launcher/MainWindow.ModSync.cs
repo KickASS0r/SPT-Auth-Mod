@@ -105,23 +105,18 @@ public partial class MainWindow
                 .Replace("{0}", plan.Download.Count.ToString()).Replace("{1}", SyncRules.FormatBytes(plan.DownloadBytes)));
         if (plan.Remove.Count > 0)
             summary.Append(' ').Append(Loc.Choice("Нет на сервере: {0} файлов.", "Not on the server: {0} files.").Replace("{0}", plan.Remove.Count.ToString()));
+        var code = plan.Download.Where(f => SyncRules.IsCode(f.Path)).ToList();
+        if (code.Count > 0)
+            summary.Append("\n\n⚠  ").Append(Loc.Choice(
+                "Программных файлов: {0}. Они будут работать на этом ПК с твоими правами. Синхронизируйся только с серверами, владельцу которых доверяешь.",
+                "Program files among them: {0}. They will run on this PC with your rights. Only sync with servers whose owner you trust.").Replace("{0}", code.Count.ToString()));
         SyncSummary.Text = summary.ToString();
 
-        var list = new StringBuilder();
-        int shown = 0;
-        foreach (var f in plan.Download)
-        {
-            if (shown++ >= 300) break;
-            list.Append("↓  ").Append(f.Path).Append("   ").AppendLine(SyncRules.FormatBytes(f.Size));
-        }
-        foreach (var r in plan.Remove)
-        {
-            if (shown++ >= 300) break;
-            list.Append("✕  ").AppendLine(r);
-        }
-        int rest = plan.Download.Count + plan.Remove.Count - 300;
-        if (rest > 0) list.Append(Loc.Choice("… и ещё {0}", "… and {0} more").Replace("{0}", rest.ToString()));
-        SyncList.Text = list.ToString().TrimEnd();
+        // every file, and what matters first: program code, then what gets removed, then the rest
+        SyncList.ItemsSource = code.Select(f => "⚠  ↓  " + f.Path + "   " + SyncRules.FormatBytes(f.Size))
+            .Concat(plan.Remove.Select(r => "✕  " + r))
+            .Concat(plan.Download.Where(f => !SyncRules.IsCode(f.Path)).Select(f => "↓  " + f.Path + "   " + SyncRules.FormatBytes(f.Size)))
+            .ToList();
         SyncListBox.IsVisible = true;
 
         SyncRemove.Content = R("Удалить файлы, которых нет на сервере (копия в SptAuth-sync\\backup)",
@@ -163,9 +158,8 @@ public partial class MainWindow
             "  ·  " + (p.Total > 0 ? (int)(100.0 * p.Done / p.Total) : 100) + " %";
         if (rate > 0)
         {
-            var left = TimeSpan.FromSeconds(Math.Max(0, (p.Total - p.Done) / rate));
-            SyncSpeed.Text = SyncRules.FormatBytes((long)rate) + "/s  ·  " + R("осталось", "left") + " " +
-                (left.TotalHours >= 1 ? left.ToString(@"h\:mm\:ss") : left.ToString(@"m\:ss"));
+            SyncSpeed.Text = SyncRules.FormatBytes((long)rate) + "/s" +
+                (SyncRules.TimeLeft(p.Total - p.Done, rate) is { } left ? "  ·  " + R("осталось", "left") + " " + left : "");
         }
     }
 

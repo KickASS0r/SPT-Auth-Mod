@@ -1,4 +1,4 @@
-using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -14,7 +14,7 @@ namespace Authenticator;
 /// SPT's web console credentials and TLS key, Fika's config (web API key) and headless configs.
 /// Matching is on the request path and query after URL decoding, so "/sync/fetch/SPT_Runtime%2Fuser%2F..." counts.
 /// </summary>
-public static class SecretFiles
+public static partial class SecretFiles
 {
     public static string[] Fragments(AuthPaths paths)
     {
@@ -31,25 +31,58 @@ public static class SecretFiles
         ];
     }
 
-    /// <summary>Path and query, URL-decoded (twice, for double encoding), forward slashes, lower case.</summary>
-    public static string Normalize(string pathAndQuery)
+    private const int MaxDecoding = 6;
+
+    /// <summary>
+    /// The file names a path and query can stand for, the way Windows reads them: URL-decoded until nothing changes,
+    /// "." and ".." resolved, no empty parts, no dots or blanks at the end of a part, no ":stream". Lower case with forward
+    /// slashes, one at each end. Null when it is encoded so often that it can only be a disguise.
+    /// </summary>
+    public static string? Normalize(string pathAndQuery, bool resolveParents = true)
     {
         string text = pathAndQuery;
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; ; i++)
         {
-            try { text = Uri.UnescapeDataString(text.Replace('+', ' ')); }
-            catch (UriFormatException) { break; }
+            string decoded = Uri.UnescapeDataString(text);
+            if (decoded == text) break;
+            if (i == MaxDecoding) return null;
+            text = decoded;
         }
-        var sb = new StringBuilder(text.Length);
-        foreach (char c in text.Replace('\\', '/').ToLowerInvariant())
-            if (c != '/' || sb.Length == 0 || sb[^1] != '/') sb.Append(c);
-        return sb.ToString();
+        var parts = new List<string>();
+        foreach (var raw in text.ToLowerInvariant().Split(Separators))
+        {
+            var part = raw.Trim();
+            if (part == "..")
+            {
+                if (resolveParents && parts.Count > 0) parts.RemoveAt(parts.Count - 1);
+                continue;
+            }
+            int stream = part.IndexOf(':');
+            if (stream >= 0) part = part[..stream];
+            part = part.TrimEnd('.', ' ');
+            if (part.Length > 0) parts.Add(part);
+        }
+        return "/" + string.Join('/', parts) + "/";
     }
+
+    // values of a query start a path of their own; "+" is a blank there
+    private static readonly char[] Separators = ['/', '\\', '?', '&', '=', '+'];
+
+    /// <summary>Windows short name ("AUTHEN~1"): would name a folder without matching its real name.</summary>
+    [GeneratedRegex(@"/[^/~]{1,6}~[0-9]{1,6}(\.[^/.]{1,3})?/", RegexOptions.CultureInvariant)]
+    private static partial Regex ShortName();
 
     public static string? Match(string pathAndQuery, string[] fragments)
     {
-        string text = Normalize(pathAndQuery);
-        return fragments.FirstOrDefault(f => text.Contains(f, StringComparison.Ordinal));
+        if (Normalize(pathAndQuery) is not { } resolved || Normalize(pathAndQuery, resolveParents: false) is not { } plain)
+        {
+            return "nested encoding";
+        }
+        if (ShortName().IsMatch(resolved) || ShortName().IsMatch(plain))
+        {
+            return "short file name";
+        }
+        return fragments.FirstOrDefault(f => resolved.Contains(f, StringComparison.Ordinal) || plain.Contains(f, StringComparison.Ordinal));
     }
 }
 
@@ -75,7 +108,7 @@ public sealed class FileGuard(AuthSettings settings) : IStartupFilter
                     if (SecretFiles.Match(target, _fragments) is { } hit)
                     {
                         context.RequestServices.GetService<ISptLogger<FileGuard>>()?
-                            .Warning($"[Authenticator] Blocked request for a secret server file ({hit}) from {Http.ClientIp(context)}: {Shorten(context.Request.Path.Value)}");
+                            .Warning($"[Authenticator] Blocked request for a secret server file ({hit}) from {Http.ClientIp(context)}: {Http.ForLog(context.Request.Path.Value)}");
                         context.Response.StatusCode = StatusCodes.Status403Forbidden;
                         return;
                     }
@@ -85,8 +118,6 @@ public sealed class FileGuard(AuthSettings settings) : IStartupFilter
             next(app);
         };
     }
-
-    private static string Shorten(string? path) => path is null ? "" : path.Length <= 120 ? path : path[..120] + "…";
 }
 
 /// <summary>

@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
+using SptAuth.Shared;
 
 namespace SptAuth.Host;
 
@@ -15,6 +17,7 @@ public sealed class ServerProcess
     private Process? _process;
     private StreamWriter? _log;
     private StreamWriter? _input;
+    private string _key = "";
 
     /// <summary>A line of server output; the flag is true for standard error.</summary>
     public event Action<string, bool>? Line;
@@ -58,6 +61,25 @@ public sealed class ServerProcess
     }
     public int? ProcessId => Running ? _process!.Id : null;
     public DateTime StartedAt { get; private set; }
+
+    /// <summary>
+    /// SptAuth.Server next to the server is older than 1.10.2 and does not mark its lines. Then only "Server ready" is
+    /// believed; replies and live views are ignored until the mod is updated (it is in the same package as this program).
+    /// </summary>
+    public bool OutdatedMod { get; private set; }
+
+    private static bool IsOutdated(string serverExe)
+    {
+        try
+        {
+            var dll = Path.Combine(Path.GetDirectoryName(serverExe)!, "user", "mods", "SptAuth.Server", "SptAuth.Server.dll");
+            return File.Exists(dll) && AssemblyName.GetAssemblyName(dll).Version < new Version(1, 10, 2);
+        }
+        catch (Exception ex) when (ex is IOException or BadImageFormatException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>True when user/mods/SptAuth.Server is next to the server (console commands and a clean stop).</summary>
     public static bool HasConsoleMod(string serverExe) =>
@@ -113,6 +135,9 @@ public sealed class ServerProcess
             StandardErrorEncoding = Encoding.UTF8,
             StandardInputEncoding = new UTF8Encoding(false),
         };
+        _key = ConsoleChannel.NewKey();
+        start.Environment[ConsoleChannel.Variable] = _key;
+        OutdatedMod = IsOutdated(serverExe);
         var process = new Process { StartInfo = start, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, e) => OnLine(e.Data, false);
         process.ErrorDataReceived += (_, e) => OnLine(e.Data, true);
@@ -141,7 +166,11 @@ public sealed class ServerProcess
     private void OnLine(string? data, bool error)
     {
         if (data is null) return;
-        var clean = Ansi.Strip(data);
+        var stripped = Ansi.Strip(data);
+        var clean = ConsoleChannel.Accept(stripped, _key, out bool genuine);
+        if (genuine) data = clean;
+        else if (OutdatedMod && stripped.StartsWith(ConsoleChannel.Prefix + "Server ready", StringComparison.Ordinal)) clean = stripped;
+        else if (clean != stripped) data = " " + data;
         // a setup code from the Authenticator: shown once in the window, never written to the log file
         Write(clean.StartsWith(SecretPrefix, StringComparison.Ordinal) ? SecretPrefix + "(hidden)" : clean);
         try { Line?.Invoke(data, error); }
@@ -167,6 +196,8 @@ public sealed class ServerProcess
     {
         var input = _input;
         if (!Running || input is null) return false;
+        // one command is one line, whatever text went into it
+        command = string.Concat(command.Select(c => char.IsControl(c) || c is '\u2028' or '\u2029' ? ' ' : c));
         try
         {
             lock (input) input.WriteLine(command);

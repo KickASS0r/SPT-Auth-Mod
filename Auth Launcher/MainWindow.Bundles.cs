@@ -62,11 +62,7 @@ public partial class MainWindow
         SyncTitle.Text = R("Файлы модов (бандлы)", "Mod files (bundles)");
         SyncSummary.Text = Loc.Choice("Модам сервера {0} нужны эти файлы. Загрузить: {1} файлов, {2}.", "The mods of server {0} need these files. To download: {1} files, {2}.")
             .Replace("{0}", address).Replace("{1}", missing.Count.ToString()).Replace("{2}", SyncRules.FormatBytes(missing.Sum(b => b.Size)));
-        var list = new StringBuilder();
-        foreach (var bundle in missing.Take(300))
-            list.Append("↓  ").Append(bundle.FileName).Append("   ").AppendLine(SyncRules.FormatBytes(bundle.Size));
-        if (missing.Count > 300) list.Append(Loc.Choice("… и ещё {0}", "… and {0} more").Replace("{0}", (missing.Count - 300).ToString()));
-        SyncList.Text = list.ToString().TrimEnd();
+        SyncList.ItemsSource = missing.Select(b => "↓  " + b.FileName + "   " + SyncRules.FormatBytes(b.Size)).ToList();
         SyncListBox.IsVisible = true;
         SyncRemove.IsVisible = SyncProgressBox.IsVisible = SyncSkip.IsVisible = false;
         SyncCancel.Content = R("Отмена", "Cancel");

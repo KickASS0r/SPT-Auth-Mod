@@ -18,7 +18,7 @@ VORAUSSETZUNGEN
 - SPT 5.0 oder SPT 4.1 (ab 4.1.6) mit vorbereitetem Spielclient. Der Launcher erkennt die
   Version selbst; der mitgelieferte Server-Mod (user/mods/SptAuth.Server) gehört zu diesem Paket:
   SPT.Auth.Launcher-<Version>.zip für 5.0, SPT.Auth.Launcher-<Version>-SPT4.1.zip für 4.1.
-- .NET 10 x64 Runtime.
+- .NET 10 x64 Runtime, mindestens 10.0.16.
 
 HINWEISE
 
@@ -42,6 +42,7 @@ beide Punkte. Der Upload ersetzt den Stand auf dem Server.
 Mod-Abgleich (Server mit SptAuth.Server ab 1.5.0): Vor dem Spielstart lädt SPT AUTH die Client-Mods
 des Servers (BepInEx/plugins, BepInEx/patchers) mit Fortschrittsanzeige, prüft jede Datei per SHA-256 und
 legt entfernte Dateien in SptAuth-sync/backup im Spielordner ab. Ersetzt NarcoNet.
+Mods sind Programme und laufen mit deinen Rechten: Gleiche nur mit Servern ab, deren Besitzer du vertraust.
 
 INTERNETZUGRIFFE
 
@@ -84,7 +85,7 @@ REQUIREMENTS
 - SPT 5.0 or SPT 4.1 (4.1.6 or later) with a prepared game client. The launcher detects the
   version itself; the bundled server mod (user/mods/SptAuth.Server) belongs to this package:
   SPT.Auth.Launcher-<version>.zip for 5.0, SPT.Auth.Launcher-<version>-SPT4.1.zip for 4.1.
-- .NET 10 x64 runtime.
+- .NET 10 x64 runtime, 10.0.16 or later.
 
 NOTES
 
@@ -108,6 +109,7 @@ missing. An upload replaces the state on the server.
 Mod sync (server with SptAuth.Server 1.5.0 or later): before the game starts, SPT AUTH downloads the
 server's client mods (BepInEx/plugins, BepInEx/patchers) with a progress window, checks every file by
 SHA-256 and keeps removed files in SptAuth-sync/backup in the game folder. Replaces NarcoNet.
+Mods are programs and run with your rights: only sync with servers whose owner you trust.
 
 NETWORK ACCESS
 

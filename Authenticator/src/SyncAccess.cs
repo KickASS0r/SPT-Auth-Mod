@@ -18,7 +18,7 @@ public sealed class SyncAccessProvider(AuthSettings settings, Sessions sessions,
         if (!settings.Options.Enabled) return "*";
         var ip = Http.ClientIp(context);
         if (ip is null) return null;
-        string key = "token-ip:" + ip;
+        string key = "token-ip:" + Http.RateKey(ip);
         context.Request.Cookies.TryGetValue("PHPSESSID", out var cookie);
         if (sessions.TryResolve(cookie, ip, out var session, allowService: true)) return session.ProfileId;
         if (throttle.IsLocked(key, out _)) return null;

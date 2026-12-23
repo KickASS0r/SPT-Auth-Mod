@@ -103,7 +103,7 @@ Spieler laden im Launcher SPT AUTH ihr Profil herunter, spielen auf dem eigenen 
 - **Rückgängig:** Der Stand davor liegt im Profilverlauf. Ist der Profilverlauf aus, werden keine Uploads angenommen.
 - **Geprüft wird:** Profil-ID, Konto und Benutzername, gleiche SPT-Linie, doppelte Namen, ob der Server die Datei laden kann. Uploads mit Gegenständen, die der Server nicht kennt, warten immer auf die Freigabe.
 - **Nicht erkennbar:** ob ein Spieler sein Profil auf dem eigenen PC bearbeitet hat.
-- **Konsole:** `uploads [on|off] [approval on|off]`, `approveupload <profil>`, `rejectupload <profil>`, `importprofile <datei>`. `importprofile` übernimmt eine Profildatei vom Server-PC, auch die eines neuen Spielers; danach mit `setupcode <profil>` einen Einrichtungscode ausgeben.
+- **Konsole:** `uploads [on|off] [approval on|off]`, `approveupload <profil> <#nummer>`, `rejectupload <profil> <#nummer>` (die Nummer steht in `uploads`; so trifft die Entscheidung genau den Upload, den du angesehen hast), `importprofile <datei>`. `importprofile` übernimmt eine Profildatei vom Server-PC, auch die eines neuen Spielers; danach mit `setupcode <profil>` einen Einrichtungscode ausgeben.
 - **Mehrere Server:** Jeder Server braucht das Profil mit derselben ID. Beim ersten Mal holt es der Besitzer des zweiten Servers mit `importprofile` herein, danach kann der Spieler dort selbst hochladen. Abgeglichen wird nichts von allein, es gilt der zuletzt hochgeladene Stand.
 
 ## Fika (SPT 4.1)

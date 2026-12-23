@@ -29,7 +29,7 @@ The GitHub tile on the home page (settings → cards) leads to SPT AUTH itself: 
 ## Requirements
 - Windows x64.
 - SPT 5.0 or SPT 4.1 (4.1.6 or later) with a prepared game client. The launcher detects the line from the client plugin (`SPTushonka.Core.dll` or `spt/spt-core.dll`).
-- .NET 10 x64 runtime (the launcher is not self-contained).
+- .NET 10 x64 runtime, 10.0.16 or later (the launcher is not self-contained).
 - Servers with password sign-in must run the **Authenticator** mod; without it SPT AUTH signs in like the official launcher.
 - The bundled server mod `SptAuth.Server` comes per line: `SPT.Auth.Launcher-<version>.zip` for server 5.0 (`~5.0.0-0`), `SPT.Auth.Launcher-<version>-SPT4.1.zip` for server 4.1 (`~4.1.6`). The exe is the same in both.
 - To build: .NET SDK 10 (tested with 10.0.405) and an SPT installation of the target line.
@@ -78,6 +78,8 @@ The BepInEx console window stays hidden while you play. Turn this off under sett
 ### Mod sync
 
 If the server has `SptAuth.Server` 1.5.0 or later with mod sync on, SPT AUTH checks the client mods (`BepInEx\plugins`, `BepInEx\patchers`) before every game start. A window shows which files will be added or removed and how large they are, and while loading the file, total progress, speed and time left. Every file is checked by SHA-256 before it replaces the old one. Removed files are kept in `SptAuth-sync\backup` in the game folder (the last 5 syncs). "Play without sync" is only offered if the server does not require the sync. The server owner chooses what is handed out in SPT AUTH Host. Replaces NarcoNet.
+
+**Important:** mods are programs. Files such as `.dll` run on your PC with your rights, and the server owner decides which ones you get. The checksum only shows that a file arrives as the server offers it, not that it is harmless. The window therefore lists program files first, marked ⚠. Only sync with servers whose owner you trust.
 
 ### Taking your profile along
 

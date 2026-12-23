@@ -119,12 +119,12 @@ public sealed partial class Redactor
 
     public void Know(string? value, string replacement)
     {
-        // very short names would tear holes into ordinary words
-        if (value is not { Length: >= 4 } || value is "SPT-" or "Fika" or "server" or "Admin" or "user") return;
+        // one letter or a number would tear holes into everything; two or three characters only match as written
+        if (value is not { Length: >= 2 } || value.Length < 4 && (value.All(char.IsAsciiDigit) || value is "SPT" or "EFT" or "PMC" or "AI") || value is "SPT-" or "Fika" or "server" or "Admin" or "user") return;
         // ids are glued to other words ("headless_<id>"), names must stand alone
         // An escaped slash (%2F) ends in a hex digit but is still a border.
         var edge = value.Length >= 24 && value.All(char.IsAsciiHexDigit) ? "[0-9a-f]" : @"\w";
-        _known.Add((new Regex($"(?:(?<=%[0-9a-f]{{2}})|(?<!{edge}))" + Regex.Escape(value) + $"(?!{edge})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), replacement));
+        _known.Add((new Regex($"(?:(?<=%[0-9a-f]{{2}})|(?<!{edge}))" + Regex.Escape(value) + $"(?!{edge})", (value.Length < 4 ? RegexOptions.None : RegexOptions.IgnoreCase) | RegexOptions.CultureInvariant), replacement));
     }
 
     private static IEnumerable<string> Names(string profile)
@@ -173,7 +173,7 @@ public sealed partial class Redactor
     [GeneratedRegex(@"(?i)([a-z]:[\\/]+users[\\/]+)[^\\/\r\n""']+")]
     private static partial Regex UserFolder();
 
-    [GeneratedRegex(@"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])(:\d+)?")]
+    [GeneratedRegex(@"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\.?\d)(:\d+)?")]
     private static partial Regex V4();
 
     [GeneratedRegex(@"(?i)(?<![\w:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![\w:])")]
@@ -191,16 +191,23 @@ public sealed partial class Redactor
         text = RandomId().Replace(text, "<removed-id>");
         text = LongHex().Replace(text, "<removed-hex>");
         text = Mail().Replace(text, "<mail>");
-        text = V4().Replace(text, m => IsAddress(m) ? Address(m.Value.Split(':')[0]) + m.Groups[5].Value : m.Value);
+        var before = text;
+        text = V4().Replace(text, m => IsAddress(before, m) ? Address(m.Value.Split(':')[0]) + m.Groups[5].Value : m.Value);
         return V6().Replace(text, m => m.Value is not ("::1" or "::") && IPAddress.TryParse(m.Value, out _) ? Address(m.Value) : m.Value);
     }
 
-    /// <summary>1.4.0.0 is a version: small first numbers only count as an address together with a port.</summary>
-    private static bool IsAddress(Match m)
+    [GeneratedRegex(@"(?i)(?:\bv|\bversion""?\s*[:=]?\s*""?v?)$")]
+    private static partial Regex VersionBefore();
+
+    /// <summary>Everything that can be an address is one, except where it is clearly a version: 5.0.0.0, v1.4.2.1, "Version=1.2.3.4".</summary>
+    private static bool IsAddress(string text, Match m)
     {
         var parts = Enumerable.Range(1, 4).Select(i => int.Parse(m.Groups[i].Value, CultureInfo.InvariantCulture)).ToArray();
         if (parts.Any(p => p > 255) || parts[0] is 0 or 127) return false;
-        return parts[0] >= 10 || m.Groups[5].Success;
+        if (m.Groups[5].Success) return true;
+        if (parts[3] == 0 && (parts[2] == 0 || parts[0] < 10)) return false;
+        int from = Math.Max(0, m.Index - 16);
+        return !VersionBefore().IsMatch(text[from..m.Index]);
     }
 
     // the same address keeps the same number, so a log can still be followed

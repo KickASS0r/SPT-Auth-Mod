@@ -3,9 +3,9 @@ using System.Security.Cryptography.X509Certificates;
 namespace SptAuth.Host;
 
 /// <summary>
-/// Trust for the server's own certificate (user\certs\server.crt), so the browser opens the SIC without a warning.
-/// SPT makes this certificate itself (self-signed, CN=localhost, names 127.0.0.1 and localhost), one per installation.
-/// It goes into "Trusted Root Certification Authorities" of the current Windows user only; Windows asks once.
+/// Up to 1.10.1 this program could put the server's own certificate (user\certs\server.crt) into "Trusted Root
+/// Certification Authorities" of the Windows user. That made Windows trust everything signed with user\certs\server.key,
+/// so it is gone; what is left takes such a trust back.
 /// Only the public certificate is read, never server.key.
 /// </summary>
 public partial class MainWindow
@@ -14,7 +14,7 @@ public partial class MainWindow
 
     private void WireCert()
     {
-        CertButton.Click += async (_, _) => await ToggleCert();
+        CertButton.Click += async (_, _) => await RemoveCertTrust();
     }
 
     private X509Certificate2? LoadCert(out string? error)
@@ -52,8 +52,7 @@ public partial class MainWindow
         if (cert is null)
         {
             CertStateText.Text = error;
-            CertButton.IsEnabled = false;
-            CertButton.Content = Text.T("certTrust");
+            CertButton.IsVisible = false;
             return;
         }
         bool trusted;
@@ -61,15 +60,16 @@ public partial class MainWindow
         catch (Exception ex)
         {
             CertStateText.Text = ex.Message;
-            CertButton.IsEnabled = false;
+            CertButton.IsVisible = false;
             return;
         }
         CertButton.IsEnabled = true;
-        CertButton.Content = Text.T(trusted ? "certRemove" : "certTrust");
+        CertButton.IsVisible = trusted;
+        CertButton.Content = Text.T("certRemove");
         CertStateText.Text = Text.F(trusted ? "certTrusted" : "certNotTrusted", cert.Thumbprint[..12]);
     }
 
-    private async Task ToggleCert()
+    private async Task RemoveCertTrust()
     {
         using var cert = LoadCert(out var error);
         if (cert is null)
@@ -77,10 +77,7 @@ public partial class MainWindow
             CertStateText.Text = error;
             return;
         }
-        bool trusted = IsTrusted(cert);
-        if (!trusted && !await Confirm(Text.T("certTrustTitle"), Text.T("certTrustText"), Text.T("certTrust")))
-            return;
-        if (trusted && !await Confirm(Text.T("certRemoveTitle"), Text.T("certRemoveText"), Text.T("certRemove")))
+        if (!IsTrusted(cert) || !await Confirm(Text.T("certRemoveTitle"), Text.T("certRemoveText"), Text.T("certRemove")))
             return;
         CertButton.IsEnabled = false;
         // Windows shows its own security question for the root store; it blocks, so not on the UI thread
@@ -91,8 +88,7 @@ public partial class MainWindow
                 using var store = new X509Store(StoreName.Root, StoreLocation.CurrentUser);
                 store.Open(OpenFlags.ReadWrite);
                 using var publicOnly = X509CertificateLoader.LoadCertificate(cert.RawData);
-                if (trusted) store.Remove(publicOnly);
-                else store.Add(publicOnly);
+                store.Remove(publicOnly);
                 return null;
             }
             catch (Exception ex)
@@ -101,10 +97,9 @@ public partial class MainWindow
             }
         });
         ShowCertState();
-        bool now = IsTrusted(cert);
-        if (failed != null || now == trusted)
+        if (failed != null || IsTrusted(cert))
             HostLine(Text.F("certFailed", failed ?? Text.T("certCancelled")), LineKind.Warning);
         else
-            HostLine(Text.T(now ? "certDoneTrust" : "certDoneRemove"), LineKind.Host);
+            HostLine(Text.T("certDoneRemove"), LineKind.Host);
     }
 }

@@ -146,6 +146,8 @@ public partial class MainWindow
             await File.WriteAllBytesAsync(temporary,data);
             if(ReadProfileFile(temporary) is not {} file || !string.Equals(file.Id,id,StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException(TransferMessage(new AuthReply{Error="not_a_profile"}));
+            // the login in the file counts, not the one the server listed
+            if(NameClash(file.Id,file.Login) is {} clash)throw new InvalidOperationException(NameClashText(clash));
             if(File.Exists(own))
             {
                 var vault=Vault;

@@ -9,6 +9,7 @@ using SPTarkov.Server.Core.DI;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Servers;
 using SPTarkov.Server.Core.Servers.Http;
+using SptAuth.Shared;
 using SptAuth.Sync;
 
 namespace SptAuth.Server;
@@ -30,6 +31,7 @@ public sealed class ModSync(SaveServer saves, IServiceProvider services) : IOnLo
     private readonly ConcurrentDictionary<string, Transfer> _transfers = new();
     private Func<HttpContext, string?>? _access;
     private bool _accessLooked;
+    private readonly object _accessLock = new();
 
     public string ModFolder { get; } = Path.GetDirectoryName(typeof(ModSync).Assembly.Location)!;
     public string ConfigFile => Path.Combine(ModFolder, "sync.json");
@@ -101,6 +103,8 @@ public sealed class ModSync(SaveServer saves, IServiceProvider services) : IOnLo
             if (_manifests.TryGetValue(profile, out var known) && DateTime.UtcNow - known.Built < TimeSpan.FromSeconds(15)) return known.Manifest;
         }
         var manifest = SyncRules.BuildManifest(GameRoot, config, profile, _hashes);
+        // Linux can hold two names that differ only in case; clients on Windows cannot, so the first one counts
+        manifest.Files = manifest.Files.DistinctBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
         var files = manifest.Files.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
         lock (_lock) _manifests[profile] = (manifest, DateTime.UtcNow, files);
         return manifest;
@@ -121,9 +125,20 @@ public sealed class ModSync(SaveServer saves, IServiceProvider services) : IOnLo
     /// </summary>
     public string? Resolve(HttpContext context)
     {
-        if (!_accessLooked)
+        lock (_accessLock)
         {
+            if (!_accessLooked) FindAccess();
             _accessLooked = true;
+        }
+        string? answer = _access is null ? "*" : _access(context);
+        if (answer != "*") return answer;
+        if (context.Request.Cookies.TryGetValue("PHPSESSID", out var cookie) && MongoId.IsValidMongoId(cookie) && saves.ProfileExists(new MongoId(cookie)))
+            return cookie;
+        return null;
+    }
+
+    private void FindAccess()
+    {
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
                 Type[] types;
@@ -135,23 +150,27 @@ public sealed class ModSync(SaveServer saves, IServiceProvider services) : IOnLo
                     if (!type.IsClass || type.IsAbstract || !type.Name.EndsWith("SyncAccessProvider", StringComparison.Ordinal)) continue;
                     var method = type.GetMethod("ResolveSyncProfile", [typeof(HttpContext)]);
                     if (method?.ReturnType != typeof(string)) continue;
+                    // a check that exists but does not work rejects everybody; it never falls back to the bare profile ID
+                    _access = static _ => null;
                     try
                     {
-                        if (services.GetService(type) is { } instance)
-                            _access = ctx => (string?)method.Invoke(instance, [ctx]);
+                        var instance = services.GetService(type) ?? throw new InvalidOperationException("not registered");
+                        _access = ctx => (string?)method.Invoke(instance, [ctx]);
                     }
-                    catch (Exception ex) { Console.Error.WriteLine(Prefix + "Mod sync: access check of " + type.FullName + " unavailable: " + ex.Message); }
+                    catch (Exception ex) { Console.Error.WriteLine(Prefix + "Mod sync: access check of " + type.FullName + " unavailable, all requests are rejected: " + ex.Message); }
+                    return;
                 }
             }
-        }
-        string? answer = _access?.Invoke(context) ?? (_access is null ? "*" : null);
-        if (answer != "*") return answer;
-        if (context.Request.Cookies.TryGetValue("PHPSESSID", out var cookie) && MongoId.IsValidMongoId(cookie) && saves.ProfileExists(new MongoId(cookie)))
-            return cookie;
-        return null;
     }
 
+    /// <summary>Display name for log and live view: one line, limited length.</summary>
     public string NameOf(string profileId)
+    {
+        string name = ConsoleChannel.Clean(RawNameOf(profileId));
+        return name.Length > 64 ? name[..64] : name;
+    }
+
+    private string RawNameOf(string profileId)
     {
         try
         {
@@ -198,7 +217,7 @@ public sealed class ModSync(SaveServer saves, IServiceProvider services) : IOnLo
         t.Last = now;
         double seconds = (now - t.Reported).TotalSeconds;
         if (!force && seconds < 0.5) return;
-        if (seconds > 0) t.Rate = (t.SentBytes - t.ReportedBytes) / seconds;
+        if (seconds >= 0.05) t.Rate = Math.Max(0, (t.SentBytes - t.ReportedBytes) / seconds);
         t.Reported = now;
         t.ReportedBytes = t.SentBytes;
         if (state is "done" or "cancel" or "failed") _transfers.TryRemove(t.Key, out _);
@@ -210,7 +229,7 @@ public sealed class ModSync(SaveServer saves, IServiceProvider services) : IOnLo
             files = t.Files, bytes = t.Bytes, sentFiles = t.SentFiles, sentBytes = t.SentBytes,
             file = t.File, rate = Math.Round(t.Rate), seconds = Math.Round((now - t.Started).TotalSeconds),
         });
-        Console.WriteLine(ConsoleCommands.Prefix + "@json sync " + payload);
+        ConsoleChannel.WriteLine("@json sync " + payload);
     }
 
     /// <summary>Transfers without any request for a minute ended without a report (closed launcher, lost connection).</summary>
@@ -291,6 +310,8 @@ public sealed class ModSyncListener(ModSync sync) : IHttpListener
 {
     private const string Root = "/sptauth/sync/";
     private DateTime _swept = DateTime.UtcNow;
+    private DateTime _rejectLogged;
+    private int _rejected;
 
     public bool CanHandle(HttpContext context) =>
         context.Request.Path.Value?.StartsWith(Root, StringComparison.OrdinalIgnoreCase) == true;
@@ -308,7 +329,13 @@ public sealed class ModSyncListener(ModSync sync) : IHttpListener
         string? profileId = sync.Resolve(context);
         if (profileId is null)
         {
-            Console.WriteLine(ModSync.Prefix + $"Mod sync: rejected request without valid sign-in from {ip}");
+            // one line per 10 s, however many requests arrive
+            Interlocked.Increment(ref _rejected);
+            if (DateTime.UtcNow - _rejectLogged > TimeSpan.FromSeconds(10))
+            {
+                _rejectLogged = DateTime.UtcNow;
+                Console.WriteLine(ModSync.Prefix + $"Mod sync: rejected {Interlocked.Exchange(ref _rejected, 0)} request(s) without valid sign-in, last from {ip}");
+            }
             response.StatusCode = StatusCodes.Status401Unauthorized;
             return;
         }
@@ -379,17 +406,28 @@ public sealed class ModSyncListener(ModSync sync) : IHttpListener
         sync.Report(transfer, "progress");
     }
 
+    private static readonly JsonSerializerOptions ReportJson = new() { PropertyNameCaseInsensitive = true };
+
     private sealed record ReportBody(string? State, int Files, long Bytes);
 
     private async Task ReportAsync(HttpContext context, string profile, string profileId, string ip, CancellationToken token)
     {
-        if (context.Request.ContentLength is > 4096)
+        var raw = new byte[4097];
+        int length = await context.Request.Body.ReadAtLeastAsync(raw, raw.Length, throwOnEndOfStream: false, token);
+        if (length > 4096)
         {
             context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
             return;
         }
-        var body = await JsonSerializer.DeserializeAsync<ReportBody>(context.Request.Body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, token);
-        string state = body?.State?.ToLowerInvariant() switch
+        ReportBody? body;
+        try { body = JsonSerializer.Deserialize<ReportBody>(raw.AsSpan(0, length), ReportJson); }
+        catch (JsonException) { body = null; }
+        if (body is null)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+        string state = body.State?.ToLowerInvariant() switch
         {
             "start" => "start",
             "done" => "done",
@@ -399,8 +437,10 @@ public sealed class ModSyncListener(ModSync sync) : IHttpListener
         var transfer = sync.Track(profileId, ip, profile);
         if (state == "start")
         {
-            transfer.Files = Math.Max(0, body!.Files);
-            transfer.Bytes = Math.Max(0, body.Bytes);
+            // the client only says how much of the manifest it needs, so it can never be more than the manifest holds
+            var manifest = await Task.Run(() => sync.Manifest(profile), token);
+            transfer.Files = Math.Clamp(body.Files, 0, manifest.Files.Count);
+            transfer.Bytes = Math.Clamp(body.Bytes, 0, manifest.Files.Sum(f => f.Size));
             transfer.SentFiles = 0;
             transfer.SentBytes = 0;
             transfer.ReportedBytes = 0;

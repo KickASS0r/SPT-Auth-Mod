@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using SPTarkov.Common.Models.Logging;
@@ -39,6 +40,19 @@ public sealed class AuthOptions
     public List<string> AnonymousWebSockets { get; set; } = ["/sain/websocket/"];
 
     /// <summary>
+    /// HTTP routes that a tool on a trusted address (AnonymousRouteAddresses) may call without a sign-in (exact path,
+    /// trailing slash ignored). They are passed on without any profile, whatever cookie the tool sends. Default: the
+    /// read-only Fika status routes that status tools such as Fika Hub poll. An empty list switches this off.
+    /// </summary>
+    public List<string> AnonymousRoutes { get; set; } = ["/fika/presence/get", "/fika/location/raids", "/fika/client/check/version"];
+
+    /// <summary>
+    /// Fixed addresses that may use AnonymousRoutes, default this machine only. Requests that carry a proxy header
+    /// (X-Forwarded-For, X-Real-IP, Forwarded) never count: behind a local reverse proxy everybody looks local.
+    /// </summary>
+    public List<string> AnonymousRouteAddresses { get; set; } = ["127.0.0.1", "::1"];
+
+    /// <summary>
     /// Refuses every request whose path or query names a secret server file (this mod's data folder, user\credentials,
     /// user\certs, Fika's fika.jsonc and headless configs), whatever mod would answer it. File sync mods such as
     /// NarcoNet hand out SPT_Runtime/user/mods to clients; this keeps the account database, setup codes and keys
@@ -77,7 +91,18 @@ public sealed class AuthOptions
         ProfileHistory.Clamp();
         ProfileUpload ??= new ProfileUploadOptions();
         ProfileUpload.Clamp();
-        AnonymousWebSockets = (AnonymousWebSockets ?? [])
+        AnonymousWebSockets = CleanPaths(AnonymousWebSockets);
+        AnonymousRoutes = CleanPaths(AnonymousRoutes);
+        AnonymousRouteAddresses = (AnonymousRouteAddresses ?? [])
+            .Select(a => IPAddress.TryParse(a?.Trim(), out var ip) ? (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString() : null)
+            .OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static List<string> CleanPaths(List<string>? paths)
+    {
+        return (paths ?? [])
             .Where(p => !string.IsNullOrWhiteSpace(p) && p.Trim().StartsWith('/') && p.Trim().TrimEnd('/').Length > 1)
             .Select(p => p.Trim().TrimEnd('/'))
             .Distinct(StringComparer.OrdinalIgnoreCase)

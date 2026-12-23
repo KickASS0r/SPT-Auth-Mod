@@ -19,9 +19,9 @@ public sealed class SyncAccessProvider(AuthSettings settings, Sessions sessions,
         var ip = Http.ClientIp(context);
         if (ip is null) return null;
         string key = "token-ip:" + ip;
-        if (throttle.IsLocked(key, out _)) return null;
         context.Request.Cookies.TryGetValue("PHPSESSID", out var cookie);
         if (sessions.TryResolve(cookie, ip, out var session, allowService: true)) return session.ProfileId;
+        if (throttle.IsLocked(key, out _)) return null;
         logger.Warning($"[Authenticator] Rejected mod sync request (no valid sign-in) from {ip}");
         if (throttle.Fail(key, settings.Options.MaxInvalidTokensPerIp))
             store.Audit("lockout", null, null, ip.ToString(), "invalid_tokens");

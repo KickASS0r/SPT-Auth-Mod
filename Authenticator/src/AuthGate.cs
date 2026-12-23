@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -91,13 +92,6 @@ public sealed class AuthGate(
             await Http.ErrorAsync(context, StatusCodes.Status403Forbidden, "no_client_address");
             return;
         }
-        string tokenKey = "token-ip:" + ip;
-        if (throttle.IsLocked(tokenKey, out int retry))
-        {
-            await Http.ErrorAsync(context, StatusCodes.Status429TooManyRequests, "too_many_attempts", retry);
-            return;
-        }
-
         string path = context.Request.Path.Value ?? string.Empty;
         context.Request.Cookies.TryGetValue("PHPSESSID", out var cookie);
         bool loggedIn = sessions.TryResolve(cookie, ip, out var session, allowService: true);
@@ -135,6 +129,21 @@ public sealed class AuthGate(
             return;
         }
 
+        if (IsTrustedTool(context, path, ip))
+        {
+            await spt.HandleAsync(MongoId.Empty(), context, cancellationToken);
+            return;
+        }
+
+        // The lockout only covers requests that are refused anyway. A valid token (96 random bits, bound to its address)
+        // and the public routes above keep working, so a misconfigured tool cannot lock out players on the same address.
+        string tokenKey = "token-ip:" + ip;
+        if (throttle.IsLocked(tokenKey, out int retry))
+        {
+            await Http.ErrorAsync(context, StatusCodes.Status429TooManyRequests, "too_many_attempts", retry);
+            return;
+        }
+
         // path and address only, never the cookie value
         logger.Warning($"[Authenticator] Rejected (no valid sign-in): {path} from {ip}");
         if (throttle.Fail(tokenKey, settings.Options.MaxInvalidTokensPerIp))
@@ -143,6 +152,15 @@ public sealed class AuthGate(
             logger.Warning($"[Authenticator] Too many requests without a valid sign-in from {ip}, locked for {settings.Options.LockoutMinutes} min");
         }
         await Http.ErrorAsync(context, StatusCodes.Status401Unauthorized, "not_logged_in");
+    }
+
+    private bool IsTrustedTool(HttpContext context, string path, IPAddress ip)
+    {
+        var headers = context.Request.Headers;
+        return settings.Options.AnonymousRoutes.Contains(path.TrimEnd('/'), StringComparer.OrdinalIgnoreCase)
+            && settings.Options.AnonymousRouteAddresses.Contains(ip.ToString(), StringComparer.OrdinalIgnoreCase)
+            && !headers.ContainsKey("X-Forwarded-For") && !headers.ContainsKey("X-Real-IP") && !headers.ContainsKey("Forwarded")
+            && !headers.ContainsKey("X-Original-For"); // left by the server after it applied X-Forwarded-For
     }
 
     private async Task ForwardAsync(HttpContext context, SessionState session, string token, CancellationToken cancellationToken)

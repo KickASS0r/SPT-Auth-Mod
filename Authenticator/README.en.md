@@ -57,6 +57,8 @@ The file is created on first start. SPT AUTH Host switches `Enabled` too (settin
 | `MaxPasswordResetsPerIp` | `3` | "Forgot password" requests per IP within the time window |
 | `FailureWindowMinutes` / `LockoutMinutes` | `15` / `15` | Time window and lockout duration |
 | `AnonymousWebSockets` | `["/sain/websocket/"]` | Server WebSockets of other mods that connect without any sign-in and may stay open (exact path). Default: SAIN preset sync, which only sends "preset changed" notices. Empty list = every server WebSocket needs a valid token. If an older `config.json` lacks the entry, the default applies. |
+| `AnonymousRoutes` | `["/fika/presence/get", "/fika/location/raids", "/fika/client/check/version"]` | Since 1.10.1: HTTP routes that a tool on an address from `AnonymousRouteAddresses` may call without signing in (exact path). They are always passed on without a profile. Empty list = off. If an older `config.json` lacks the entry, the default applies. |
+| `AnonymousRouteAddresses` | `["127.0.0.1", "::1"]` | Since 1.10.1: fixed addresses that may use `AnonymousRoutes`. Default: this machine only. |
 | `BlockSecretFileDownloads` | `true` | Since 0.8.0: requests whose path or parameters point at secret server files (`user/mods/Authenticator/data`, `user/credentials`, `user/certs`, `fika.jsonc`, `fika-server/assets/scripts`, `HeadlessConfig.json`) get 403 and a warning in the log. Also applies with `Enabled: false`. |
 | `ProfileHistory.Enabled` | `true` | Profile history (from 0.5.0): copies of every profile in `data/profile-history.db`. Also runs with `Enabled: false`. |
 | `ProfileHistory.KeepLast` | `50` | Newest copies kept per profile (5 to 1000) |
@@ -110,6 +112,11 @@ Tested with Fika server 2.4.1 and 2.4.2, Fika.Headless 1.5.3 and the Fika Headle
 - Fika WebSockets (notifications, headless) sign in with `Authorization: Basic base64(<token>:)`. The mod checks the token and rewrites the header to the profile ID. A bare profile ID or a missing header is refused.
 - The Fika web API (`/fika/api/*`) has its own API key (`apiKey` in `fika.jsonc`); the mod stays out of it.
 - All players start through SPT AUTH (session token). Raid traffic between clients (UDP) is not affected.
+
+**Status tools such as Fika Hub (since 1.10.1):** they ask for players, raids and the Fika version without signing in. On the same machine this works out of the box, because the three read-only routes are listed in `AnonymousRoutes`. If the tool runs on another machine, add its fixed IP to `AnonymousRouteAddresses` and restart the server.
+- Only list read-only routes that do not depend on a profile. The answers contain player names, raids and profile IDs.
+- Requests through a reverse proxy (header `X-Forwarded-For`, `X-Real-IP` or `Forwarded`) never count as local. If your proxy sets none of these headers, every visitor looks local: empty `AnonymousRoutes` in that case.
+- The lockout after `MaxInvalidTokensPerIp` now only covers requests without a valid sign-in. Players signed in on the same machine keep playing, and new sign-ins work too.
 
 **Setting up a headless client:**
 1. Fika creates headless profiles itself (`headless.profiles.amount` in `fika.jsonc`). The mod recognises them and issues **no** setup codes for them; a headless profile never signs in with a password.

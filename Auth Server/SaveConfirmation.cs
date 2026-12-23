@@ -15,6 +15,8 @@ public sealed record Metadata : IModMetadata
     // The Forge takes every GUID only once, so the Linux package (own entry there) has its own. Folder and dll are the same everywhere.
 #if SPTAUTH_LINUX
     public string ModGuid {get;init;}="com.kickass0r.sptauthlinux";
+#elif SPTAUTH_LINUX_LAUNCHER
+    public string ModGuid {get;init;}="com.kickass0r.sptauthlauncherlinux";
 #else
     public string ModGuid {get;init;}="com.kickass0r.sptauth";
 #endif

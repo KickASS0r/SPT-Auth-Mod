@@ -57,10 +57,17 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets/logo.png') -Destination 
 $module = Join-Path $destination 'user/mods/SptAuth.Server'
 
 # --no-incremental: obj/ is shared by both targets, a switch of -Spt must recompile everything
-dotnet build (Join-Path $PSScriptRoot '../Auth Server/AuthServer.csproj') -c Release --no-incremental "-p:SptRuntime=$runtime" "-p:SptTarget=$Spt" -o $module
+dotnet build (Join-Path $PSScriptRoot '../Auth Server/AuthServer.csproj') -c Release --no-incremental "-p:SptRuntime=$runtime" "-p:SptTarget=$Spt" "-p:LinuxLauncherPackage=$($Linux.IsPresent)" -o $module
 
 if ($LASTEXITCODE) {
     throw 'Server mod build failed'
+}
+
+if ($Linux) {
+    # .NET stores string literals as UTF-16: the dll must carry the GUID of the launcher for Linux on the Forge
+    $guidText = [System.Text.Encoding]::Unicode.GetBytes('com.kickass0r.sptauthlauncherlinux')
+    $dllHex = [System.BitConverter]::ToString([System.IO.File]::ReadAllBytes((Join-Path $module 'SptAuth.Server.dll')))
+    if (-not $dllHex.Contains([System.BitConverter]::ToString($guidText))) { throw 'SptAuth.Server.dll was built without the GUID of the launcher for Linux' }
 }
 
 $readme = Join-Path $dist $(if ($Linux) { 'README-Launcher-Linux.txt' } else { 'README.txt' })

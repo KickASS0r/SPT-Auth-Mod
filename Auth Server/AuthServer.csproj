@@ -16,6 +16,10 @@
   <PropertyGroup Condition="'$(LinuxPackage)' == 'true'">
     <DefineConstants>$(DefineConstants);SPTAUTH_LINUX</DefineConstants>
   </PropertyGroup>
+  <!-- set by Auth Launcher/build.ps1 -Linux: own GUID for the launcher for Linux -->
+  <PropertyGroup Condition="'$(LinuxLauncherPackage)' == 'true'">
+    <DefineConstants>$(DefineConstants);SPTAUTH_LINUX_LAUNCHER</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <!-- IHostApplicationLifetime for the stop command -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

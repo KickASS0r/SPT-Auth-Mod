@@ -17,7 +17,7 @@ public partial class MainWindow : Window
     private enum State { Stopped, Starting, Running, Stopping, Crashed, Foreign }
 
     /// <summary>Command names for Tab completion, same as the SptAuth.Server mod.</summary>
-    private static readonly string[] CommandNames = ["help", "status", "players", "save", "stop", "msg ", "msg all ", "spt help", "spt ", "history ", "snapshot ", "snapshot all", "rollback ", "accounts", "setupcode ", "logout ", "block ", "unblock ", "servicetoken ", "servicetokens", "revoketokens "];
+    private static readonly string[] CommandNames = ["help", "status", "players", "save", "stop", "msg ", "msg all ", "spt help", "spt ", "history ", "snapshot ", "snapshot all", "rollback ", "accounts", "setupcode ", "logout ", "block ", "unblock ", "servicetoken ", "servicetokens", "revoketokens ", "uploads", "uploads on", "uploads off", "uploads approval on", "uploads approval off", "approveupload ", "rejectupload ", "importprofile "];
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(60);
 
     private readonly HostSettings _settings;
@@ -80,6 +80,7 @@ public partial class MainWindow : Window
         WireUpdates();
         WireTray();
         WireMonitor();
+        WireLauncherLink();
         HeaderGrid.SizeChanged += (_, _) => FitHeader();
         Localize();
         SetState(State.Stopped);

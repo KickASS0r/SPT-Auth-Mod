@@ -40,7 +40,8 @@ internal static class Program
         // подсовывается DXVK или драйвер кривой, лаунчер падает ещё до первого кадра.
         // Лаунчеру видеокарта не нужна — в таких случаях рисуем процессором.
         if (SoftwareRendering)
-            builder = builder.With(new Win32PlatformOptions { RenderingMode = [Win32RenderingMode.Software] });
+            builder = builder.With(new Win32PlatformOptions { RenderingMode = [Win32RenderingMode.Software] })
+                .With(new X11PlatformOptions { RenderingMode = [X11RenderingMode.Software] });
 
         return builder;
     }
@@ -75,6 +76,7 @@ internal static class Program
     /// </summary>
     private static string? FindDxvk()
     {
+        if (!OperatingSystem.IsWindows()) return null;
         var dirs = new[] { Settings.BaseDir, Environment.SystemDirectory };
         foreach (var dir in dirs)
         foreach (var name in new[] { "d3d11.dll", "dxgi.dll" })

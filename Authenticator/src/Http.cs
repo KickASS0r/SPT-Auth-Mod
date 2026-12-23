@@ -19,12 +19,30 @@ internal static class Http
     /// <summary>Reads a small plain JSON body; null when missing, too large or not a JSON object.</summary>
     public static async Task<JsonElement?> ReadJsonAsync(HttpContext context, int maxBytes, CancellationToken cancellationToken)
     {
+        if (await ReadBytesAsync(context, maxBytes, cancellationToken) is not { } bytes)
+        {
+            return null;
+        }
+        try
+        {
+            using var document = JsonDocument.Parse(bytes);
+            return document.RootElement.ValueKind == JsonValueKind.Object ? document.RootElement.Clone() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The request body, or null when it is larger than maxBytes.</summary>
+    public static async Task<byte[]?> ReadBytesAsync(HttpContext context, int maxBytes, CancellationToken cancellationToken)
+    {
         if (context.Request.ContentLength is > 0 and var length && length > maxBytes)
         {
             return null;
         }
         using var buffer = new MemoryStream();
-        var chunk = new byte[4096];
+        var chunk = new byte[16 * 1024];
         int read;
         while ((read = await context.Request.Body.ReadAsync(chunk, cancellationToken)) > 0)
         {
@@ -34,15 +52,7 @@ internal static class Http
                 return null;
             }
         }
-        try
-        {
-            using var document = JsonDocument.Parse(buffer.ToArray());
-            return document.RootElement.ValueKind == JsonValueKind.Object ? document.RootElement.Clone() : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
+        return buffer.ToArray();
     }
 
     public static string? Str(JsonElement body, string name)

@@ -42,6 +42,10 @@ Mit `--yes --open` läuft es ohne Fragen, `--port 6970` setzt den Port, `--unins
 
 Alles andere geht an die Server-Konsole, z. B. `sudo sptauth players`, `sudo sptauth msg all Hallo`, `sudo sptauth setupcode Alice` oder `sudo sptauth accounts`. `sudo sptauth help` listet alles.
 
+Spieler können ihr Profil mitnehmen und wieder hochladen: `sudo sptauth uploads` zeigt wartende Uploads, `approveupload <profil>` und `rejectupload <profil>` entscheiden, `uploads off` schaltet die Funktion ganz aus.
+
+Eine Profildatei übernimmst du selbst mit `sudo sptauth importprofile /home/server/spt/<Datei>.json`, auch die eines neuen Spielers (danach `sudo sptauth setupcode <Name>`). Leg sie dafür in den SPT-Ordner: `/tmp` und den übrigen Inhalt von `/home` sieht der Server nicht. Der Benutzer, unter dem der Server läuft, muss sie lesen dürfen. Lösche sie danach wieder.
+
 ## Vom Windows-PC umziehen
 
 1. Im SPT AUTH Host „Sicherungen“ öffnen und „Jetzt sichern“ klicken (Host ab 1.8.0).
@@ -58,7 +62,7 @@ Alles andere geht an die Server-Konsole, z. B. `sudo sptauth players`, `sudo spt
 
 Lass den Passwortschutz an, wenn der Server aus dem Internet erreichbar ist.
 
-`network open` erlaubt das bekannte Standardkonto der Web-Konsole (SIC) nur noch vom Server selbst. Von deinem PC aus erreichst du sie über einen Tunnel: `ssh -L 6969:127.0.0.1:6969 <Benutzer>@<Server>`, dann `https://127.0.0.1:6969` öffnen.
+`network open` erlaubt das bekannte Standardkonto der Web-Konsole (SIC) nur noch vom Server selbst. Von deinem PC aus erreichst du sie über einen Tunnel: `ssh -L 7969:127.0.0.1:6969 <Benutzer>@<Server>`, dann `https://127.0.0.1:7969` öffnen. Port 6969 bleibt so für einen eigenen SPT-Server auf deinem PC frei.
 
 ## Gut zu wissen
 

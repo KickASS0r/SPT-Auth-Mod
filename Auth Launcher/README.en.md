@@ -2,7 +2,7 @@
 
 Deutsche Fassung: [README.md](README.md)
 
-Alternative launcher for Windows x64 and SPT 5.0 or SPT 4.1 (4.1.6 or later) with support for the server mod **Authenticator** (real password sign-in, game start with a session token instead of the profile ID).
+Alternative launcher for Windows x64, Linux x86_64 and SPT 5.0 or SPT 4.1 (4.1.6 or later) with support for the server mod **Authenticator** (real password sign-in, game start with a session token instead of the profile ID).
 
 ![SPT AUTH Launcher](showcase/launcher-01-main.png)
 
@@ -16,12 +16,14 @@ SPT AUTH is a fork of **SPT Echo** by ahav4ik. SPT Echo is based on the **SPT Li
 
 Please do not report SPT AUTH bugs to the original projects: the changes in this fork are not made by ahav4ik or ZHSsh.
 
-The launcher shows this note on its home page as well, in the GitHub tile ("fork of SPT Echo").
+The GitHub tile on the home page (settings → cards) leads to SPT AUTH itself: source code, releases, report a bug.
 
 ## What SPT AUTH changes compared to SPT Echo
 
 - Port to SPT 5.0 (SPTushonka client, patching from `*.spt-bak` before the game starts).
 - Sign-in to servers running the **Authenticator** mod: password dialog, setup code, change server password, sign out from the server. The game starts with a session token. Without Authenticator the launcher behaves like SPT Echo.
+- **Remember password** (box in the sign-in window, off by default): the launcher signs in by itself on the next start. Windows encrypts the password for your user account, on Linux it is kept in the keyring. Unticking deletes it at once; after a new server certificate you have to enter it again.
+- **Linux version** of the launcher: starts the game through `umu-run` (Proton) and takes prefix, Proton and launch options from the SPT launcher. Guide: [`README-release-linux.txt`](README-release-linux.txt), build: `build.ps1 -Linux`.
 - Clean server shutdown through its own server mod `SptAuth.Server` (the 5.0 server ignores Ctrl+C).
 
 ## Requirements
@@ -65,6 +67,10 @@ Afterwards `SPT.Echo.Launcher.exe` and the old server mod `user\mods\SptEcho.Sav
 
 Some server mods bring their own files for weapons, clothing or maps. If your PC does not have them, SPT AUTH shows list and size before the game starts and, after your click, downloads them from the server to `SPT_Runtime\user\cache\bundles`. Every file is checked. You do not need the official SPT launcher for this.
 
+### Shut everything down after the game
+
+With settings → "Close the launcher and its server after the game" (off by default) the launcher does not open again when the game ends: it lets the server save, stops it and exits completely, including the tray icon. If the server does not confirm the save, it keeps running and the launcher tells you. A server the launcher did not start (e.g. through SPT AUTH Host) keeps running. Leave the option off if others play on your server, they would be disconnected.
+
 ### BepInEx console
 
 The BepInEx console window stays hidden while you play. Turn this off under settings → "Hide the BepInEx console while playing", then `BepInEx.cfg` decides again. The log `BepInEx\LogOutput.log` is written either way.
@@ -72,6 +78,25 @@ The BepInEx console window stays hidden while you play. Turn this off under sett
 ### Mod sync
 
 If the server has `SptAuth.Server` 1.5.0 or later with mod sync on, SPT AUTH checks the client mods (`BepInEx\plugins`, `BepInEx\patchers`) before every game start. A window shows which files will be added or removed and how large they are, and while loading the file, total progress, speed and time left. Every file is checked by SHA-256 before it replaces the old one. Removed files are kept in `SptAuth-sync\backup` in the game folder (the last 5 syncs). "Play without sync" is only offered if the server does not require the sync. The server owner chooses what is handed out in SPT AUTH Host. Replaces NarcoNet.
+
+### Taking your profile along
+
+The other server needs Authenticator 1.10.0 or later. If something is not possible right now, the launcher says why when you click.
+
+**From your own PC, without switching servers:** with "Local" chosen at the bottom right, right-click your profile (or click your name at the top right):
+
+- **"Send to server…"** sends the state on your PC to one of your saved servers.
+- **"Fetch from server…"** brings your profile from there to your PC; an existing state is backed up first.
+- You choose the server, sign in in the same window and see both states side by side before anything happens. Sending leaves your local server running if it is password protected. Otherwise, and always when fetching, it restarts briefly: the launcher does that itself, also when SPT AUTH Host started the server (both from the same version on). If somebody is in a raid there, nothing happens. Only a server in its own console window has to be closed by you; the launcher waits for it.
+- Choose a new server once at the bottom right first and confirm its certificate.
+
+**While connected to the other server** the entries are called "Download profile…" and "Upload profile…":
+
+- **Download:** "Put into my SPT" places the profile directly in your local SPT; an existing state is backed up first. Your local server must be stopped. Then play on at home with the same SPT version and the same server mods.
+- **Upload:** the launcher finds your profile by itself and shows name, level and date. The server owner approves the upload (unless they switched the approval off), then it replaces the state on the server; nothing is merged.
+- **After the upload** the launcher shows at the bottom whether it still waits. Once it is in place, the new level appears by itself within seconds.
+- This only works with the profile that came from this server. A profile created separately at home has another number, even with the same name.
+- If the owner has switched the function off, both menu entries are missing.
 
 ### Network access
 

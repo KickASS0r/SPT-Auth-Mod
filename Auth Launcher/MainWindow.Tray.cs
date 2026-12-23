@@ -70,6 +70,18 @@ public partial class MainWindow
         Close();
     }
 
+    private bool _exitAfterGame;
+
+    /// <summary>
+    /// Setting "ExitAfterGame": same shutdown as ExitForReal, but the window stays hidden and nothing is asked.
+    /// It only comes back when the server did not confirm its shutdown.
+    /// </summary>
+    private void ExitAfterGame()
+    {
+        _exitAfterGame = true;
+        ExitForReal();
+    }
+
     private bool IsGameRunning() => _gameRunning || ModManager.GameRunning(_settings.ResolveGamePath());
     private bool _approvedClose;
     private bool _confirmingExit;
@@ -98,6 +110,8 @@ public partial class MainWindow
         if(userClose && !_approvedClose)
         {
             e.Cancel=true;
+            bool afterGame=_exitAfterGame;
+            _exitAfterGame=false;
             if(_ending || _confirmingExit)return;
             if(!_reallyClosing && _settings.CloseToTray)
             {
@@ -117,7 +131,8 @@ public partial class MainWindow
                 return;
             }
 
-            if(Local && !_server.StartedByUs && _serverState==ServerState.Online)
+            // after a game a server started elsewhere (e.g. SPT AUTH Host) simply keeps running, without a question
+            if(!afterGame && Local && !_server.StartedByUs && _serverState==ServerState.Online)
             {
                 _confirmingExit=true;
                 try
@@ -140,7 +155,7 @@ public partial class MainWindow
             {
                 if(_server.StartedByUs)
                 {
-                    await RevealShutdownNotice(Loc.T("waitingForServerStop"),false);
+                    if(!afterGame || CanDraw)await RevealShutdownNotice(Loc.T("waitingForServerStop"),false);
                     await StopOwned();
                 }
                 if(IsVisible)await FadeStageAsync(0);

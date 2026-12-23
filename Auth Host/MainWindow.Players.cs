@@ -34,6 +34,7 @@ public partial class MainWindow
         PlayersButton.Click += async (_, _) => await ShowPlayers();
         ClosePlayersButton.Click += (_, _) => HideModal();
         PlayersRefreshButton.Click += async (_, _) => await LoadPlayers();
+        PlayersImportButton.Click += async (_, _) => await ImportProfile();
         PlayersSearchBox.TextChanged += (_, _) => RenderPlayers();
         SecretCopy.Click += async (_, _) =>
         {
@@ -49,6 +50,8 @@ public partial class MainWindow
         PlayersTitle.Text = Text.T("players");
         PlayersSearchBox.Watermark = Text.T("search");
         PlayersRefreshButton.Content = Text.T("refresh");
+        PlayersImportButton.Content = Text.T("plImport");
+        ToolTip.SetTip(PlayersImportButton, Text.T("plImportHint"));
         ClosePlayersButton.Content = Text.T("close");
         SecretTitle.Text = Text.T("secretTitle");
         SecretCopy.Content = Text.T("copy");
@@ -75,6 +78,18 @@ public partial class MainWindow
                     using var document = JsonDocument.Parse(rest[(space + 1)..]);
                     var e = document.RootElement.Clone();
                     Dispatcher.UIThread.Post(() => OnSyncEvent(e));
+                }
+                catch (JsonException) { }
+                return true;
+            }
+            // unsolicited: a player uploaded a profile and waits for an answer
+            if (space > 0 && rest[..space] == "upload")
+            {
+                try
+                {
+                    using var document = JsonDocument.Parse(rest[(space + 1)..]);
+                    var user = Str(document.RootElement, "user");
+                    Dispatcher.UIThread.Post(() => OnUploadWaiting(user));
                 }
                 catch (JsonException) { }
                 return true;
@@ -197,6 +212,7 @@ public partial class MainWindow
                         a.TryGetProperty("sessions", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetInt32() : 0,
                         Opt(a, "setupCodeUntil"), Opt(a, "lastSignIn"));
             }
+            await LoadUploads();
             if (epoch != _playersEpoch) return;
             PlayersStatus.Text = Text.F("playersCount", _players.Count, _players.Count(p => p.State != "offline"))
                 + (HasAuthenticator ? "" : "  ·  " + Text.T("playersNoAuth"));
@@ -255,7 +271,11 @@ public partial class MainWindow
                             Children =
                             {
                                 new TextBlock { Text = player.Nickname, FontSize = 15, Foreground = AppTheme.Brush("Heading"), TextTrimming = TextTrimming.CharacterEllipsis },
-                                new TextBlock { Text = player.Account + "  ·  " + StateLabel(player.State), FontSize = 12, Foreground = AppTheme.Brush("Muted"), TextTrimming = TextTrimming.CharacterEllipsis },
+                                new TextBlock
+                                {
+                                    Text = player.Account + "  ·  " + StateLabel(player.State) + (_uploads.ContainsKey(player.Id) ? "  ·  " + Text.T("plUploadMark") : ""),
+                                    FontSize = 12, Foreground = AppTheme.Brush(_uploads.ContainsKey(player.Id) ? "Highlight" : "Muted"), TextTrimming = TextTrimming.CharacterEllipsis,
+                                },
                             },
                         },
                         new TextBlock { [Grid.ColumnProperty] = 2, Text = player.Level is { } l ? "Lv " + l : "–", FontSize = 13, Foreground = AppTheme.Brush("Accent"), VerticalAlignment = VerticalAlignment.Center },
@@ -298,6 +318,8 @@ public partial class MainWindow
             FontSize = 13, Foreground = AppTheme.Brush("Muted"), TextWrapping = TextWrapping.Wrap,
         });
         _detailStatus = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = AppTheme.Brush("Highlight") };
+
+        if (_uploads.TryGetValue(player.Id, out var upload)) RenderUpload(player, upload);
 
         // message
         PlayerDetail.Children.Add(Heading(Text.T("plMessage")));

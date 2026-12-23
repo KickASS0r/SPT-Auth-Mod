@@ -420,10 +420,11 @@
                 </ScrollViewer>
               </Border>
             </Grid>
-            <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="15">
+            <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="15">
               <TextBlock x:Name="PlayersStatus" Classes="muted" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"/>
-              <Button x:Name="PlayersRefreshButton" Grid.Column="1" Classes="flat" VerticalAlignment="Center"/>
-              <Button x:Name="ClosePlayersButton" Grid.Column="2" Classes="side primary" Width="132"/>
+              <Button x:Name="PlayersImportButton" Grid.Column="1" Classes="side" IsVisible="False"/>
+              <Button x:Name="PlayersRefreshButton" Grid.Column="2" Classes="flat" VerticalAlignment="Center"/>
+              <Button x:Name="ClosePlayersButton" Grid.Column="3" Classes="side primary" Width="132"/>
             </Grid>
           </Grid>
         </Border>

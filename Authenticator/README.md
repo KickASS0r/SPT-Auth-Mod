@@ -63,6 +63,9 @@ Die Datei wird beim ersten Start angelegt. `Enabled` schaltet auch SPT AUTH Host
 | `ProfileHistory.KeepDailyDays` | `30` | Dazu die letzte Kopie jedes Tages für so viele Tage (0 = keine) |
 | `ProfileHistory.ScanSeconds` | `10` | Wie oft der Mod nach geänderten Profildateien sieht |
 | `ProfileHistory.ActiveBlockMinutes` | `3` | Zurücksetzen gesperrt, solange der Spieler in so vielen Minuten aktiv war |
+| `ProfileUpload.Enabled` | `true` | Profil mitnehmen (ab 1.10.0). `false` schaltet die Funktion ganz aus: kein Herunterladen, kein Hochladen, nichts wird übernommen |
+| `ProfileUpload.RequireApproval` | `true` | Jeder Upload wartet auf die Freigabe des Serverbesitzers. `false`: Er wird von selbst übernommen, sobald der Spieler offline ist |
+| `ProfileUpload.MaxMegabytes` | `25` | Größte angenommene Profildatei (1 bis 28) |
 
 Eine kaputte `config.json` schaltet den Schutz **nicht** ab. Der Mod meldet dann einen Fehler und arbeitet mit den Standardwerten weiter.
 
@@ -76,6 +79,7 @@ Der Mod hängt eine eigene Seite in die SIC-Webkonsole des Servers ein (Link auf
 - **Sitzungen:** Profil, Adresse, Anmeldezeit, letzte Anfrage. Tokens werden nie angezeigt.
 - **Dienst-Tokens** (ab 0.3.0): feste Tokens für Clients ohne Spieler, zum Beispiel einen Fika-Headless-Client. Konto, Name und erlaubte IP-Adressen wählen (1 bis 8, Pflicht). Das Token wird nur einmal angezeigt und nur als Hash gespeichert. Es hat kein Zeitlimit, gilt aber nur von den angegebenen Adressen und nur für Spielanfragen und WebSockets, nie für die Konto-Schnittstelle (Anmeldung, Passwort, Wipe, Löschen). Eingesetzt wird es dort, wo der Client seine Session-ID erwartet (`-token=`, Cookie `PHPSESSID`). *Widerrufen* beendet es sofort, Sperren des Kontos widerruft alle seine Dienst-Tokens.
 - **Profilverlauf** (ab 0.5.0): Der Mod speichert eine Kopie, sobald sich eine Profildatei ändert (nur wenn der Inhalt neu ist, komprimiert mit Brotli, etwa 8 KB statt 60 KB). Reiter wählen, Profil auswählen: Liste mit Zeit, Anlass (vom Server gespeichert, von Hand gesichert, vor einem Zurücksetzen), Level, Gegenständen und Rubeln. *Jetzt sichern* legt sofort eine Kopie an. *Zurücksetzen* spielt eine Kopie zurück, nach Bestätigung: Der Mod sichert vorher den aktuellen Stand (Anlass „vor einem Zurücksetzen“, damit lässt sich jedes Zurücksetzen rückgängig machen), schreibt die Datei und lädt das Profil im Server neu. Gesperrt, solange der Spieler online oder im Raid ist. Aufbewahrung: die neuesten `KeepLast` Kopien und die letzte Kopie jedes Tages für `KeepDailyDays` Tage.
+- **Profil-Uploads** (ab 1.10.0): siehe „Profil mitnehmen“.
 - **Protokoll:** die neuesten 150 Ereignisse (Anmeldungen, Fehlversuche, Sperren, Admin-Aktionen mit dem SIC-Benutzer). Passwörter, Codes und Tokens stehen nie darin.
 
 Die Seite ist so gut geschützt wie die SIC selbst. Ab Werk lässt die SIC Besucher vom eigenen Rechner ohne Passwort herein (`http.json`: `webAuthenticationConfig.requireCredentialsOnLocalhost: false`). Von anderen Rechnern braucht es eine SIC-Anmeldung mit Admin-Recht. Vor jedem Zugriff von außen den Standardzugang der SIC ändern.
@@ -87,6 +91,18 @@ Ab 0.6.0 auch die Kontoaktionen der SIC-Seite als Konsolenbefehle: `accounts` (K
 Ab 0.7.0 Dienst-Tokens über die Konsole: `servicetoken <profil> <ip[,ip]> [name] [--json]` (neues Token, Antwortzeile mit `@secret`, nie im Serverlog; ein älteres Token desselben Profils mit gleichem Namen wird widerrufen), `servicetokens [--json]` (Liste ohne Tokenwert), `revoketokens <profil>`. SPT AUTH Host 1.3.0 richtet damit Fika-Headless-Clients per Klick ein (Token nur für 127.0.0.1, Name „SPT AUTH Host“, direkt in `HeadlessConfig.json`).
 
 Texte: Englisch, Deutsch, wenn der Server auf Deutsch läuft.
+
+## Profil mitnehmen (ab 1.10.0)
+Spieler laden im Launcher SPT AUTH ihr Profil herunter, spielen auf dem eigenen Server weiter und laden es wieder hoch. Das geht nur für das eigene, angemeldete Profil.
+
+- **Freigabe:** Ein Upload wartet in der SIC unter „Profil-Uploads“ (und in SPT AUTH Host unter „Spieler“), mit Level, Gegenständen und Rubeln vorher und nachher. Freigegeben wird das Profil ersetzt, sobald der Spieler `ActiveBlockMinutes` lang offline ist.
+- **Schalter:** In der SIC oder per Konsole lässt sich die Freigabe abschalten (`uploads approval off`) oder die ganze Funktion (`uploads off`). Ausgeschaltet kann niemand herunterladen oder hochladen, und der Launcher bietet es nicht an. Wartende Uploads bleiben liegen.
+- **Kein Zusammenführen:** Der Upload ersetzt den Stand auf dem Server. Spielt der Spieler zwischen Freigabe und Übernahme auf dem Server weiter, wartet der Upload auf eine neue Entscheidung.
+- **Rückgängig:** Der Stand davor liegt im Profilverlauf. Ist der Profilverlauf aus, werden keine Uploads angenommen.
+- **Geprüft wird:** Profil-ID, Konto und Benutzername, gleiche SPT-Linie, doppelte Namen, ob der Server die Datei laden kann. Uploads mit Gegenständen, die der Server nicht kennt, warten immer auf die Freigabe.
+- **Nicht erkennbar:** ob ein Spieler sein Profil auf dem eigenen PC bearbeitet hat.
+- **Konsole:** `uploads [on|off] [approval on|off]`, `approveupload <profil>`, `rejectupload <profil>`, `importprofile <datei>`. `importprofile` übernimmt eine Profildatei vom Server-PC, auch die eines neuen Spielers; danach mit `setupcode <profil>` einen Einrichtungscode ausgeben.
+- **Mehrere Server:** Jeder Server braucht das Profil mit derselben ID. Beim ersten Mal holt es der Besitzer des zweiten Servers mit `importprofile` herein, danach kann der Spieler dort selbst hochladen. Abgeglichen wird nichts von allein, es gilt der zuletzt hochgeladene Stand.
 
 ## Fika (SPT 4.1)
 Geprüft mit Fika-Server 2.4.1 und 2.4.2, Fika.Headless 1.5.3 und Fika Headless Manager auf SPT 4.1.6. Für normale Spieler ist nichts einzustellen:
@@ -140,6 +156,9 @@ MIT, siehe `LICENSE-SPT-AUTH.txt` im SPT-Ordner. Mitgelieferte Bibliotheken (Mic
 | `POST /forgot` | `{username}` | immer `{ok}`; Code nur für den Betreiber |
 | `POST /register` | `{username, password, edition}` | wie Login |
 | `GET /session` | – | Sitzungsdaten oder 401 |
+| `GET /profile` | – | die eigene Profildatei; 403 `transfer_disabled`, wenn die Funktion aus ist |
+| `GET /upload` | – | `{ok, transferEnabled, uploadEnabled, approval, maxBytes, uploadState, uploadTimeUtc, uploadNote}` |
+| `POST /upload` | Profildatei | wie `GET /upload`; Zustände `pending`, `approved`, `applied`, `rejected`, `failed` |
 | `POST /logout` | `{}` | `{ok}` |
 | `POST /password` | `{currentPassword, newPassword}` | `{ok}`, beendet alle anderen Sitzungen |
 | `POST /remove` | `{password}` | `{ok}` |

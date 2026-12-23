@@ -42,6 +42,10 @@ With `--yes --open` it runs without questions, `--port 6970` sets the port, `--u
 
 Everything else goes to the server console, e.g. `sudo sptauth players`, `sudo sptauth msg all Hello`, `sudo sptauth setupcode Alice` or `sudo sptauth accounts`. `sudo sptauth help` lists everything.
 
+Players can take their profile along and upload it again: `sudo sptauth uploads` shows waiting uploads, `approveupload <profile>` and `rejectupload <profile>` decide, `uploads off` switches the function off completely.
+
+You can put a profile file in place yourself with `sudo sptauth importprofile /home/server/spt/<file>.json`, also one of a new player (then `sudo sptauth setupcode <name>`). Put it in the SPT folder for this: the server does not see `/tmp` or the rest of `/home`. The user the server runs as must be allowed to read it. Delete it afterwards.
+
 ## Moving from a Windows PC
 
 1. In SPT AUTH Host open "Backups" and click "Back up now" (host 1.8.0 or later).
@@ -58,7 +62,7 @@ Profiles, accounts, passwords and profile history are taken over. They replace t
 
 Keep the password protection on when the server can be reached from the internet.
 
-`network open` allows the well-known default account of the web console (SIC) only from the server itself. From your PC you reach it through a tunnel: `ssh -L 6969:127.0.0.1:6969 <user>@<server>`, then open `https://127.0.0.1:6969`.
+`network open` allows the well-known default account of the web console (SIC) only from the server itself. From your PC you reach it through a tunnel: `ssh -L 7969:127.0.0.1:6969 <user>@<server>`, then open `https://127.0.0.1:7969`. This leaves port 6969 free for an SPT server on your own PC.
 
 ## Good to know
 

@@ -97,7 +97,7 @@
     <Style Selector="Button">
       <Setter Property="Theme" Value="{StaticResource LiveButton}"/>
     </Style>
-    <Style Selector="Button.rail:pointerover /template/ Border#Wash, Button.menu:pointerover /template/ Border#Wash, Button.profileRow:pointerover /template/ Border#Wash, Button.card:pointerover /template/ Border#Wash, Button.side:pointerover /template/ Border#Wash, Button.winbtn:pointerover /template/ Border#Wash">
+    <Style Selector="Button.rail:pointerover /template/ Border#Wash, Button.menu:pointerover /template/ Border#Wash, Button.profileRow:pointerover /template/ Border#Wash, Button.card:pointerover /template/ Border#Wash, Button.side:pointerover /template/ Border#Wash, Button.winbtn:pointerover /template/ Border#Wash, Button.flat:pointerover /template/ Border#Wash">
       <Setter Property="Opacity" Value="0.14"/>
     </Style>
     <Style Selector="Button.primary /template/ Border#Wash"><Setter Property="Background" Value="White"/></Style>
@@ -205,6 +205,20 @@
     <Style Selector="ListBox#ServerList ListBoxItem:selected Border.marker">
       <Setter Property="Background" Value="{DynamicResource T.Accent}" />
     </Style>
+    <Style Selector="ListBox#TransferServers ListBoxItem">
+      <Setter Property="Padding" Value="20,8" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector="ListBox#TransferServers ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource T.Hover}" />
+    </Style>
+    <Style Selector="ListBox#TransferServers ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource T.Active}" />
+    </Style>
+    <Style Selector="ListBox#TransferServers ListBoxItem:selected Border.marker">
+      <Setter Property="Background" Value="{DynamicResource T.Accent}" />
+    </Style>
 
     <!-- список модов: строки без выделения, только подсветка при наведении -->
     <Style Selector="ListBox#ModsList ListBoxItem">
@@ -238,9 +252,16 @@
     </Style>
 
     <!-- кнопки окна (своя шапка вместо виндовой) -->
+    <Style Selector="Button.flat">
+      <Setter Property="Foreground" Value="{DynamicResource T.Muted}"/>
+      <Setter Property="Padding" Value="10,6"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="CornerRadius" Value="2"/>
+    </Style>
+    <Style Selector="Button.flat:disabled, Button.winbtn:disabled"><Setter Property="Opacity" Value=".42"/></Style>
     <Style Selector="Button.winbtn">
       <Setter Property="Width" Value="46" />
-      <Setter Property="Height" Value="32" />
+      <Setter Property="Height" Value="40" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Foreground" Value="{DynamicResource T.Muted}" />
@@ -338,7 +359,7 @@
       <Setter Property="BorderBrush" Value="{DynamicResource T.Accent}"/>
     </Style>
     <Style Selector="Border.modal TextBox, Border.modal ComboBox">
-      <Setter Property="CornerRadius" Value="1"/>
+      <Setter Property="CornerRadius" Value="2"/>
       <Setter Property="Background" Value="{DynamicResource T.Field}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource T.Line}"/>
       <Setter Property="BorderThickness" Value="1"/>
@@ -353,7 +374,7 @@
       <Setter Property="Template">
         <ControlTemplate>
           <Grid ColumnDefinitions="18,*" ColumnSpacing="10" Background="Transparent">
-            <Border Name="Box" CornerRadius="1" Background="{DynamicResource T.Field}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1" Width="18" Height="18" Transitions="{DynamicResource Motion14}">
+            <Border Name="Box" CornerRadius="2" Background="{DynamicResource T.Field}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1" Width="18" Height="18" Transitions="{DynamicResource Motion14}">
               <PathIcon Name="Tick" Width="12" Height="10" Data="M 0,6 L 1.5,4.5 L 5,8 L 12.5,0 L 14,1.5 L 5,11 Z" Foreground="{DynamicResource T.Base}" Opacity="0"/>
             </Border>
             <ContentPresenter Grid.Column="1" Name="PART_ContentPresenter" VerticalAlignment="Center" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" TextWrapping="Wrap"/>
@@ -371,7 +392,7 @@
     <Style Selector="Border.modal CheckBox:checked /template/ PathIcon#Tick"><Setter Property="Opacity" Value="1"/></Style>
     <Style Selector="Border.modal Button.side">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="CornerRadius" Value="1"/>
+      <Setter Property="CornerRadius" Value="2"/>
       <Setter Property="BorderBrush" Value="{DynamicResource T.Line}"/>
     </Style>
     <Style Selector="Border.modal CheckBox /template/ PathIcon#Tick">
@@ -398,17 +419,14 @@
 
   <LayoutTransformControl x:Name="InterfaceLayout">
   <Panel x:Name="Stage" RenderOptions.RequiresFullOpacityHandling="True" Background="{DynamicResource T.Base}" Opacity="0">
-  <Grid x:Name="Shell" ColumnDefinitions="239,*">
+  <Grid x:Name="Shell" ColumnDefinitions="239,*" Margin="0,40,0,0">
     <Grid.Resources>
       <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent"/>
       <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="Transparent"/>
     </Grid.Resources>
     <Border x:Name="RailBack" Background="{DynamicResource T.Rail}" BorderBrush="{DynamicResource T.Line}" BorderThickness="0,0,1,0">
-      <Grid x:Name="Rail" RowDefinitions="94,76,Auto,*,Auto">
-        <StackPanel Margin="23,28,10,0" Spacing="0">
-          <TextBlock FontSize="32" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" LetterSpacing="2">SPT <Run Foreground="{DynamicResource T.Accent}">AUTH</Run></TextBlock>
-        </StackPanel>
-        <Border Grid.Row="1" BorderThickness="3,0,0,0" BorderBrush="{DynamicResource T.Accent}">
+      <Grid x:Name="Rail" RowDefinitions="76,Auto,*">
+        <Border BorderThickness="3,0,0,0" BorderBrush="{DynamicResource T.Accent}">
           <Border.Background><LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%"><GradientStop Color="{DynamicResource T.ActiveColor}" Offset="0"/><GradientStop Color="{DynamicResource T.RailColor}" Offset="1"/></LinearGradientBrush></Border.Background>
           <StackPanel Orientation="Horizontal" Spacing="14" Margin="16,0">
             <Panel Width="51" Height="51">
@@ -420,11 +438,11 @@
             <TextBlock Foreground="{DynamicResource T.Heading}" VerticalAlignment="Center" FontSize="18" FontWeight="Bold" Text="SPTushonka"/>
           </StackPanel>
         </Border>
-        <Grid x:Name="ProfilesHeading" Grid.Row="2" Margin="22,26,18,10" ColumnDefinitions="*,Auto">
+        <Grid x:Name="ProfilesHeading" Grid.Row="1" Margin="22,26,18,10" ColumnDefinitions="*,Auto">
           <TextBlock x:Name="SideCaption" Cursor="Arrow" FontSize="13" Foreground="{DynamicResource T.Muted}" LetterSpacing="2"/>
           <TextBlock x:Name="SideCount" Grid.Column="1" FontSize="13" Foreground="{DynamicResource T.Muted}"/>
         </Grid>
-        <ScrollViewer x:Name="ProfilesPane" Grid.Row="3" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="ProfilesPane" Grid.Row="2" Margin="0,0,0,12" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
           <StackPanel>
             <Grid>
               <Border x:Name="SelectedProfileMarker" IsVisible="False" IsHitTestVisible="False"
@@ -440,17 +458,11 @@
             </Button>
           </StackPanel>
         </ScrollViewer>
-        <StackPanel Grid.Row="4" Margin="0,0,0,16">
-          <Border Height="1" Background="{DynamicResource T.Line}" Margin="21,0,21,9"/>
-          <Button x:Name="BackupNav" Classes="rail"/>
-          <Button x:Name="SettingsNav" Classes="rail"/>
-          <TextBlock x:Name="BackupsLabel" IsVisible="False"/><TextBlock x:Name="ConfigLabel" IsVisible="False"/>
-        </StackPanel>
       </Grid>
     </Border>
 
     <!-- ============ ОСНОВНАЯ ОБЛАСТЬ ============ -->
-    <Grid x:Name="MainArea" Grid.Column="1" RowDefinitions="106,*,Auto" ClipToBounds="True">
+    <Grid x:Name="MainArea" Grid.Column="1" RowDefinitions="76,*,Auto" ClipToBounds="True">
       <Grid.Background>
         <RadialGradientBrush Center="70%,0%" GradientOrigin="70%,0%" RadiusX="80%" RadiusY="90%">
           <GradientStop Offset="0" Color="{DynamicResource T.Glow}" />
@@ -462,7 +474,7 @@
       <Canvas x:Name="WallCanvas" Grid.RowSpan="3" IsHitTestVisible="False">
         <Image x:Name="BackgroundImage" Stretch="Fill" IsVisible="False"/>
       </Canvas>
-      <Canvas Height="106" VerticalAlignment="Top" ClipToBounds="True" IsHitTestVisible="False">
+      <Canvas Height="76" VerticalAlignment="Top" ClipToBounds="True" IsHitTestVisible="False">
         <Image x:Name="HeaderImage" Source="{Binding #BackgroundImage.Source}" Stretch="Fill">
           <Image.Effect><BlurEffect Radius="18"/></Image.Effect>
         </Image>
@@ -492,7 +504,7 @@
         <Button x:Name="NavHistory" Classes="link nav" VerticalAlignment="Center"/>
       </StackPanel>
       <Button x:Name="AccountButton" Grid.Row="0" Classes="account"
-              HorizontalAlignment="Right" Margin="0,27,30,0" VerticalAlignment="Center" Padding="15,0,9,0">
+              HorizontalAlignment="Right" Margin="0,0,30,0" VerticalAlignment="Center" Padding="15,0,9,0">
 
 
         <StackPanel x:Name="AccountIdentity" Orientation="Horizontal" Spacing="10">
@@ -638,27 +650,27 @@
               </Button.Background>
               <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
                 <TextBlock Text="GitHub" FontFamily="Segoe UI" FontSize="34" FontWeight="Bold" Foreground="#F0F6FC" HorizontalAlignment="Center"/>
-                <TextBlock Text="{DynamicResource L.forkNote}" FontSize="16" Foreground="#A4B8AE" HorizontalAlignment="Center"/>
+                <TextBlock Text="SPT AUTH" FontSize="16" Foreground="#A4B8AE" HorizontalAlignment="Center"/>
               </StackPanel>
             </Button>
             <Button x:Name="GithubSource" Grid.Row="1" Classes="card" Height="56" ClipToBounds="True" BorderThickness="0,1,0,0" BorderBrush="#30363D" Background="Transparent">
               <Grid ColumnDefinitions="20,*,14" Margin="17,0">
                 <Path Width="17" Height="17" Stretch="Uniform" VerticalAlignment="Center" Stroke="#A4B8AE" StrokeThickness="1.6" Data="M6,3 L0,10 6,17 M14,3 L20,10 14,17 M12,1 L8,19"/>
-                <TextBlock Grid.Column="1" Text="{DynamicResource L.forkOriginal}" VerticalAlignment="Center" Margin="11,0,4,0" FontSize="16" Foreground="#F0F6FC" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="1" Text="{DynamicResource L.repoSource}" VerticalAlignment="Center" Margin="11,0,4,0" FontSize="16" Foreground="#F0F6FC" TextTrimming="CharacterEllipsis"/>
                 <Path Grid.Column="2" VerticalAlignment="Center" Stroke="#8B949E" StrokeThickness="1.4" Data="M1,11 L11,1 M2,1 H11 V10"/>
               </Grid>
             </Button>
             <Button x:Name="GithubReleases" Grid.Row="2" Classes="card" Height="56" ClipToBounds="True" BorderThickness="0,1,0,0" BorderBrush="#30363D" Background="Transparent">
               <Grid ColumnDefinitions="20,*,14" Margin="17,0">
                 <Path Width="17" Height="17" Stretch="Uniform" Stroke="#8DDDAB" StrokeThickness="1.6" Data="M10,1 V13 M5,8 L10,13 15,8 M2,14 V19 H18 V14"/>
-                <TextBlock Grid.Column="1" Text="{DynamicResource L.forkBase}" VerticalAlignment="Center" Margin="11,0,4,0" FontSize="16" Foreground="#F0F6FC" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="1" Text="{DynamicResource L.repoReleases}" VerticalAlignment="Center" Margin="11,0,4,0" FontSize="16" Foreground="#F0F6FC" TextTrimming="CharacterEllipsis"/>
                 <Path Grid.Column="2" VerticalAlignment="Center" Stroke="#8B949E" StrokeThickness="1.4" Data="M1,11 L11,1 M2,1 H11 V10"/>
               </Grid>
             </Button>
             <Button x:Name="GithubIssues" Grid.Row="3" Classes="card" Height="56" ClipToBounds="True" BorderThickness="0,1,0,0" BorderBrush="#30363D" Background="Transparent">
               <Grid ColumnDefinitions="20,*,14" Margin="17,0">
                 <Path Width="17" Height="17" Stretch="Uniform" Stroke="#B39CF4" StrokeThickness="1.6" Data="M10,1 A9,9 0 1 1 9.99,1 M10,5 V11 M10,14 V15"/>
-                <TextBlock Grid.Column="1" Text="{DynamicResource L.forkReleases}" VerticalAlignment="Center" Margin="11,0,4,0" FontSize="16" Foreground="#F0F6FC" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="1" Text="{DynamicResource L.repoIssues}" VerticalAlignment="Center" Margin="11,0,4,0" FontSize="16" Foreground="#F0F6FC" TextTrimming="CharacterEllipsis"/>
                 <Path Grid.Column="2" VerticalAlignment="Center" Stroke="#8B949E" StrokeThickness="1.4" Data="M1,11 L11,1 M2,1 H11 V10"/>
               </Grid>
             </Button>
@@ -816,7 +828,7 @@
             BorderThickness="1" BoxShadow="0 8 24 0 #80000000"/>
   </Canvas>
   <Grid x:Name="AccountOverlay" IsVisible="False" Background="Transparent" KeyboardNavigation.TabNavigation="Cycle">
-    <Border x:Name="AccountPopup" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,100,34,10"
+    <Border x:Name="AccountPopup" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,112,34,10"
             Background="{DynamicResource T.Surface}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1" BoxShadow="0 8 24 0 #90000000">
       <ScrollViewer MaxHeight="486" HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="AccountSheet" Cursor="Arrow" Width="342">
@@ -847,6 +859,8 @@
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>
+              <Button x:Name="AccountDownload" Classes="menu"/>
+              <Button x:Name="AccountUpload" Classes="menu"/>
               <Button x:Name="AccountAccess" Classes="menu"/>
               <Button x:Name="AccountServerPassword" Classes="menu" IsVisible="False"/>
               <Button x:Name="AccountLogout" Classes="menu" IsVisible="False"/>
@@ -888,7 +902,7 @@
         </StackPanel>
       </Border>
 
-      <Border x:Name="AccessPanel" Grid.RowSpan="3" ZIndex="13" Classes="modal" IsVisible="False" Width="525" Margin="20,36,20,18">
+      <Border x:Name="AccessPanel" Grid.RowSpan="3" ZIndex="13" Classes="modal" IsVisible="False" Width="525" Margin="20,50,20,18">
         <StackPanel Spacing="12">
           <TextBlock x:Name="AccessTitle" FontSize="24" FontWeight="Bold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource T.Heading}"/>
           <TextBlock x:Name="AccessInfo" Classes="muted" FontSize="14" TextWrapping="Wrap"/>
@@ -905,12 +919,13 @@
         </StackPanel>
       </Border>
       <!-- sign-in at a server with the Authenticator mod -->
-      <Border x:Name="ServerLoginPanel" Grid.RowSpan="3" ZIndex="13" Classes="modal" IsVisible="False" Width="525" Margin="20,36,20,18">
+      <Border x:Name="ServerLoginPanel" Grid.RowSpan="3" ZIndex="13" Classes="modal" IsVisible="False" Width="525" Margin="20,50,20,18">
         <StackPanel Spacing="12">
           <TextBlock x:Name="AuthTitle" FontSize="24" FontWeight="Bold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource T.Heading}"/>
           <TextBlock x:Name="AuthInfo" Classes="muted" FontSize="14" TextWrapping="Wrap"/>
           <TextBox x:Name="AuthUser" MaxLength="24"/>
           <TextBox x:Name="AuthPassword" PasswordChar="*" MaxLength="128"/>
+          <CheckBox x:Name="AuthRemember"/>
           <Grid ColumnDefinitions="*,Auto">
             <CheckBox x:Name="AuthSetupToggle"/>
             <Button x:Name="AuthForgot" Grid.Column="1" Classes="link" VerticalAlignment="Center"/>
@@ -925,6 +940,36 @@
             <Button x:Name="AuthCancel" Grid.Column="2" Classes="side" Width="130" Content="{DynamicResource L.cancel}"/>
             <Button x:Name="AuthAccept" Grid.Column="3" Classes="side primary" Width="155"/>
           </Grid>
+        </StackPanel>
+      </Border>
+      <!-- send a local profile to a saved server, or fetch it from there -->
+      <Border x:Name="TransferPanel" Grid.RowSpan="3" ZIndex="13" Classes="modal" IsVisible="False" Width="525" Margin="20,50,20,18">
+        <StackPanel Spacing="12">
+          <TextBlock x:Name="TransferTitle" FontSize="24" FontWeight="Bold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource T.Heading}"/>
+          <TextBlock x:Name="TransferInfo" Classes="muted" FontSize="14" TextWrapping="Wrap"/>
+          <Border Background="{DynamicResource T.Field}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1">
+            <ListBox x:Name="TransferServers" Background="Transparent" SelectionMode="Single" MaxHeight="190">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="local:ServerChoice">
+                  <Grid ColumnDefinitions="Auto,*">
+                    <Border Classes="marker" Width="3" Margin="-20,-8,14,-8" Background="Transparent" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Title}" FontSize="16" Foreground="{DynamicResource T.Heading}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Address}" Classes="muted" FontSize="12" />
+                    </StackPanel>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Border>
+          <TextBox x:Name="TransferUser" MaxLength="24"/>
+          <TextBox x:Name="TransferPassword" PasswordChar="*" MaxLength="128"/>
+          <Button x:Name="TransferOther" Classes="link" HorizontalAlignment="Left" IsVisible="False"/>
+          <TextBlock x:Name="TransferError" Foreground="#FFB08A" TextWrapping="Wrap" FontSize="14" IsVisible="False"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
+            <Button x:Name="TransferCancel" Classes="side" MinWidth="130" Content="{DynamicResource L.cancel}"/>
+            <Button x:Name="TransferAccept" Classes="side primary" MinWidth="155"/>
+          </StackPanel>
         </StackPanel>
       </Border>
       <!-- создание профиля -->
@@ -1029,7 +1074,7 @@
       </Border>
 
       <Border x:Name="BackupsPanel" Grid.RowSpan="3" ZIndex="12" Classes="modal" IsVisible="False"
-              Margin="30,38,30,28" MaxWidth="900" MaxHeight="620" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+              Margin="30,50,30,28" MaxWidth="900" MaxHeight="620" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
         <Grid RowDefinitions="Auto,0,*,Auto,Auto" RowSpacing="12">
           <TextBlock x:Name="BackupsTitle" FontSize="27" FontWeight="Bold" Foreground="{DynamicResource T.Heading}"/>
 
@@ -1065,7 +1110,7 @@
         </Grid>
       </Border>
       <Border x:Name="ConfirmPanel" Grid.RowSpan="3" ZIndex="13" Classes="modal" IsVisible="False" MaxWidth="540"
-              HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="30,38,30,28">
+              HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="30,50,30,28">
         <StackPanel Spacing="16">
           <TextBlock x:Name="ConfirmTitle" FontSize="25" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" TextWrapping="Wrap"/>
           <TextBlock x:Name="ConfirmBody" FontSize="15" Foreground="{DynamicResource T.Text}" TextWrapping="Wrap"/>
@@ -1080,7 +1125,7 @@
 
       <!-- Mod sync before the game starts (SptAuth.Server 1.5.0+) -->
       <Border x:Name="SyncPanel" Grid.RowSpan="3" ZIndex="13" Classes="modal" IsVisible="False" MaxWidth="680"
-              HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="30,38,30,28">
+              HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="30,50,30,28">
         <StackPanel Spacing="14">
           <TextBlock x:Name="SyncTitle" FontSize="25" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" TextWrapping="Wrap"/>
           <TextBlock x:Name="SyncSummary" FontSize="15" Foreground="{DynamicResource T.Text}" TextWrapping="Wrap"/>
@@ -1112,7 +1157,7 @@
         </StackPanel>
       </Border>
 
-      <Border x:Name="JournalPanel" Grid.RowSpan="3" ZIndex="12" Margin="28,40,28,25" Classes="modal" IsVisible="False"
+      <Border x:Name="JournalPanel" Grid.RowSpan="3" ZIndex="12" Margin="28,50,28,25" Classes="modal" IsVisible="False"
               HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MaxWidth="1000" MaxHeight="680">
         <Grid RowDefinitions="Auto,*,Auto" RowSpacing="16">
           <Grid ColumnDefinitions="*,Auto">
@@ -1132,7 +1177,7 @@
         </Grid>
       </Border>
       <!-- Installed mods, read only -->
-      <Border x:Name="ModsPanel" Grid.Row="0" Grid.RowSpan="3" ZIndex="11" Margin="26,34,26,20"
+      <Border x:Name="ModsPanel" Grid.Row="0" Grid.RowSpan="3" ZIndex="11" Margin="26,50,26,20"
               Classes="modal" IsVisible="False" MaxWidth="936" MaxHeight="650"
               HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{DynamicResource T.Surface}">
         <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16">
@@ -1179,7 +1224,7 @@
       </Border>
 
       <!-- настройки -->
-      <Border x:Name="SettingsPanel" Grid.RowSpan="3" ZIndex="11" Margin="18,34,18,10" MaxWidth="1220"
+      <Border x:Name="SettingsPanel" Grid.RowSpan="3" ZIndex="11" Margin="18,50,18,10" MaxWidth="1220"
               Classes="modal" IsVisible="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="24,17">
         <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="9">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
@@ -1216,6 +1261,7 @@
             <StackPanel Grid.Column="2" Spacing="8">
               <TextBlock x:Name="LaunchTitle" Classes="muted" FontSize="14" Margin="0,0,0,5"/>
               <CheckBox x:Name="MinimizeBox" Content="{DynamicResource L.minimizeOnLaunch}"/>
+              <CheckBox x:Name="ExitAfterGameBox" Content="{DynamicResource L.exitAfterGame}"/>
               <CheckBox x:Name="HideConsoleBox"/>
               <CheckBox x:Name="CloseToTrayBox"/>
               <TextBlock Text="{DynamicResource L.ownedServerExit}" Classes="muted" FontSize="13" TextWrapping="Wrap"/>
@@ -1227,6 +1273,20 @@
                 <CheckBox x:Name="ShowProfileCardBox" Content="{DynamicResource L.showProfileCard}" Margin="0,0,18,0"/>
                 <CheckBox x:Name="ShowGithubCardBox" Content="{DynamicResource L.showGithubCard}"/>
               </WrapPanel>
+              <Border x:Name="LinuxGroup" Classes="settingsGroup" Margin="0,5,0,0" IsVisible="False">
+                <StackPanel Spacing="6">
+                  <TextBlock x:Name="LinuxTitle" Foreground="{DynamicResource T.Heading}" FontWeight="SemiBold"/>
+                  <Grid ColumnDefinitions="*,10,*" RowDefinitions="Auto,6,Auto">
+                    <TextBlock x:Name="LinuxPrefixLabel" Classes="muted" FontSize="13"/>
+                    <TextBox x:Name="LinuxPrefixBox" Grid.Row="2"/>
+                    <TextBlock x:Name="LinuxProtonLabel" Grid.Column="2" Classes="muted" FontSize="13"/>
+                    <TextBox x:Name="LinuxProtonBox" Grid.Column="2" Grid.Row="2"/>
+                  </Grid>
+                  <TextBlock x:Name="LinuxOptionsLabel" Classes="muted" FontSize="13"/>
+                  <TextBox x:Name="LinuxOptionsBox" Watermark="MANGOHUD=1"/>
+                  <TextBlock x:Name="LinuxNote" Classes="muted" FontSize="13" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
             </StackPanel>
           </Grid>
           <Grid x:Name="AnimationsPane" IsVisible="False" Grid.Row="2" RowDefinitions="Auto,Auto,*" RowSpacing="18">
@@ -1314,8 +1374,7 @@
                   <Viewbox Stretch="Fill" IsHitTestVisible="False">
                     <Grid x:Name="PreviewLayout" Width="840" Height="470" ColumnDefinitions="163,*">
                       <Border Grid.Column="0" Background="{DynamicResource T.Rail}" BorderBrush="{DynamicResource T.Line}" BorderThickness="0,0,1,0">
-                        <Grid RowDefinitions="54,46,34,46,*,44">
-                          <TextBlock Margin="16,12" Text="SPT AUTH" FontSize="23" FontWeight="Bold" Foreground="{DynamicResource T.Heading}"/>
+                        <Grid RowDefinitions="25,46,34,46,*">
                           <Border Grid.Row="1" Background="{DynamicResource T.Active}" BorderBrush="{DynamicResource T.Accent}" BorderThickness="2,0,0,0">
                             <TextBlock Margin="14,0" VerticalAlignment="Center" Text="SPTushonka" FontSize="16"/>
                           </Border>
@@ -1326,10 +1385,15 @@
                               <TextBlock Text="{DynamicResource L.sampleProfile}" VerticalAlignment="Center" FontSize="13" MaxWidth="116" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                           </Border>
-                          <TextBlock Grid.Row="5" Margin="15,0" VerticalAlignment="Center" Text="{DynamicResource L.settingsTitle}" TextTrimming="CharacterEllipsis" FontSize="12"/>
                         </Grid>
                       </Border>
-                      <Border Grid.Column="1" Height="59" VerticalAlignment="Top" Background="{DynamicResource T.Bar}" BorderBrush="{DynamicResource T.Line}" BorderThickness="0,0,0,1">
+                      <Border Grid.ColumnSpan="2" Height="25" VerticalAlignment="Top" ZIndex="1" Background="{DynamicResource T.Rail}">
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="9,0" VerticalAlignment="Center">
+                          <Image Source="/assets/logo.png" Height="14"/>
+                          <TextBlock Text="LAUNCHER" FontSize="9" FontWeight="Bold" LetterSpacing="2" Foreground="{DynamicResource T.Accent}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Border>
+                      <Border Grid.Column="1" Height="46" Margin="0,25,0,0" VerticalAlignment="Top" Background="{DynamicResource T.Bar}" BorderBrush="{DynamicResource T.Line}" BorderThickness="0,0,0,1">
                         <Grid ColumnDefinitions="*,Auto" Margin="18,0">
                           <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
                             <TextBlock x:Name="PreviewNavGame" Foreground="{DynamicResource T.Heading}" FontWeight="SemiBold"/>
@@ -1446,9 +1510,19 @@
       </Border>
   </Grid>
   <!-- ШАПКА ОКНА: за неё таскаем окно, справа свернуть и закрыть -->
-  <Grid x:Name="TitleBar" Cursor="Arrow" Height="32" VerticalAlignment="Top" Background="Transparent" ColumnDefinitions="*,Auto">
-    <StackPanel Grid.Column="1" Orientation="Horizontal">
+  <!-- same bar as in SPT AUTH Host, including its default font -->
+  <Grid x:Name="TitleBar" Cursor="Arrow" Height="40" VerticalAlignment="Top" Background="{DynamicResource T.Rail}" ColumnDefinitions="Auto,*,Auto"
+        TextElement.FontFamily="{x:Static FontFamily.Default}">
+    <StackPanel Orientation="Horizontal" Spacing="10" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+      <Image Source="/assets/logo.png" Height="22"/>
+      <TextBlock Text="LAUNCHER" FontSize="13" FontWeight="Bold" LetterSpacing="3" Foreground="{DynamicResource T.Accent}" VerticalAlignment="Center"/>
+      <TextBlock x:Name="TitleVersionText" FontSize="12" Classes="muted" VerticalAlignment="Center"/>
+    </StackPanel>
+    <StackPanel Grid.Column="2" Orientation="Horizontal">
+      <Button x:Name="BackupNav" Classes="flat" VerticalAlignment="Center" Margin="0,0,6,0"/>
+      <Button x:Name="SettingsNav" Classes="winbtn" Content="⚙"/>
       <Button x:Name="MinimizeButton" Classes="winbtn" Content="—" ToolTip.Tip="{DynamicResource L.minimize}" />
+      <Button x:Name="MaximizeButton" Classes="winbtn" Content="☐"/>
       <Button x:Name="CloseButton" Classes="winbtn close" Content="✕" ToolTip.Tip="{DynamicResource L.close}" />
     </StackPanel>
   </Grid>
@@ -1461,7 +1535,7 @@
               Content="OK"/>
     </StackPanel>
   </Border>
-  <Border BorderBrush="{DynamicResource T.Line}" BorderThickness="1" IsHitTestVisible="False"/>
+  <Border x:Name="FrameLine" BorderBrush="{DynamicResource T.Line}" BorderThickness="1" IsHitTestVisible="False"/>
   </Panel>
   </LayoutTransformControl>
 </Window>

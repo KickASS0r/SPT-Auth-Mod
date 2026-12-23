@@ -5,6 +5,8 @@
 @layout BaseMudBlazorLayout
 @inject AdminService Admin
 @inject ProfileHistory History
+@inject ProfileUploads Uploads
+@implements IDisposable
 @inject WebLocalizationService WebLocalization
 
 <PageTitle>@T("title")</PageTitle>
@@ -64,6 +66,16 @@
                 </div>
             </section>
 
+            @if (_uploads.Count(u => u.State == "pending") is > 0 and var waiting && _tab != Tab.Uploads)
+            {
+                <div class="sic-alert" role="status">
+                    <div class="auth-confirm">
+                        <span>@F("uploads-waiting", waiting)</span>
+                        <button type="button" class="sic-btn sic-btn-small sic-btn-primary" @onclick="OpenUploads">@T("uploads-open")</button>
+                    </div>
+                </div>
+            }
+
             @if (_issued is { } issued)
             {
                 <div class="sic-alert sic-alert-info" role="status">
@@ -90,7 +102,7 @@
                     <div class="auth-confirm">
                         <span>@(pending.Action == PendingAction.Rollback
                             ? F("confirm-rollback", pending.Username, pending.Copy, pending.Detail ?? "")
-                            : F(pending.Action switch { PendingAction.Block => "confirm-block", PendingAction.Revoke => "confirm-revoke", PendingAction.RevokeToken => "confirm-revoke-token", _ => "confirm-code" }, pending.Username))</span>
+                            : F(pending.Action switch { PendingAction.Block => "confirm-block", PendingAction.Revoke => "confirm-revoke", PendingAction.RevokeToken => "confirm-revoke-token", PendingAction.Approve => "confirm-approve", PendingAction.Reject => "confirm-reject", PendingAction.ApprovalOff => "confirm-approval-off", _ => "confirm-code" }, pending.Username))</span>
                         <button type="button" class="sic-btn sic-btn-small sic-btn-primary" @onclick="Confirm">@T("yes")</button>
                         <button type="button" class="sic-btn sic-btn-small" @onclick="() => _pending = null">@T("cancel")</button>
                     </div>
@@ -107,6 +119,7 @@
                 <button type="button" role="tab" aria-selected="@(_tab == Tab.Sessions)" class="@TabClass(Tab.Sessions)" @onclick="() => _tab = Tab.Sessions">@T("tab-sessions") (@_view.Sessions.Count)</button>
                 <button type="button" role="tab" aria-selected="@(_tab == Tab.Services)" class="@TabClass(Tab.Services)" @onclick="() => _tab = Tab.Services">@T("tab-services") (@_view.ServiceTokens.Count)</button>
                 <button type="button" role="tab" aria-selected="@(_tab == Tab.History)" class="@TabClass(Tab.History)" @onclick="OpenHistory">@T("tab-history")</button>
+                <button type="button" role="tab" aria-selected="@(_tab == Tab.Uploads)" class="@TabClass(Tab.Uploads)" @onclick="OpenUploads">@T("tab-uploads") (@_uploads.Count(u => u.Open))</button>
                 <button type="button" role="tab" aria-selected="@(_tab == Tab.Audit)" class="@TabClass(Tab.Audit)" @onclick="() => _tab = Tab.Audit">@T("tab-audit")</button>
             </nav>
 
@@ -339,6 +352,82 @@
                         <p class="sic-faint">@F("history-note", _historyOptions.KeepLast, _historyOptions.KeepDailyDays, _historyCount, Size(_historyBytes))</p>
                         break;
 
+                    case Tab.Uploads:
+                        <p class="sic-muted">@T("uploads-lead")</p>
+                        @if (!History.Enabled)
+                        {
+                            <div class="sic-alert" role="alert">@T("uploads-no-history")</div>
+                        }
+                        <div class="auth-confirm">
+                            <label><input type="checkbox" checked="@Uploads.Options.Enabled" @onchange="e => SwitchUploads(e.Value is true)" /> @T("uploads-allow")</label>
+                            <label><input type="checkbox" checked="@Uploads.Options.RequireApproval" disabled="@(!Uploads.Options.Enabled)" @onchange="e => SwitchApproval(e.Value is true)" @key="_switchEpoch" /> @T("uploads-approval")</label>
+                        </div>
+                        <p class="sic-faint">@T(!Uploads.Options.Enabled ? "uploads-note-off" : Uploads.Options.RequireApproval ? "uploads-note-approval" : "uploads-note-auto")</p>
+                        @if (_uploads.Count == 0)
+                        {
+                            <p class="sic-muted">@T("none")</p>
+                        }
+                        else
+                        {
+                            <div class="auth-table-wrap">
+                                <table class="sic-table">
+                                    <thead>
+                                        <tr>
+                                            <th>@T("col-time")</th>
+                                            <th>@T("col-user")</th>
+                                            <th>@T("col-state")</th>
+                                            <th>@T("col-level")</th>
+                                            <th>@T("col-items")</th>
+                                            <th>@T("col-roubles")</th>
+                                            <th>@T("col-actions")</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var upload in _uploads)
+                                        {
+                                            var now = upload.Open ? Uploads.Current(upload.ProfileId) : null;
+                                            <tr>
+                                                <td class="sic-muted">@Time(upload.TimeUtc)</td>
+                                                <td>@Uploads.NameOf(upload.ProfileId)<div class="sic-faint sic-mono">@upload.Ip</div></td>
+                                                <td>
+                                                    <span class="@(upload.State is "applied" or "approved" ? "sic-tag auth-tag-ok" : upload.State == "pending" ? "sic-tag" : "sic-tag auth-tag-off")">@T("up-" + upload.State)</span>
+                                                    @if (upload.UnknownItems > 0 && upload.Open)
+                                                    {
+                                                        <div class="sic-faint">@F("uploads-unknown", upload.UnknownItems)</div>
+                                                    }
+                                                    @if (upload.Note is { } note)
+                                                    {
+                                                        <div class="sic-faint">@UploadNote(note)</div>
+                                                    }
+                                                    @if (upload.By is { } decider)
+                                                    {
+                                                        <div class="sic-faint">@(decider == "automatic" ? T("uploads-automatic") : decider)</div>
+                                                    }
+                                                </td>
+                                                <td>@if (now is not null){<span class="sic-faint">@(now.Level?.ToString(CultureInfo.InvariantCulture) ?? "–") → </span>}@(upload.Level?.ToString(CultureInfo.InvariantCulture) ?? "–")</td>
+                                                <td>@if (now is not null){<span class="sic-faint">@now.Items → </span>}@upload.Items</td>
+                                                <td>@if (now is not null){<span class="sic-faint">@now.Roubles.ToString("N0", CultureInfo.CurrentCulture) → </span>}@upload.Roubles.ToString("N0", CultureInfo.CurrentCulture)</td>
+                                                <td>
+                                                    @if (upload.Open)
+                                                    {
+                                                        <div class="auth-actions">
+                                                            @if (upload.State == "pending")
+                                                            {
+                                                                <button type="button" class="sic-btn sic-btn-small sic-btn-primary" disabled="@(_busy || !Uploads.Available)" @onclick="() => AskUpload(PendingAction.Approve, upload)">@T("act-approve")</button>
+                                                            }
+                                                            <button type="button" class="sic-btn sic-btn-small sic-btn-danger-outline" disabled="@_busy" @onclick="() => AskUpload(PendingAction.Reject, upload)">@T("act-reject")</button>
+                                                        </div>
+                                                    }
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                        <p class="sic-faint">@T("uploads-note")</p>
+                        break;
+
                     default:
                         @if (_view.Audit.Count == 0)
                         {
@@ -381,9 +470,9 @@
 </div>
 
 @code {
-    private enum Tab { Accounts, Sessions, Services, History, Audit }
-    private enum PendingAction { Code, Revoke, Block, RevokeToken, Rollback }
-    // for RevokeToken: ProfileId holds the token hash, Username the token's display name; for Rollback: Copy and its time in Detail
+    private enum Tab { Accounts, Sessions, Services, History, Uploads, Audit }
+    private enum PendingAction { Code, Revoke, Block, RevokeToken, Rollback, Approve, Reject, ApprovalOff }
+    // for RevokeToken: ProfileId holds the token hash, Username the token's display name; for Rollback: Copy and its time in Detail; for Approve and Reject: Copy is the upload
     private sealed record Pending(PendingAction Action, string ProfileId, string Username, long Copy = 0, string? Detail = null);
     private sealed record IssuedCode(string Username, string Code, DateTime ExpiresUtc);
     private sealed record IssuedService(string Username, string Label, string Token, string Ips);
@@ -409,6 +498,9 @@
     private int _historyCount;
     private long _historyBytes;
     private bool _busy;
+    private List<ProfileUpload> _uploads = [];
+    private int _switchEpoch;
+    private readonly CancellationTokenSource _closed = new();
 
     protected override async Task OnInitializedAsync()
     {
@@ -419,13 +511,83 @@
             _admin = state.User.Identity?.Name ?? "?";
         }
         _view = Admin.Load();
+        _uploads = Uploads.List();
+        _ = WatchUploads();
     }
+
+    // new uploads appear while the page is open
+    private async Task WatchUploads()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_closed.Token))
+            {
+                await InvokeAsync(() =>
+                {
+                    var list = Uploads.List();
+                    if (!list.SequenceEqual(_uploads))
+                    {
+                        _uploads = list;
+                        StateHasChanged();
+                    }
+                });
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // the page was closed
+        }
+    }
+
+    public void Dispose()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
+    }
+
+    private void OpenUploads()
+    {
+        _tab = Tab.Uploads;
+        _pending = null;
+        _uploads = Uploads.List();
+    }
+
+    private void AskUpload(PendingAction action, ProfileUpload upload)
+    {
+        _message = null;
+        _pending = new Pending(action, upload.ProfileId, Uploads.NameOf(upload.ProfileId), upload.Id);
+    }
+
+    private void SwitchUploads(bool on)
+    {
+        _pending = null;
+        _message = Uploads.SetOptions(on, null, "SIC: " + _admin) is null ? null : T("uploads-config");
+        _view = Admin.Load();
+    }
+
+    private void SwitchApproval(bool on)
+    {
+        _message = null;
+        _switchEpoch++; // the box shows the real state until the question is answered
+        if (!on)
+        {
+            _pending = new Pending(PendingAction.ApprovalOff, string.Empty, string.Empty);
+            return;
+        }
+        _pending = null;
+        _message = Uploads.SetOptions(null, true, "SIC: " + _admin) is null ? null : T("uploads-config");
+        _view = Admin.Load();
+    }
+
+    private string UploadNote(string note) => note.StartsWith('#') ? F("uploads-undo", note) : T("unote-" + note);
 
     private void Reload()
     {
         _pending = null;
         _message = null;
         _view = Admin.Load();
+        _uploads = Uploads.List();
         ForgetRevokedServiceToken();
         if (_tab == Tab.History)
         {
@@ -470,6 +632,33 @@
                     _busy = false;
                 }
                 LoadHistory();
+                break;
+            case PendingAction.Approve:
+                _busy = true;
+                try
+                {
+                    var (upload, error) = await Uploads.ApproveAsync(pending.Copy, "SIC: " + _admin);
+                    _message = upload?.State switch
+                    {
+                        "applied" => F("done-upload", pending.Username, upload.Note ?? ""),
+                        "approved" => F("done-approve", pending.Username),
+                        null => T("unote-" + (error ?? "failed")),
+                        _ => F("done-upload-failed", pending.Username, T("unote-" + (upload.Note ?? "failed"))),
+                    };
+                }
+                finally
+                {
+                    _busy = false;
+                }
+                _uploads = Uploads.List();
+                break;
+            case PendingAction.Reject:
+                _message = await Uploads.RejectAsync(pending.Copy, "SIC: " + _admin) ? F("done-reject", pending.Username) : T("unote-no-upload");
+                _uploads = Uploads.List();
+                break;
+            case PendingAction.ApprovalOff:
+                _message = Uploads.SetOptions(null, false, "SIC: " + _admin) is null ? null : T("uploads-config");
+                _switchEpoch++;
                 break;
             case PendingAction.Code:
                 var issued = Admin.IssueSetupCode(pending.ProfileId, _admin);

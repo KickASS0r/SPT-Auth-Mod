@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 
@@ -48,6 +49,9 @@ public sealed class AuthOptions
     /// <summary>Versioned profile copies for rollback in the SIC (own database data/profile-history.db).</summary>
     public HistoryOptions ProfileHistory { get; set; } = new();
 
+    /// <summary>Players bring back a profile they played on their own server.</summary>
+    public ProfileUploadOptions ProfileUpload { get; set; } = new();
+
     public int MaxFailedLoginsPerIp { get; set; } = 10;
     public int MaxFailedLoginsPerUser { get; set; } = 5;
     public int MaxInvalidTokensPerIp { get; set; } = 30;
@@ -71,6 +75,8 @@ public sealed class AuthOptions
         LockoutMinutes = Math.Clamp(LockoutMinutes, 1, 24 * 60);
         ProfileHistory ??= new HistoryOptions();
         ProfileHistory.Clamp();
+        ProfileUpload ??= new ProfileUploadOptions();
+        ProfileUpload.Clamp();
         AnonymousWebSockets = (AnonymousWebSockets ?? [])
             .Where(p => !string.IsNullOrWhiteSpace(p) && p.Trim().StartsWith('/') && p.Trim().TrimEnd('/').Length > 1)
             .Select(p => p.Trim().TrimEnd('/'))
@@ -106,6 +112,21 @@ public sealed class HistoryOptions
         ScanSeconds = Math.Clamp(ScanSeconds, 5, 3600);
         ActiveBlockMinutes = Math.Clamp(ActiveBlockMinutes, 1, 60);
     }
+}
+
+/// <summary>Uploads by players. The server owner changes both switches on the SIC page or with the console command "uploads".</summary>
+public sealed class ProfileUploadOptions
+{
+    /// <summary>false = the whole function is off: players can neither download nor upload their profile, nothing is put in place</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>true = an upload waits until the server owner approves it; false = it is put in place by itself</summary>
+    public bool RequireApproval { get; set; } = true;
+
+    /// <summary>Largest accepted profile file. The web server itself stops at 28 MB.</summary>
+    public int MaxMegabytes { get; set; } = 25;
+
+    public void Clamp() => MaxMegabytes = Math.Clamp(MaxMegabytes, 1, 28);
 }
 
 [Injectable(InjectionType.Singleton)]
@@ -146,6 +167,37 @@ public sealed class AuthSettings
             logger.Error($"[Authenticator] config.json is invalid, using safe defaults (protection stays ON): {ex.Message}");
             return defaults;
         }
+    }
+
+    /// <summary>Changes the upload switches now and in config.json (all other values stay). Returns the problem, or null.</summary>
+    public string? SaveUpload(bool? enabled, bool? requireApproval)
+    {
+        try
+        {
+            var root = (File.Exists(Paths.Config)
+                ? JsonNode.Parse(File.ReadAllText(Paths.Config), null, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })
+                : JsonSerializer.SerializeToNode(new AuthOptions(), JsonOptions)) as JsonObject;
+            if (root is null)
+            {
+                return "not a JSON object";
+            }
+            if (root[nameof(AuthOptions.ProfileUpload)] is not JsonObject upload)
+            {
+                root[nameof(AuthOptions.ProfileUpload)] = upload = JsonSerializer.SerializeToNode(Options.ProfileUpload, JsonOptions)!.AsObject();
+            }
+            upload[nameof(ProfileUploadOptions.Enabled)] = enabled ?? Options.ProfileUpload.Enabled;
+            upload[nameof(ProfileUploadOptions.RequireApproval)] = requireApproval ?? Options.ProfileUpload.RequireApproval;
+            string temporary = Paths.Config + ".tmp";
+            File.WriteAllText(temporary, root.ToJsonString(JsonOptions));
+            File.Move(temporary, Paths.Config, true);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return ex.Message;
+        }
+        Options.ProfileUpload.Enabled = enabled ?? Options.ProfileUpload.Enabled;
+        Options.ProfileUpload.RequireApproval = requireApproval ?? Options.ProfileUpload.RequireApproval;
+        return null;
     }
 
     private static bool OnlyEnabled(string text)

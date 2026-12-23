@@ -51,7 +51,8 @@ public static class GameService
     public static string? GetGameVersion(string gamePath)
     {
         var exe = Path.Combine(gamePath, GameExe);
-        return File.Exists(exe) ? FileVersionInfo.GetVersionInfo(exe).FileVersion : null;
+        if (!File.Exists(exe)) return null;
+        return OperatingSystem.IsWindows() ? FileVersionInfo.GetVersionInfo(exe).FileVersion : LinuxGame.ProgramVersion(exe);
     }
 
     // client core plugin of each SPT line: 5.0 (IL2CPP, SPTushonka) first, then 4.1 (Mono)
@@ -87,7 +88,7 @@ public static class GameService
             s.Build>=0 && (s.Major,s.Minor,s.Build)==(c.Major,c.Minor,c.Build);
     }
 
-    public static Process Launch(string gamePath, string profileId, string serverAddress, bool hideConsole)
+    public static Process Launch(string gamePath, string profileId, string serverAddress, bool hideConsole, Settings settings)
     {
         var exe = Path.Combine(gamePath, GameExe);
         if (!File.Exists(exe))
@@ -96,12 +97,15 @@ public static class GameService
         // ровно такой формат строки собирает официальный лаунчер (одинарные кавычки — так и надо)
         if (!System.Text.RegularExpressions.Regex.IsMatch(profileId,@"\A[0-9A-Fa-f]{24}\z") || !Settings.GoodAddress(serverAddress))
             throw new InvalidDataException(Loc.Message("Invalid profile ID or address."));
-        var args = $"-force-gfx-jobs native -token={profileId} " +
-                   $"-config={{'BackendUrl':'https://{serverAddress}','Version':'live','MatchingVersion':'live'}}";
+        List<string> args = ["-force-gfx-jobs", "native", $"-token={profileId}",
+            $"-config={{'BackendUrl':'https://{serverAddress}','Version':'live','MatchingVersion':'live'}}"];
         // BepInEx 5 and 6 read this themselves; it overrides [Logging.Console] Enabled without touching BepInEx.cfg
-        if (hideConsole) args += " --enable-console false";
+        if (hideConsole) args.AddRange(["--enable-console", "false"]);
 
-        return Process.Start(new ProcessStartInfo(exe, args)
+        if (!OperatingSystem.IsWindows())
+            return LinuxGame.Launch(LinuxGame.Resolve(settings), gamePath, profileId, args);
+
+        return Process.Start(new ProcessStartInfo(exe, string.Join(' ', args))
         {
             UseShellExecute = false,
             WorkingDirectory = gamePath,

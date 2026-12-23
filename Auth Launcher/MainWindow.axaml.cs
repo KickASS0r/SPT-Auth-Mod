@@ -41,6 +41,7 @@ public partial class MainWindow : Window
         SetupLive();
 
         LauncherVersionText.Text = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "";
+        TitleVersionText.Text = "v" + LauncherVersionText.Text;
 
         ProfileMenuList.ItemsSource = _profiles;
         ProfileMenuList.SelectionChanged += OnProfileMenuSelectionChanged;
@@ -63,8 +64,13 @@ public partial class MainWindow : Window
         {
             if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
         };
-        TitleBar.DoubleTapped += (_, _) =>
-            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        void ToggleMaximized() => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        TitleBar.DoubleTapped += (_, e) =>
+        {
+            for (var v = e.Source as Avalonia.Visual; v != null; v = Avalonia.VisualTree.VisualExtensions.GetVisualParent(v)) if (v is Button) return;
+            ToggleMaximized();
+        };
+        MaximizeButton.Click += (_, _) => ToggleMaximized();
         MinimizeButton.Click += async (_, _) => await FadeAwayAsync(false);
         CloseButton.Click += (_, _) => Close();
 
@@ -73,10 +79,10 @@ public partial class MainWindow : Window
         ForgeFeatured.Click += (_, _) => OpenUrl(Links.Forge+"mods?featured=only");
         ForgePopular.Click += (_, _) => OpenUrl(Links.Forge+"mods?order=endorsed");
         ForgeUpdated.Click += (_, _) => OpenUrl(Links.Forge+"mods?order=updated");
-        GithubCard.Click += (_, _) => OpenUrl(Links.EchoOriginal);
-        GithubSource.Click += (_, _) => OpenUrl(Links.EchoOriginal);
-        GithubReleases.Click += (_, _) => OpenUrl(Links.LiveOriginal);
-        GithubIssues.Click += (_, _) => OpenUrl(Links.EchoOriginal+"/releases");
+        GithubCard.Click += (_, _) => OpenUrl(Links.Repository);
+        GithubSource.Click += (_, _) => OpenUrl(Links.Repository);
+        GithubReleases.Click += (_, _) => OpenUrl(Links.Repository+"/releases");
+        GithubIssues.Click += (_, _) => OpenUrl(Links.Repository+"/issues");
 
         OpenConfigButton.Click += (_, _) => OpenTextFile(Settings.FilePath);
         CancelSettingsButton.Click += (_, _) => Dismiss(LeaveSettings);
@@ -100,7 +106,7 @@ public partial class MainWindow : Window
         health.Tick+=async (_,_)=>{
             if(!IsVisible||WindowState==WindowState.Minimized||checking||Locked||!_ready||ModalBackdrop.IsVisible||_api is not {} api)return;
             checking=true;
-            try{if(!await api.PingAsync() && api==_api && !Locked && !ModalBackdrop.IsVisible) OfflineState();}
+            try{if(await api.PingAsync()) await FollowUploadAsync(api); else if(api==_api && !Locked && !ModalBackdrop.IsVisible) OfflineState();}
             finally{checking=false;}
         };
         void UpdateHealthTimer()
@@ -208,6 +214,8 @@ public partial class MainWindow : Window
                     R("Сверь отпечаток с владельцем сервера перед подключением.","Check this fingerprint with the host before connecting."),
                     R("Доверять","Trust"),changed?addr:null,true))
                 {
+                    // a new certificate may be another server: it must not get the saved password on its own
+                    if(changed)await _passwords.ForgetAsync(addr);
                     _settings.TrustedServers[addr]=digest;
                     _settings.Save();
                     await ConnectCore();
@@ -340,7 +348,7 @@ public partial class MainWindow : Window
 
         ApplyProfiles(await _api.GetProfilesAsync());
         UpdateServerAuthMenu();
-        SetStatus(StartupWarning());
+        SetStatus(StartupWarning() is {Length:>0} warning?warning:UploadHint());
         UpdatePlayButton();
     }
 
@@ -421,6 +429,7 @@ public partial class MainWindow : Window
     private void UpdateAccount(bool redraw=true)
     {
         AccountAccess.IsVisible=_current!=null;
+        UpdateTransferMenu();
         AccountName.Text = _current?.DisplayName ?? Loc.T("noProfile");
         AvatarText.Text = _current?.Initial ?? "?";
 
@@ -483,6 +492,7 @@ public partial class MainWindow : Window
 
         if(!CanEnter(profile.ProfileId))return;
         _busy = true;
+        bool exit = false;
         UpdatePlayButton();
         try
         {
@@ -498,6 +508,7 @@ public partial class MainWindow : Window
             {
                 // the session decides who plays; the launcher login route is closed on these servers
                 var session=await _api.AuthSessionAsync();
+                if(!session.Ok && await SignInSavedAsync(_api))session=await _api.AuthSessionAsync();
                 if(!session.Ok)
                 {
                     _authTokens.Remove(_api.Address);
@@ -536,13 +547,14 @@ public partial class MainWindow : Window
 
             // Authenticator: the game gets the session token, never the profile ID
             var launchToken=_authServer ? _api.SessionToken ?? throw new InvalidOperationException(AuthMessage(new AuthReply{Error="not_logged_in"})) : fresh.ProfileId;
-            using var launched=GameService.Launch(gamePath, launchToken, _settings.CurrentAddress, _settings.HideBepInExConsole);
+            using var launched=GameService.Launch(gamePath, launchToken, _settings.CurrentAddress, _settings.HideBepInExConsole, _settings);
             SetStatus(null);
             _gameRunning = true;
             UpdatePlayButton();
             await FollowGameAsync(launched);
             _gameRunning = false;
-            await RefreshSafeAsync();
+            exit = _settings.ExitAfterGame;
+            if(!exit)await RefreshSafeAsync();
         }
         catch (Exception ex)
         {
@@ -555,8 +567,9 @@ public partial class MainWindow : Window
         {
             _gameRunning = false;
             _busy = false;
-            ReturnFromGame();
+            if(!exit)ReturnFromGame();
             UpdatePlayButton();DrawProfiles();
+            if(exit)ExitAfterGame();
         }
     }
 
@@ -589,8 +602,8 @@ public partial class MainWindow : Window
         UsernameBox.Text = CreatePassword.Text = "";
         LoginHint.Text=R("Логин · 2–24 символа, латиница, цифры, дефис или подчёркивание","Login · 2–24 English letters, digits, hyphens or underscores");
         CreatePassword.Watermark=_authServer?R("Пароль для сервера","Server password"):Loc.T("optionalPassword");
-        CreateRemember.IsVisible=!_authServer;
-        CreateRemember.Content=R("Запомнить вход","Remember me");
+        CreateRemember.IsVisible=!_authServer||PasswordStore.Supported;
+        CreateRemember.Content=_authServer?RememberLabel():R("Запомнить вход","Remember me");
         CreateDefault.Content=R("Открывать при запуске","Select on startup");
         CreateRemember.IsChecked=CreateDefault.IsChecked=false;
         CreateRemember.IsEnabled=false;
@@ -616,7 +629,7 @@ public partial class MainWindow : Window
         {
             if(password==""){ShowCreateError(R("Введи пароль","Enter your password"));return;}
             if (EditionBox.SelectedItem is not string authEdition) { ShowCreateError(Loc.T("errPickEdition")); return; }
-            await CreateServerProfileAsync(username,password,authEdition,pin);
+            await CreateServerProfileAsync(username,password,authEdition,pin,remember);
             return;
         }
         if(password!=""&&!ProfileAccess.ValidPassword(password)){ShowCreateError(PasswordHelp);return;}
@@ -708,8 +721,10 @@ public partial class MainWindow : Window
         ServerAddressBox.Text = _settings.ServerAddress;
         GamePathBox.Text = _settings.GamePath ?? "";
         MinimizeBox.IsChecked = _settings.MinimizeOnLaunch;
+        ExitAfterGameBox.IsChecked = _settings.ExitAfterGame;
         CloseToTrayBox.IsChecked = _settings.CloseToTray;
         HideConsoleBox.IsChecked = _settings.HideBepInExConsole;
+        ShowLinuxOptions();
         ShowForgeCardBox.IsChecked = _settings.ShowForgeCard;
         ShowProfileCardBox.IsChecked = _settings.ShowProfileCard;
         ShowGithubCardBox.IsChecked = _settings.ShowGithubCard;
@@ -730,6 +745,7 @@ public partial class MainWindow : Window
         if (!Settings.GoodAddress(address)){SettingsHint.Text=R("Проверь адрес и порт","Check address and port");SettingsHint.IsVisible=true;return;}
         if(!ValidFolder(GamePathBox.Text) || !ValidFolder(BsgPathBox.Text))
         {SettingsHint.Text=R("Укажи существующую папку или оставь поле пустым","Select an existing folder or leave the field empty");SettingsHint.IsVisible=true;return;}
+        if(LinuxOptionsProblem() is {} problem){SettingsHint.Text=problem;SettingsHint.IsVisible=true;return;}
         if(!SaveLookOptions())return;
         _settings.PlayGlow=ChosenGlow;
         _settings.Wallpaper=_draftPath;
@@ -756,8 +772,10 @@ public partial class MainWindow : Window
         bool moved=_settings.GamePath!=gamePath;
         _settings.GamePath = gamePath;
         _settings.MinimizeOnLaunch = MinimizeBox.IsChecked == true;
+        _settings.ExitAfterGame = ExitAfterGameBox.IsChecked == true;
         _settings.CloseToTray = CloseToTrayBox.IsChecked == true;
         _settings.HideBepInExConsole = HideConsoleBox.IsChecked == true;
+        SaveLinuxOptions();
         _settings.ShowForgeCard = ShowForgeCardBox.IsChecked == true;
         _settings.ShowProfileCard = ShowProfileCardBox.IsChecked == true;
         _settings.ShowGithubCard = ShowGithubCardBox.IsChecked == true;
@@ -860,6 +878,7 @@ public partial class MainWindow : Window
         CreatePassword.Text="";
         // another dialog replaces the server sign-in: the pending request ends as cancelled
         if(ServerLoginPanel.IsVisible && _authReply is {} pendingAuth){_authReply=null;ClearAuthFields();pendingAuth.TrySetResult(false);}
+        ResetTransfer();
         _modalEpoch++;ModalLayer.Opacity=1;ModalLayer.IsHitTestVisible=true;
         LoadingPanel.IsVisible = ErrorPanel.IsVisible =
             CreatePanel.IsVisible = SettingsPanel.IsVisible = AddServerPanel.IsVisible =
@@ -935,7 +954,8 @@ public partial class MainWindow : Window
         Shell.IsHitTestVisible=!ModalBackdrop.IsVisible;
         Shell.IsEnabled=!ModalBackdrop.IsVisible;
         SideAdd.IsEnabled=AccountCreate.IsEnabled=_ready;
-        BackupNav.IsEnabled=Local;
+        BackupNav.IsEnabled=interactive && Local;
+        SettingsNav.IsEnabled=interactive;
         AccountButton.IsEnabled=ServerButton.IsEnabled=interactive;
         OpenModsButton.IsEnabled=interactive;
         PlayHalo.IsVisible=!offline && _ready && _current is {Invalid:false};

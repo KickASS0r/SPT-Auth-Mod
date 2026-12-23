@@ -7,7 +7,8 @@ namespace SptAuth;
 /// <summary>
 /// Sign-in at servers that run the Authenticator server mod (/authenticator/v1).
 /// The server hides the profile list until sign-in; the session token replaces the profile ID as -token for the game.
-/// Tokens live only in memory for the running launcher, passwords are never stored.
+/// Tokens live only in memory for the running launcher. A password is stored only when the player ticks
+/// "Remember password" (Services/PasswordStore.cs); the launcher then signs in by itself.
 /// </summary>
 public partial class MainWindow
 {
@@ -15,6 +16,11 @@ public partial class MainWindow
     bool _authServer;
     /// <summary>Session tokens of this launcher run, per server address.</summary>
     readonly Dictionary<string,string> _authTokens=new(StringComparer.OrdinalIgnoreCase);
+    readonly PasswordStore _passwords=new();
+    /// <summary>No automatic sign-in at these addresses in this run: signed out by hand, or the saved password did not work.</summary>
+    readonly HashSet<string> _noAutoSignIn=new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Shown in the next sign-in window: why the saved password did not work.</summary>
+    string? _authNotice;
     TaskCompletionSource<bool>? _authReply;
     bool _authChange, _authBusy;
 
@@ -38,6 +44,12 @@ public partial class MainWindow
             });
         };
         AuthSetupToggle.IsCheckedChanged+=(_,_)=>UpdateAuthFields();
+        AuthRemember.Click+=async (_,_)=>{
+            // unticking deletes the stored password at once, not only with the next sign-in
+            if(AuthRemember.IsChecked==true||_api is not {} api||_passwords.UserFor(api.Address)==null)return;
+            AuthPassword.Text="";
+            await _passwords.ForgetAsync(api.Address);
+        };
         AuthForgot.Click+=async (_,_)=>await ForgotPasswordAsync();
         AuthLocalCode.Click+=(_,_)=>UseLocalSetupCode();
         AccountLogout.Click+=async (_,_)=>{CloseAccount();await SignOutAsync();};
@@ -59,12 +71,54 @@ public partial class MainWindow
     /// <summary>Called on every refresh: detects the mod and restores this run's session for the address.</summary>
     async Task PrepareServerAuthAsync()
     {
+        _transfersOff=false;
         if(_api is null)return;
         _authServer=await _api.DetectAuthenticatorAsync();
         if(!_authServer)return;
         if(_api.SessionToken==null && _authTokens.TryGetValue(_api.Address,out var token))_api.SetSession(token);
         if(_api.SessionToken!=null && !(await _api.AuthSessionAsync()).Ok)_authTokens.Remove(_api.Address);
+        if(_api.SessionToken==null)await SignInSavedAsync(_api);
+        await CheckTransfersAsync();
     }
+
+    /// <summary>Signs in with the remembered password, if there is one. A failed try is not repeated in this run.</summary>
+    async Task<bool> SignInSavedAsync(SptApi api)
+    {
+        if(_noAutoSignIn.Contains(api.Address)||_passwords.UserFor(api.Address) is not {} user)return false;
+        if(await _passwords.LoadAsync(api.Address) is not {} password){_noAutoSignIn.Add(api.Address);return false;}
+        var reply=await api.AuthLoginAsync(user,password);
+        if(reply.Ok && api.SessionToken is {} token){_authTokens[api.Address]=token;return true;}
+        _noAutoSignIn.Add(api.Address);
+        if(reply.Error=="invalid_credentials")
+        {
+            await _passwords.ForgetAsync(api.Address);
+            _authNotice=R("Сохранённый пароль больше не подходит. Введи его заново.","The saved password no longer works. Enter it again.");
+        }
+        else _authNotice=AuthMessage(reply);
+        return false;
+    }
+
+    /// <summary>Stores or forgets the password after the server accepted it.</summary>
+    async Task KeepPasswordAsync(string address,string user,string password,bool keep)
+    {
+        if(!keep)await _passwords.ForgetAsync(address);
+        else if(!await _passwords.SaveAsync(address,user,password))
+            SetStatus(R("Не удалось сохранить пароль","The password could not be saved"));
+    }
+
+    async Task FillSavedPasswordAsync()
+    {
+        if(_api is not {} api||_authChange||_passwords.UserFor(api.Address) is not {} user)return;
+        var request=_authReply;
+        if(AuthUser.Text=="")AuthUser.Text=user;
+        if(!user.Equals(AuthUser.Text,StringComparison.OrdinalIgnoreCase))return;
+        if(await _passwords.LoadAsync(api.Address) is {} saved && _authReply==request && string.IsNullOrEmpty(AuthPassword.Text)
+            && AuthRemember.IsChecked==true && user.Equals(AuthUser.Text,StringComparison.OrdinalIgnoreCase))AuthPassword.Text=saved;
+    }
+
+    static string RememberLabel()=>PasswordStore.Supported
+        ?R("Запомнить пароль","Remember password")
+        :R("Запомнить пароль (нужен secret-tool)","Remember password (needs secret-tool)");
 
     void RememberSession()
     {
@@ -74,6 +128,7 @@ public partial class MainWindow
     void UpdateServerAuthMenu()
     {
         AccountLogout.IsVisible=AccountServerPassword.IsVisible=SignedIn;
+        UpdateTransferMenu();
         Tool(AccountServerPassword,"icon_key",R("Пароль на сервере","Server password"),"◇");
         Tool(AccountLogout,"icon_exit",R("Выйти с сервера","Sign out from server"),"⏻");
     }
@@ -100,6 +155,7 @@ public partial class MainWindow
     {
         if(Locked||_api==null||!SignedIn||IsGameRunning())return;
         _authTokens.Remove(_api.Address);
+        _noAutoSignIn.Add(_api.Address); // a saved password stays, but must not sign in again right away
         try{await _api.AuthLogoutAsync();}
         catch(Exception ex){SetStatus(ex.Message);}
         _current=null;_activeId=null;
@@ -128,8 +184,13 @@ public partial class MainWindow
         AuthCreate.Content=R("Новый профиль","New profile");
         AuthAccept.Content=change?Loc.T("save"):R("Войти","Sign in");
         AuthError.IsVisible=false;
+        AuthRemember.Content=RememberLabel();
+        AuthRemember.IsEnabled=PasswordStore.Supported;
+        AuthRemember.IsChecked=_passwords.UserFor(_settings.CurrentAddress)!=null;
+        if(!change && _authNotice is {} notice){AuthError.Text=notice;AuthError.IsVisible=true;_authNotice=null;}
         UpdateAuthFields();
         ShowModal(ServerLoginPanel);
+        _=FillSavedPasswordAsync();
         (change||AuthUser.Text!=""?AuthPassword:AuthUser).Focus();
         return _authReply.Task;
     }
@@ -138,6 +199,7 @@ public partial class MainWindow
     {
         bool setup=!_authChange && AuthSetupToggle.IsChecked==true;
         AuthUser.IsVisible=!_authChange;
+        AuthRemember.IsVisible=!_authChange;
         AuthSetupToggle.IsVisible=!_authChange;
         AuthForgot.IsVisible=!_authChange && !setup;
         AuthLocalCode.IsVisible=setup && LocalSetupCodesFile()!=null;
@@ -228,7 +290,10 @@ public partial class MainWindow
                 RememberSession();
                 _settings.LastProfiles[_settings.CurrentAddress]=reply.Username??user;
                 _settings.Save();
+                _noAutoSignIn.Remove(_api.Address);
+                await KeepPasswordAsync(_api.Address,reply.Username??user,setup?next:password,AuthRemember.IsChecked==true);
             }
+            else if(_passwords.UserFor(_api.Address) is {} saved)await KeepPasswordAsync(_api.Address,saved,next,true);
             _authBusy=false;
             FinishServerAuth(true);
             if(_authChange)SetStatus(R("Пароль изменён","Password changed"));
@@ -281,7 +346,7 @@ public partial class MainWindow
     }
 
     /// <summary>Registers on an Authenticator server: the account gets its password right away and is signed in.</summary>
-    async Task CreateServerProfileAsync(string username,string password,string edition,bool pin)
+    async Task CreateServerProfileAsync(string username,string password,string edition,bool pin,bool remember)
     {
         if(_api==null)return;
         _editing=true;
@@ -293,6 +358,8 @@ public partial class MainWindow
             if(!reply.Ok){ShowCreateError(AuthMessage(reply));return;}
             CreatePassword.Text="";
             RememberSession();
+            _noAutoSignIn.Remove(_api.Address);
+            await KeepPasswordAsync(_api.Address,reply.Username??username,password,remember);
             var profiles=await _api.GetProfilesAsync();
             if(pin && reply.ProfileId!=null)_settings.StartupProfiles[_settings.CurrentAddress]=reply.ProfileId;
             _settings.LastProfiles[_settings.CurrentAddress]=username;

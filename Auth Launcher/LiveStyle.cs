@@ -75,8 +75,10 @@ public partial class MainWindow
 
         SetGlow(_settings.PlayGlow);
         MarkTitle.Text=R("ИГРА","GAME");
-        BackupsLabel.Text=R("Резервные копии","Backups");
-        ConfigLabel.Text=R("Настройки","Settings");
+        BackupNav.Content=R("Резервные копии","Backups");
+        ToolTip.SetTip(SettingsNav,R("Настройки","Settings"));
+        Avalonia.Automation.AutomationProperties.SetName(SettingsNav,R("Настройки","Settings"));
+        ToolTip.SetTip(MaximizeButton,R("Развернуть или восстановить","Maximize or restore"));
         AddLabel.Text=R("Создать профиль","New profile");
         MotionBox.Content=R("Движение фона за курсором","Background parallax");
         StyleBox.Content=R("Оформление BSG Launcher","Use installed BSG Launcher visuals");
@@ -87,6 +89,7 @@ public partial class MainWindow
         HideConsoleBox.Content=R("Скрывать консоль BepInEx в игре","Hide the BepInEx console while playing");
         CloseToTrayBox.Content=R("Сворачивать в трей по крестику","Close to tray");
         Tool(AccountAccess,"icon_key",R("Доступ и запуск","Access and startup"),"◇");
+        UpdateTransferMenu();
         Tool(AccountCreate,"icon_plus",Loc.T("menuCreate"),"+");
         Tool(AvatarMenuButton,"icon_profile",Loc.T("menuAvatar"),"◉");
         Tool(AvatarRemoveMenuButton,"icon_reset",Loc.T("menuAvatarRemove"),"×");
@@ -100,8 +103,6 @@ public partial class MainWindow
         Tool(NavFiles,"icon_folder",R("Файлы","Files"),"▱");
         Tool(NavHistory,"icon_logs",R("Журнал","Logs"),"≣");
         Tool(HostEntry,"icon_server",R("Хостинг Fika","Fika hosting"),"◎");
-        Tool(SettingsNav,"icon_gear",ConfigLabel.Text!,"⚙");
-        Tool(BackupNav,"icon_reset",BackupsLabel.Text!,"↶");
         SideCaption.Text=Loc.T("menuProfiles");
         if(!_settings.Motion){_drift.X=_drift.Y=0;}
     }
@@ -168,9 +169,9 @@ public partial class MainWindow
         NavMods.Click+=(_,_)=>ShowModsPanel();
         NavFiles.Click+=(_,_)=>OpenPath(_settings.ResolveGamePath());
         NavHistory.Click+=(_,_)=>ShowJournal();
-        SettingsNav.Click+=(_,_)=>ShowSettingsPanel();
+        SettingsNav.Click+=(_,_)=>{CloseAccount();ShowSettingsPanel();};
         SideAdd.Click+=(_,_)=>ShowCreatePanel();
-        BackupNav.Click+=async (_,_)=>await ShowBackups();
+        BackupNav.Click+=async (_,_)=>{CloseAccount();await ShowBackups();};
         LoadLiveStyle();
     }
 }

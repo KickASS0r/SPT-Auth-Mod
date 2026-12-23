@@ -142,6 +142,44 @@ public sealed class SptApi : IDisposable
         finally { SessionToken = null; }
     }
 
+    /// <summary>Whether the server takes profile uploads, and what became of the last one.</summary>
+    public Task<AuthReply> UploadStateAsync() => AuthAsync(HttpMethod.Get, "upload", null);
+
+    /// <summary>The own profile file from the server, or the refusal.</summary>
+    public async Task<(byte[]? Data, AuthReply? Refusal)> DownloadProfileAsync()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, AuthPrefix + "profile");
+        AddSession(request);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        using var resp = await _long.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        var body = Zlib.TryDecompress(await ReadBodyAsync(resp.Content, timeout.Token), timeout.Token);
+        if (!resp.IsSuccessStatusCode) return (null, Reply(body, resp));
+        using (JsonDocument.Parse(body)) { } // never store a half or foreign answer as a profile
+        return (body, null);
+    }
+
+    public async Task<AuthReply> UploadProfileAsync(byte[] profile)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, AuthPrefix + "upload")
+        {
+            Content = new ByteArrayContent(profile) { Headers = { ContentType = new("application/json") } },
+        };
+        AddSession(request);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        using var resp = await _long.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        return Reply(Zlib.TryDecompress(await ReadBodyAsync(resp.Content, timeout.Token), timeout.Token), resp);
+    }
+
+    private static AuthReply Reply(byte[] body, HttpResponseMessage resp)
+    {
+        AuthReply? reply = null;
+        try { reply = JsonSerializer.Deserialize<AuthReply>(body, Json); }
+        catch (JsonException) { }
+        reply ??= new AuthReply { Ok = false, Error = "http_" + (int)resp.StatusCode };
+        reply.Status = (int)resp.StatusCode;
+        return reply;
+    }
+
     private const string AuthPrefix = "/authenticator/v1/";
 
     private async Task<AuthReply> AuthAsync(HttpMethod method, string action, object? body)
@@ -152,11 +190,7 @@ public sealed class SptApi : IDisposable
         AddSession(request);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30)); // Argon2 on the server takes a moment
         using var resp = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-        AuthReply? reply = null;
-        try { reply = JsonSerializer.Deserialize<AuthReply>(Zlib.TryDecompress(await ReadBodyAsync(resp.Content, timeout.Token), timeout.Token), Json); }
-        catch (JsonException) { }
-        reply ??= new AuthReply { Ok = false, Error = "http_" + (int)resp.StatusCode };
-        reply.Status = (int)resp.StatusCode;
+        var reply = Reply(Zlib.TryDecompress(await ReadBodyAsync(resp.Content, timeout.Token), timeout.Token), resp);
         if (reply.Ok && reply.Token is not null) SetSession(reply.Token);
         else if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized && action is "session") SessionToken = null;
         return reply;

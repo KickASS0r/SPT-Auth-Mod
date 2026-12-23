@@ -58,6 +58,13 @@ Profilverlauf (Authenticator, auch ohne Passwortschutz):
   snapshot <profil|all>   sofort eine Kopie speichern
   rollback <profil> <nr>  Kopie zurückspielen (Spieler offline; der aktuelle Stand wird vorher gesichert)
 
+Profile mitnehmen (Authenticator, Hochladen nur mit Passwortschutz):
+  uploads                 wartende Profil-Uploads und Schalter zeigen
+  uploads on|off          Funktion ganz ein- oder ausschalten (Herunterladen und Hochladen)
+  uploads approval on|off Uploads brauchen deine Freigabe (Standard an)
+  approveupload <profil>  Upload freigeben, rejectupload <profil> ablehnen
+  importprofile <datei>   Profildatei vom Server-PC übernehmen, auch von neuen Spielern
+
 Konten (Authenticator, nur mit Passwortschutz):
   accounts                Konten mit Passwort, Sperre und Sitzungen
   setupcode <profil>      neuer einmaliger Einrichtungscode (nur im Fenster, nicht im Log)
@@ -88,6 +95,8 @@ SPIELER
 Für den gewählten Spieler: Systemnachricht senden, mit Passwortschutz auch Konto
 (neuer Einrichtungscode, Sitzungen beenden, Sperren/Entsperren) und Profilverlauf (jetzt sichern,
 auf eine Kopie zurücksetzen, nur solange der Spieler offline ist). Alles mit Rückfrage.
+Hat ein Spieler sein Profil hochgeladen, meldet sich der Host, und hier stehen "Freigeben" und "Ablehnen".
+"Profil importieren…" übernimmt eine Profildatei von diesem PC. Ein- und ausschalten: SIC, Authenticator, "Profil-Uploads".
 Ein Einrichtungscode erscheint einmal in einem eigenen Fenster und steht in keinem Log.
 
 LEISTUNGSMONITOR

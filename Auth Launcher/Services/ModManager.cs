@@ -12,21 +12,20 @@ public sealed class ModManager(Settings settings)
 
     internal static List<ModEntry> Scan(ModSide side,string dir,Action<List<ModEntry>>? firstPage)=>ModScanner.Scan(side,dir,firstPage);
 
-    private static bool Running(string name)
-    {
-        var processes=Process.GetProcessesByName(name);
-        foreach(var process in processes) process.Dispose();
-        return processes.Length!=0;
-    }
     /// <summary>
     /// Is an EFT process of this game folder running? Other installs (e.g. a Fika headless client from another folder on
     /// the same PC) do not count. A process whose path cannot be read counts, to stay on the safe side.
     /// </summary>
-    public static bool GameRunning(string gamePath)
+    public static bool GameRunning(string gamePath)=>OperatingSystem.IsWindows()?RunningIn(gamePath,"EscapeFromTarkov"):LinuxGame.Running(gamePath);
+
+    /// <summary>Process name of a program file: Linux keeps what looks like an extension ("SPT.Server.Linux").</summary>
+    internal static string ProcessName(string file)=>OperatingSystem.IsWindows()?Path.GetFileNameWithoutExtension(file):Path.GetFileName(file);
+
+    static bool RunningIn(string folder,string name)
     {
-        string root=Path.GetFullPath(gamePath).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
+        string root=Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
         bool running=false;
-        foreach(var process in Process.GetProcessesByName("EscapeFromTarkov"))
+        foreach(var process in Process.GetProcessesByName(name))
         {
             using(process)
             {
@@ -39,5 +38,10 @@ public sealed class ModManager(Settings settings)
         }
         return running;
     }
-    public bool LocalServerRunning()=>Running(Path.GetFileNameWithoutExtension(settings.ResolveServerExe()));
+    /// <summary>The server of this SPT folder; servers from other folders on the same PC do not count.</summary>
+    public bool LocalServerRunning()
+    {
+        string exe=Path.GetFullPath(settings.ResolveServerExe());
+        return RunningIn(Path.GetDirectoryName(exe)!,ProcessName(exe));
+    }
 }

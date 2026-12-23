@@ -56,6 +56,13 @@ Profilverlauf (Authenticator, auch ohne Passwortschutz):
   snapshot <profil|all>   sofort eine Kopie speichern
   rollback <profil> <nr>  Kopie zurückspielen (Spieler offline; der aktuelle Stand wird vorher gesichert)
 
+Profile mitnehmen (Authenticator, Hochladen nur mit Passwortschutz):
+  uploads                 wartende Profil-Uploads und Schalter zeigen
+  uploads on|off          Funktion ganz ein- oder ausschalten (Herunterladen und Hochladen)
+  uploads approval on|off Uploads brauchen deine Freigabe (Standard an)
+  approveupload <profil>  Upload freigeben, rejectupload <profil> ablehnen
+  importprofile <datei>   Profildatei vom Server-PC übernehmen, auch von neuen Spielern
+
 Konten (Authenticator, nur mit Passwortschutz):
   accounts                Konten mit Passwort, Sperre und Sitzungen
   setupcode <profil>      neuer einmaliger Einrichtungscode (nur im Fenster, nicht im Log)
@@ -86,6 +93,8 @@ SPIELER
 Für den gewählten Spieler: Systemnachricht senden, mit Passwortschutz auch Konto
 (neuer Einrichtungscode, Sitzungen beenden, Sperren/Entsperren) und Profilverlauf (jetzt sichern,
 auf eine Kopie zurücksetzen, nur solange der Spieler offline ist). Alles mit Rückfrage.
+Hat ein Spieler sein Profil hochgeladen, meldet sich der Host, und hier stehen "Freigeben" und "Ablehnen".
+"Profil importieren…" übernimmt eine Profildatei von diesem PC. Ein- und ausschalten: SIC, Authenticator, "Profil-Uploads".
 Ein Einrichtungscode erscheint einmal in einem eigenen Fenster und steht in keinem Log.
 
 LEISTUNGSMONITOR
@@ -293,6 +302,13 @@ Profile history (Authenticator, also without password protection):
   snapshot <profile|all>  store a copy now
   rollback <profile> <n>  put a copy back (player offline; the current state is stored first)
 
+Taking profiles along (Authenticator, uploads only with password protection):
+  uploads                 show waiting profile uploads and the switches
+  uploads on|off          switch the whole function on or off (download and upload)
+  uploads approval on|off uploads need your approval (default on)
+  approveupload <profile> approve an upload, rejectupload <profile> refuses it
+  importprofile <file>    take a profile file from the server PC, also of new players
+
 Accounts (Authenticator, only with password protection):
   accounts                accounts with password, block and sessions
   setupcode <profile>     new one-time setup code (only in the window, not in the log)
@@ -323,6 +339,8 @@ PLAYERS
 For the selected player: send a system message; with password protection also the account
 (new setup code, end sessions, block/unblock) and the profile history (store a copy now, roll back to a
 copy, only while the player is offline). Every action asks first.
+When a player has uploaded a profile, the host tells you, and "Approve" and "Refuse" appear here.
+"Import profile…" takes a profile file from this PC. Switching it on or off: SIC, Authenticator, "Profile uploads".
 A setup code appears once in its own window and is not written to any log.
 
 PERFORMANCE MONITOR

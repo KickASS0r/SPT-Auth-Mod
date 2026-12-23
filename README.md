@@ -2,7 +2,7 @@
 
 Deutsche Fassung: [README.de.md](README.de.md)
 
-**Password sign-in for your SPT server, a control panel for the person who runs it and a launcher for everyone who plays on it.** For SPT 5.0 and SPT 4.1 (4.1.6 or later) on Windows x64, works with Fika. The server can also run on Linux.
+**Password sign-in for your SPT server, a control panel for the person who runs it and a launcher for everyone who plays on it.** For SPT 5.0 and SPT 4.1 (4.1.6 or later) on Windows x64, works with Fika. Server and launcher are also available for Linux.
 
 Out of the box SPT has no passwords: anyone who can reach your server can open any profile. SPT AUTH closes that gap and takes care of the daily work around a shared server.
 
@@ -12,9 +12,10 @@ Out of the box SPT has no passwords: anyone who can reach your server can open a
 
 | You are... | Package | The Forge | Download |
 |---|---|---|---|
-| running the server | **SPT AUTH Host** | [Mod page](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.9.1/SPT.Auth.Host-1.9.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.9.1/SPT.Auth.Host-1.9.1-SPT4.1.zip) |
-| running it on Linux | **SPT AUTH for Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.9.2/SPT.Auth.Linux-1.9.2.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.9.2/SPT.Auth.Linux-1.9.2-SPT4.1.zip) |
-| playing on it | **SPT AUTH Launcher** | [Mod page](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.9.1/SPT.Auth.Launcher-1.9.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.9.1/SPT.Auth.Launcher-1.9.1-SPT4.1.zip) |
+| running the server | **SPT AUTH Host** | [Mod page](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.10.0/SPT.Auth.Host-1.10.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.10.0/SPT.Auth.Host-1.10.0-SPT4.1.zip) |
+| running it on Linux | **SPT AUTH for Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.10.0/SPT.Auth.Linux-1.10.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.10.0/SPT.Auth.Linux-1.10.0-SPT4.1.zip) |
+| playing on it | **SPT AUTH Launcher** | [Mod page](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.0/SPT.Auth.Launcher-1.10.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.0/SPT.Auth.Launcher-1.10.0-SPT4.1.zip) |
+| playing on it on Linux | **SPT AUTH Launcher for Linux** (experimental) | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.0/SPT.Auth.Launcher-Linux-1.10.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.0/SPT.Auth.Launcher-Linux-1.10.0-SPT4.1.zip) |
 
 Doing both on one PC? Take both. Pick the package for your SPT version: a server mod for the wrong version makes SPT switch off all server mods. Keep host and launcher on the same version. Older and newer versions: [Releases](https://github.com/KickASS0r/SPT-Auth-Mod/releases).
 
@@ -23,9 +24,11 @@ Doing both on one PC? Take both. Pick the package for your SPT version: a server
 - **Password protection:** accounts with hashed passwords, one-time setup codes, session tokens instead of the profile ID, lockout after failed attempts. Optional, the host asks on first start.
 - **Server control:** live console with commands, start, stop and restart with save, players view, daily restart, performance monitor.
 - **Mod sync:** players get the server's client mods before the game starts, with file list, progress and SHA-256 check.
+- **Take your profile along:** players download their profile, play on their own server and upload it again. The server owner approves uploads and can switch the function off.
 - **Safety net:** profile history with rollback, full backups with restore, mod diagnosis.
 - **Fika headless clients:** create, set up, start and monitor them.
 - **Linux server:** runs as a system service without a screen, with the command `sptauth` for console, backups, daily restart and moving over from Windows.
+- **Linux launcher (experimental):** starts the game through `umu-run` (Proton) and takes prefix, Proton and launch options from the SPT launcher. Please report problems as issues.
 - **Languages:** English, German, Russian and Chinese.
 
 ## Quick start
@@ -33,6 +36,7 @@ Doing both on one PC? Take both. Pick the package for your SPT version: a server
 1. **Server owner:** stop the server, extract the host ZIP into the SPT folder (the one that contains `SPT_Runtime`) and run `SPT_Runtime\SPT.Auth.Host.exe`.
    On Linux take the Linux package instead and follow its [read-me](Auth%20Linux/README.en.md).
 2. **Players:** extract the launcher ZIP into the SPT folder, run `SPT_Runtime\SPT.Auth.Launcher.exe` and add the server address.
+   On Linux take the Linux launcher, run `SPT_Runtime/SPT.Auth.Launcher.Linux` and follow its [read-me](Auth%20Launcher/README-release-linux.txt).
 3. With password protection on, every player signs in the first time with the setup code from the server owner. The official SPT launcher cannot sign in to such a server.
 
 Settings, network access and uninstall are described in the read-me of each part:
@@ -100,7 +104,8 @@ All views:
 ## Requirements
 
 - Windows x64 and the .NET 10 x64 runtime.
-- For the Linux package: Linux x86_64 with systemd. The game itself and headless clients still need Windows.
+- For the Linux server package: Linux x86_64 with systemd. Headless clients still need Windows.
+- For the Linux launcher: Linux x86_64 with a desktop and umu-launcher. .NET is included.
 - SPT 5.0 or SPT 4.1 from 4.1.6, the game prepared once with the official SPT launcher.
 
 ## Building
@@ -113,7 +118,7 @@ You need the .NET SDK 10 x64 and an SPT installation of the target line. The bui
 & '.\Auth Linux\build.ps1' -SptRuntime 'D:\Games\SPT-5.0\SPT_Runtime'
 ```
 
-For SPT 4.1 add `-Spt 4.1` and point `-SptRuntime` to a 4.1 installation. The ZIP files are written to the `dist` folder of each part. Run the builds one after the other, they share build folders.
+For the Linux launcher add `-Linux` to the launcher build. For SPT 4.1 add `-Spt 4.1` and point `-SptRuntime` to a 4.1 installation. The ZIP files are written to the `dist` folder of each part. Run the builds one after the other, they share build folders.
 
 ## Origin and license
 

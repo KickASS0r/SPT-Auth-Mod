@@ -18,7 +18,7 @@ public sealed partial class ServerManager
 
     private static bool IsRunning(string expected)
     {
-        var matches=Process.GetProcessesByName(Path.GetFileNameWithoutExtension(expected));
+        var matches=Process.GetProcessesByName(ModManager.ProcessName(expected));
         try
         {
             foreach(var process in matches)
@@ -46,7 +46,6 @@ public sealed partial class ServerManager
         }
 
         if(api.PendingFingerprint!=null) throw new IOException(Loc.Message("Certificate verification failed."));
-        var processName = Path.GetFileNameWithoutExtension(serverExe);
         if(_process is { HasExited:true })Release();
         ServerPorts.VerifyConfiguration(serverExe,api.Address);
         var alreadyBooting = IsRunning(serverExe);
@@ -89,7 +88,7 @@ public sealed partial class ServerManager
 
         // сервер висел в фоне ещё до нас и так и не ответил — скорее всего, завис с прошлого раза
         if (alreadyBooting)
-            throw new TimeoutException(Loc.F("errServerStuck", processName + ".exe") + pingError);
+            throw new TimeoutException(Loc.F("errServerStuck", Path.GetFileName(serverExe)) + pingError);
 
         throw new TimeoutException(Loc.F("errServerTimeout", Settings.ServerLogPath) + pingError + TailText());
     }
@@ -106,6 +105,7 @@ public sealed partial class ServerManager
     private void Start(string serverExe, IProgress<string> progress)
     {
         Release();
+        LinuxGame.MakeExecutable(serverExe);
         lock (_tail) _tail.Clear();
         _log = new StreamWriter(Settings.ServerLogPath, append: false, Encoding.UTF8) { AutoFlush = true };
 
@@ -204,7 +204,7 @@ public sealed partial class ServerManager
     /// </summary>
     private static bool TrySoftStop(Process p, int timeoutMs)
     {
-        if (!OperatingSystem.IsWindows()) return false;
+        if (!OperatingSystem.IsWindows()) return LinuxGame.Terminate(p) && p.WaitForExit(timeoutMs);
         if (GetConsoleWindow() != IntPtr.Zero) return false; // у нас самих есть консоль (запуск из терминала) — не трогаем
 
         var ignoring = false;

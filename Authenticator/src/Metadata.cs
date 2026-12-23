@@ -10,7 +10,7 @@ public sealed record Metadata : IModMetadata, IModBlazorMetadata
     public string ModGuid { get; init; } = "com.kickass0r.authenticator";
     public string Name { get; init; } = "Authenticator";
     public string Author { get; init; } = "KickASS0r";
-    public SemanticVersioning.Version Version { get; init; } = new("1.9.2", false);
+    public SemanticVersioning.Version Version { get; init; } = new("1.10.0", false);
 #if SPT41
     public SemanticVersioning.Range SptVersion { get; init; } = new("~4.1.6", false);
 #else

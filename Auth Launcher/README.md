@@ -2,7 +2,7 @@
 
 English version: [README.en.md](README.en.md)
 
-Alternativer Launcher für Windows x64 und SPT 5.0 oder SPT 4.1 (ab 4.1.6) mit Unterstützung für den Server-Mod **Authenticator** (echte Passwort-Anmeldung, Spielstart mit Sitzungstoken statt Profil-ID).
+Alternativer Launcher für Windows x64, Linux x86_64 und SPT 5.0 oder SPT 4.1 (ab 4.1.6) mit Unterstützung für den Server-Mod **Authenticator** (echte Passwort-Anmeldung, Spielstart mit Sitzungstoken statt Profil-ID).
 
 ![SPT AUTH Launcher](showcase/launcher-01-main.png)
 
@@ -16,12 +16,14 @@ SPT AUTH ist ein Fork von **SPT Echo** von ahav4ik. SPT Echo basiert auf dem **S
 
 Fehler in SPT AUTH bitte nicht beim Original melden: Die Änderungen dieses Forks stammen nicht von ahav4ik oder ZHSsh.
 
-Die Oberfläche zeigt diesen Hinweis auch auf der Startseite in der GitHub-Kachel („Fork von SPT Echo“).
+Die GitHub-Kachel auf der Startseite (Einstellungen → Karten) führt zu SPT AUTH selbst: Quellcode, Versionen, Fehler melden.
 
 ## Was SPT AUTH gegenüber SPT Echo ändert
 
 - Portierung auf SPT 5.0 (SPTushonka-Client, Patchen aus `*.spt-bak` vor dem Spielstart).
 - Anmeldung an Servern mit dem Mod **Authenticator**: Passwortfenster, Einrichtungscode, Server-Passwort ändern, vom Server abmelden. Das Spiel startet mit einem Sitzungstoken. Ohne Authenticator verhält sich der Launcher wie SPT Echo.
+- **Passwort merken** (Haken im Anmeldefenster, ab Werk aus): Der Launcher meldet sich beim nächsten Start selbst an. Windows verschlüsselt das Passwort für dein Benutzerkonto, unter Linux liegt es im Schlüsselbund. Haken entfernen löscht es sofort; nach einem neuen Serverzertifikat musst du es neu eingeben.
+- **Linux-Version** des Launchers: startet das Spiel über `umu-run` (Proton) und übernimmt Prefix, Proton und Startoptionen aus dem SPT-Launcher. Anleitung: [`README-release-linux.txt`](README-release-linux.txt), Bau: `build.ps1 -Linux`.
 - Server sauber beenden über den eigenen Server-Mod `SptAuth.Server` (der 5.0-Server ignoriert Strg+C).
 
 ## Voraussetzungen
@@ -65,6 +67,10 @@ Danach können `SPT.Echo.Launcher.exe` und der alte Server-Mod `user\mods\SptEch
 
 Manche Server-Mods bringen eigene Dateien für Waffen, Kleidung oder Karten mit. Fehlen sie auf deinem PC, zeigt SPT AUTH vor dem Spielstart Liste und Größe und lädt sie nach deinem Klick vom Server nach `SPT_Runtime\user\cache\bundles`. Jede Datei wird geprüft. Den offiziellen SPT-Launcher brauchst du dafür nicht.
 
+### Nach dem Spiel alles beenden
+
+Unter Einstellungen → „Launcher und seinen Server nach dem Spiel beenden“ (ab Werk aus) öffnet sich der Launcher nach dem Spielende nicht wieder: Er lässt den Server speichern, beendet ihn und schließt sich ganz, auch aus dem Infobereich. Bestätigt der Server das Speichern nicht, bleibt er an und der Launcher meldet sich. Ein Server, den nicht der Launcher gestartet hat (z. B. über SPT AUTH Host), läuft weiter. Spielen andere auf deinem Server mit, lass die Option aus, sonst fliegen sie raus.
+
 ### BepInEx-Konsole
 
 Das Konsolenfenster von BepInEx bleibt beim Spielen ausgeblendet. Unter Einstellungen → „BepInEx-Konsole im Spiel ausblenden“ lässt sich das abschalten, dann gilt wieder `BepInEx.cfg`. Das Protokoll `BepInEx\LogOutput.log` entsteht in beiden Fällen.
@@ -72,6 +78,25 @@ Das Konsolenfenster von BepInEx bleibt beim Spielen ausgeblendet. Unter Einstell
 ### Mod-Abgleich
 
 Hat der Server `SptAuth.Server` ab 1.5.0 mit eingeschaltetem Mod-Abgleich, prüft SPT AUTH vor jedem Spielstart die Client-Mods (`BepInEx\plugins`, `BepInEx\patchers`). Ein Fenster zeigt, welche Dateien neu kommen oder entfernt werden, wie groß sie sind, und beim Laden Datei, Gesamtfortschritt, Tempo und Restzeit. Jede Datei wird per SHA-256 geprüft, bevor sie ersetzt wird. Entfernte Dateien liegen danach in `SptAuth-sync\backup` im Spielordner (die 5 letzten Abgleiche). „Ohne Abgleich spielen“ gibt es nur, wenn der Server den Abgleich nicht verlangt. Was verteilt wird, stellt der Server-Betreiber im SPT AUTH Host ein. Ersetzt NarcoNet.
+
+### Profil mitnehmen
+
+Der Zielserver braucht Authenticator ab 1.10.0. Geht es gerade nicht, sagt der Launcher beim Klick, warum.
+
+**Von deinem PC aus, ohne Serverwechsel:** Unten rechts ist „Lokal“ gewählt, dann Rechtsklick auf dein Profil (oder Klick oben rechts auf deinen Namen):
+
+- **„Zu Server übertragen…“** schickt den Stand von deinem PC an einen deiner hinterlegten Server.
+- **„Von Server holen…“** holt dein Profil von dort auf deinen PC, ein vorhandener Stand wird vorher gesichert.
+- Du wählst den Server, meldest dich im selben Fenster an und siehst beide Stände nebeneinander, bevor etwas passiert. Beim Übertragen läuft dein lokaler Server weiter, wenn er mit Passwort geschützt ist. Sonst und immer beim Holen startet er kurz neu: Das übernimmt der Launcher, auch wenn der SPT AUTH Host den Server gestartet hat (beide in gleicher Version). Läuft dort gerade ein Raid, passiert nichts. Nur einen Server im eigenen Konsolenfenster musst du selbst schließen, der Launcher wartet so lange.
+- Einen neuen Server wählst du vorher einmal unten rechts aus und bestätigst sein Zertifikat.
+
+**Mit dem anderen Server verbunden** heißen die Punkte „Profil herunterladen…“ und „Profil hochladen…“:
+
+- **Herunterladen:** „In mein SPT übernehmen“ legt das Profil direkt in dein lokales SPT, ein vorhandener Stand wird vorher gesichert. Der lokale Server muss dafür aus sein. Danach zu Hause mit derselben SPT-Version und denselben Server-Mods weiterspielen.
+- **Hochladen:** Der Launcher findet dein Profil selbst und zeigt Name, Level und Datum. Der Serverbesitzer gibt den Upload frei (außer er hat die Freigabe abgeschaltet), dann ersetzt er den Stand auf dem Server; zusammengeführt wird nichts.
+- **Nach dem Hochladen** zeigt der Launcher unten, ob der Upload noch wartet. Ist er übernommen, erscheint das neue Level nach einigen Sekunden von selbst.
+- Es geht nur mit dem Profil, das von diesem Server stammt. Ein zu Hause extra angelegtes Profil hat eine andere Nummer, auch bei gleichem Namen.
+- Hat der Besitzer die Funktion ausgeschaltet, fehlen beide Menüpunkte.
 
 ### Internetzugriffe
 

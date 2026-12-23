@@ -114,6 +114,7 @@ public partial class MainWindow
     private void SetupFades()
     {
         SetupResize();
+        SetupCorners();
         LoadingPanel.PropertyChanged+=(_,e)=>{if(e.Property==IsVisibleProperty)UpdateSpinner();};
         PropertyChanged+=(_,e)=>{
             if(e.Property!=WindowStateProperty && e.Property!=IsVisibleProperty)return;
@@ -288,7 +289,7 @@ public partial class MainWindow
             if(minimize && timer.Elapsed.TotalSeconds<90)
             {
                 launched.Refresh();
-                if(launched.MainWindowHandle!=IntPtr.Zero)
+                if(OperatingSystem.IsWindows()?launched.MainWindowHandle!=IntPtr.Zero:Services.LinuxGame.Running(_settings.ResolveGamePath(),window:true))
                 {
                     if(IsVisible && WindowState!=WindowState.Minimized)
                         await FadeAwayAsync(true,true);
@@ -296,9 +297,19 @@ public partial class MainWindow
                 }
                 await Task.Delay(300);
             }
-            else await launched.WaitForExitAsync();
+            else if(OperatingSystem.IsWindows())await launched.WaitForExitAsync();
+            else await Task.Delay(800); // WaitForExitAsync would also wait for Wine's helpers, which keep the output open
         }
+        if(!OperatingSystem.IsWindows() && launched.ExitCode!=0 && timer.Elapsed.TotalSeconds<60 && !Services.ModManager.GameRunning(_settings.ResolveGamePath()))
+            throw new IOException(Loc.F("linuxStartFailed",launched.ExitCode,Services.LinuxGame.LogPath));
         // Some bootstrappers hand off to another EFT process.
-        while(Services.ModManager.GameRunning(_settings.ResolveGamePath()))await Task.Delay(800);
+        do
+        {
+            while(Services.ModManager.GameRunning(_settings.ResolveGamePath()))await Task.Delay(800);
+            if(!_settings.ExitAfterGame)return;
+            // The server is about to be stopped: leave a gap between two EFT processes enough time.
+            await Task.Delay(3000);
+        }
+        while(Services.ModManager.GameRunning(_settings.ResolveGamePath()));
     }
 }

@@ -17,6 +17,7 @@ public partial class MainWindow
 
     void SetupAccess()
     {
+        SetupTransfer();
         AccountAccess.Click+=(_,_)=>{CloseAccount();if(_current is {} p)EditAccess(p);};
         CreatePassword.TextChanged+=(_,_)=>{
             CreateRemember.IsEnabled=!string.IsNullOrEmpty(CreatePassword.Text);

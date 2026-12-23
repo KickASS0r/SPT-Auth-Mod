@@ -10,7 +10,8 @@ public sealed class Settings
     public string ServerAddress { get; set; } = "127.0.0.1:6969";
 
     /// <summary>Путь к серверу (абсолютный или относительно папки лаунчера).</summary>
-    public string ServerExe { get; set; } = "SPT.Server.exe";
+    public string ServerExe { get; set; } = WindowsServer;
+    private const string WindowsServer = "SPT.Server.exe", LinuxServer = "SPT.Server.Linux";
 
     /// <summary>Папка игры. Пусто = родительская папка лаунчера (как у официального).</summary>
     public string? GamePath { get; set; }
@@ -19,8 +20,15 @@ public sealed class Settings
 
     public bool MinimizeOnLaunch { get; set; } = true;
 
+    /// <summary>After the game ends: stop the server this launcher started and exit instead of showing the window again.</summary>
+    public bool ExitAfterGame { get; set; }
+
     /// <summary>Крестик прячет лаунчер в трей вместо закрытия (сервер продолжает работать).</summary>
-    public bool CloseToTray { get; set; } = true;
+    /// Off on Linux: not every desktop has a tray, the window would be gone.
+    public bool CloseToTray { get; set; } = OperatingSystem.IsWindows();
+
+    /// <summary>Wine/Proton for the game, only used on Linux.</summary>
+    public LinuxOptions Linux { get; set; } = new();
 
     /// <summary>Starts the game without the BepInEx console window. Off: BepInEx.cfg decides.</summary>
     public bool HideBepInExConsole { get; set; } = true;
@@ -73,6 +81,9 @@ public sealed class Settings
 
     public string ResolveServerExe()
     {
+        // the same settings file works on both systems, SPT ships a server for each
+        var ServerExe = OperatingSystem.IsWindows() || !this.ServerExe.EndsWith(WindowsServer, StringComparison.OrdinalIgnoreCase)
+            ? this.ServerExe : this.ServerExe[..^WindowsServer.Length] + LinuxServer;
         if (Path.IsPathRooted(ServerExe)) return ServerExe;
         var local = Path.Combine(BaseDir, ServerExe);
         if (File.Exists(local)) return local;
@@ -151,6 +162,7 @@ public sealed class Settings
                 model.Servers ??= [];
                 model.Servers.RemoveAll(item=>item is null || string.IsNullOrEmpty(item.Address)||!GoodAddress(item.Address));
                 model.LastProfiles ??= [];
+                model.Linux ??= new();
                 model.StartupProfiles ??= [];
                 if(model.LogoStyle=="bsg")model.LogoStyle="spt";
                 if(model.PlayGlow=="original")model.PlayGlow="off";

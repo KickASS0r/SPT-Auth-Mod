@@ -10,7 +10,7 @@ namespace SptAuth.Linux;
 public sealed partial class Server
 {
     public const string Prefix = "[Console] ";
-    private const string Secret = Prefix + "@secret ", Sync = Prefix + "@json sync ", EndMark = "sptauth-end-";
+    private const string Secret = Prefix + "@secret ", Sync = Prefix + "@json sync ", Upload = Prefix + "@json upload ", EndMark = "sptauth-end-";
 
     [GeneratedRegex(@"\x1B\[[0-9;?]*[A-Za-z]")]
     private static partial Regex Ansi();
@@ -81,7 +81,7 @@ public sealed partial class Server
                     return;
                 }
                 if (text.StartsWith(Prefix + "Server ready", StringComparison.Ordinal)) Ready = true;
-                else if (text.StartsWith(Sync, StringComparison.Ordinal)) return; // progress for the window of SPT AUTH Host
+                else if (text.StartsWith(Sync, StringComparison.Ordinal) || text.StartsWith(Upload, StringComparison.Ordinal)) return; // progress for the window of SPT AUTH Host
                 else _reply?.Add(text[Prefix.Length..]);
             }
         }

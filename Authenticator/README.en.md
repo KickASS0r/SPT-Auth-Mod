@@ -63,6 +63,9 @@ The file is created on first start. SPT AUTH Host switches `Enabled` too (settin
 | `ProfileHistory.KeepDailyDays` | `30` | Plus the last copy of each day for this many days (0 = none) |
 | `ProfileHistory.ScanSeconds` | `10` | How often the mod looks for changed profile files |
 | `ProfileHistory.ActiveBlockMinutes` | `3` | Rollback is blocked while the player was active within this many minutes |
+| `ProfileUpload.Enabled` | `true` | Taking profiles along (from 1.10.0). `false` switches the whole function off: no download, no upload, nothing is put in place |
+| `ProfileUpload.RequireApproval` | `true` | Every upload waits for the server owner's approval. `false`: it is put in place by itself once the player is offline |
+| `ProfileUpload.MaxMegabytes` | `25` | Largest accepted profile file (1 to 28) |
 
 A broken `config.json` does **not** turn protection off. The mod logs an error and keeps working with the defaults.
 
@@ -76,6 +79,7 @@ The mod adds its own page to the server's SIC web console (link on the SIC start
 - **Sessions:** profile, address, sign-in time, last request. Tokens are never shown.
 - **Service tokens** (from 0.3.0): fixed tokens for clients without a player, e.g. a Fika headless client. Choose account, name and allowed IP addresses (1 to 8, required). The token is shown once and stored only as a hash. It has no time limit but is valid only from the listed addresses and only for game requests and WebSockets, never for the account API (sign-in, password, wipe, remove). Use it where the client expects its session id (`-token=`, cookie `PHPSESSID`). *Revoke* ends it at once; blocking the account revokes all its service tokens.
 - **Profile history** (from 0.5.0): the mod stores a copy whenever a profile file changes (only when the content is new, Brotli-compressed, about 8 KB instead of 60 KB). Pick the tab and a profile: list with time, reason (saved by the server, stored by hand, before a rollback), level, items and roubles. *Store a copy now* stores a copy at once. *Roll back* puts a copy back after confirmation: the mod first stores the current state (reason "before a rollback", so every rollback can be undone), writes the file and reloads the profile in the server. Blocked while the player is online or in a raid. Retention: the newest `KeepLast` copies plus the last copy of each day for `KeepDailyDays` days.
+- **Profile uploads** (from 1.10.0): see "Taking a profile along".
 - **Audit log:** the newest 150 events (sign-ins, failures, lockouts, admin actions with the SIC user). Passwords, codes and tokens never appear in it.
 
 The page is protected exactly as well as the SIC itself. By default the SIC lets visitors from the server machine in without a password (`http.json`: `webAuthenticationConfig.requireCredentialsOnLocalhost: false`); other machines need an SIC sign-in with administrator rights. Change the SIC default account before any access from outside.
@@ -87,6 +91,18 @@ From 0.6.0 the account actions of the SIC page are console commands too: `accoun
 From 0.7.0 service tokens on the console: `servicetoken <profile> <ip[,ip]> [name] [--json]` (new token, reply line starts with `@secret`, never in the server log; an older token of the same profile with the same name is revoked), `servicetokens [--json]` (list without the token value), `revoketokens <profile>`. SPT AUTH Host 1.3.0 uses them to set up Fika headless clients with one click (token for 127.0.0.1 only, name "SPT AUTH Host", written straight into `HeadlessConfig.json`).
 
 Texts: English, German when the server runs in German.
+
+## Taking a profile along (from 1.10.0)
+Players download their profile in the SPT AUTH launcher, play on their own server and upload it again. This only works for their own, signed-in profile.
+
+- **Approval:** an upload waits in the SIC under "Profile uploads" (and in SPT AUTH Host under "Players"), with level, items and roubles before and after. Once approved, it replaces the profile as soon as the player has been offline for `ActiveBlockMinutes`.
+- **Switches:** in the SIC or on the console you can switch off the approval (`uploads approval off`) or the whole function (`uploads off`). While it is off nobody can download or upload, and the launcher does not offer it. Waiting uploads stay where they are.
+- **No merging:** an upload replaces the state on the server. If the player goes on playing on the server between approval and replacement, the upload waits for a new decision.
+- **Undo:** the state before is in the profile history. No uploads are taken while the profile history is off.
+- **Checks:** profile ID, account and user name, same SPT line, duplicate names, whether the server can load the file. Uploads with items the server does not know always wait for approval.
+- **Not detectable:** whether a player edited the profile on their own PC.
+- **Console:** `uploads [on|off] [approval on|off]`, `approveupload <profile>`, `rejectupload <profile>`, `importprofile <file>`. `importprofile` takes a profile file from the server PC, also one of a new player; then issue a setup code with `setupcode <profile>`.
+- **Several servers:** every server needs the profile with the same ID. The first time, the owner of the second server brings it in with `importprofile`; after that the player can upload there. Nothing is synchronised by itself; the state uploaded last counts.
 
 ## Fika (SPT 4.1)
 Tested with Fika server 2.4.1 and 2.4.2, Fika.Headless 1.5.3 and the Fika Headless Manager on SPT 4.1.6. Nothing to set up for normal players:
@@ -140,6 +156,9 @@ MIT, see `LICENSE-SPT-AUTH.txt` in the SPT folder. Bundled libraries (Microsoft.
 | `POST /forgot` | `{username}` | always `{ok}`; code only for the operator |
 | `POST /register` | `{username, password, edition}` | same as login |
 | `GET /session` | – | session data or 401 |
+| `GET /profile` | – | your own profile file; 403 `transfer_disabled` when the function is off |
+| `GET /upload` | – | `{ok, transferEnabled, uploadEnabled, approval, maxBytes, uploadState, uploadTimeUtc, uploadNote}` |
+| `POST /upload` | profile file | same as `GET /upload`; states `pending`, `approved`, `applied`, `rejected`, `failed` |
 | `POST /logout` | `{}` | `{ok}` |
 | `POST /password` | `{currentPassword, newPassword}` | `{ok}`, ends all other sessions |
 | `POST /remove` | `{password}` | `{ok}` |

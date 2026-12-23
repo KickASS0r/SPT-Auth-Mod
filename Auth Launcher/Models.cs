@@ -17,6 +17,13 @@ public class AuthReply
     public string? ProfileId { get; set; }
     public string? Error { get; set; }
     public int? RetryAfterSeconds { get; set; }
+    // answer of "upload" (SPT AUTH 1.10.0 and newer)
+    public bool TransferEnabled { get; set; }
+    public bool UploadEnabled { get; set; }
+    public bool Approval { get; set; }
+    public long MaxBytes { get; set; }
+    public string? UploadState { get; set; }
+    public DateTime? UploadTimeUtc { get; set; }
     [JsonIgnore] public int Status { get; set; }
 }
 

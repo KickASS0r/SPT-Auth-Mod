@@ -2,7 +2,7 @@
   <!-- One version for SPT AUTH: launcher, host, SptAuth.Server and Authenticator. The Forge requires equal version numbers within a package.
        Metadata.Version of both server mods (SaveConfirmation.cs, Authenticator/src/Metadata.cs) repeats it as text; their build fails if it differs. -->
   <PropertyGroup>
-    <SptAuthVersion>1.9.2</SptAuthVersion>
+    <SptAuthVersion>1.10.0</SptAuthVersion>
     <Company>KickASS0r</Company>
     <Copyright>Copyright (c) 2026 ZHSsh, ahav4ik, KickASS0r. MIT License.</Copyright>
   </PropertyGroup>

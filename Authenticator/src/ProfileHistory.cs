@@ -71,6 +71,24 @@ public sealed class HistoryStore(AuthSettings settings)
                     roubles INTEGER NOT NULL,
                     data BLOB NOT NULL);
                 CREATE INDEX IF NOT EXISTS ix_snapshots_profile ON snapshots(profile_id, id);
+                CREATE TABLE IF NOT EXISTS uploads(
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    profile_id TEXT NOT NULL,
+                    time_utc TEXT NOT NULL,
+                    ip TEXT NULL,
+                    state TEXT NOT NULL,
+                    size INTEGER NOT NULL,
+                    nickname TEXT NULL,
+                    level INTEGER NULL,
+                    items INTEGER NOT NULL,
+                    roubles INTEGER NOT NULL,
+                    unknown INTEGER NOT NULL,
+                    base TEXT NOT NULL,
+                    note TEXT NULL,
+                    by TEXT NULL,
+                    decided_utc TEXT NULL,
+                    data BLOB NULL);
+                CREATE INDEX IF NOT EXISTS ix_uploads_profile ON uploads(profile_id, id);
                 INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', '1');
                 """);
             _connection = connection;
@@ -99,15 +117,7 @@ public sealed class HistoryStore(AuthSettings settings)
 
     public long Insert(string profileId, string reason, string? by, string sha256, byte[] json, ProfileSummary summary)
     {
-        byte[] packed;
-        using (var buffer = new MemoryStream())
-        {
-            using (var brotli = new BrotliStream(buffer, CompressionLevel.Optimal, leaveOpen: true))
-            {
-                brotli.Write(json);
-            }
-            packed = buffer.ToArray();
-        }
+        byte[] packed = Pack(json);
         lock (_lock)
         {
             using var cmd = Command(Db, """
@@ -174,11 +184,108 @@ public sealed class HistoryStore(AuthSettings settings)
             }
             packed = data;
         }
+        return Unpack(packed);
+    }
+
+    private static byte[] Pack(byte[] json)
+    {
+        using var buffer = new MemoryStream();
+        using (var brotli = new BrotliStream(buffer, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            brotli.Write(json);
+        }
+        return buffer.ToArray();
+    }
+
+    private static byte[] Unpack(byte[] packed)
+    {
         using var input = new BrotliStream(new MemoryStream(packed), CompressionMode.Decompress);
         using var output = new MemoryStream();
         input.CopyTo(output);
         return output.ToArray();
     }
+
+    // ---------- uploaded profiles (ProfileUploads) ----------
+
+    private const int KeepUploads = 20;
+    private const string UploadColumns = "id, profile_id, time_utc, ip, state, size, nickname, level, items, roubles, unknown, base, note, by, decided_utc";
+
+    /// <summary>Stores an upload; an older open one of the same profile is replaced. Only open uploads keep their data.</summary>
+    public long AddUpload(string profileId, string ip, string state, string? by, byte[] json, ProfileSummary summary, int unknown, string baseStamp)
+    {
+        byte[] packed = Pack(json);
+        lock (_lock)
+        {
+            using var tx = Db.BeginTransaction();
+            Execute(Db, "UPDATE uploads SET state = 'replaced', data = NULL WHERE profile_id = $p AND state IN ('pending', 'approved')", ("$p", profileId));
+            using var cmd = Command(Db, """
+                INSERT INTO uploads(profile_id, time_utc, ip, state, size, nickname, level, items, roubles, unknown, base, by, data)
+                VALUES($p, $t, $ip, $st, $s, $n, $l, $i, $m, $u, $b, $by, $d);
+                SELECT last_insert_rowid();
+                """,
+                ("$p", profileId), ("$t", Now()), ("$ip", ip), ("$st", state), ("$s", json.LongLength),
+                ("$n", (object?)summary.Nickname ?? DBNull.Value), ("$l", (object?)summary.Level ?? DBNull.Value),
+                ("$i", summary.Items), ("$m", summary.Roubles), ("$u", unknown), ("$b", baseStamp), ("$by", (object?)by ?? DBNull.Value), ("$d", packed));
+            long id = (long)cmd.ExecuteScalar()!;
+            Execute(Db, "DELETE FROM uploads WHERE profile_id = $p AND id NOT IN (SELECT id FROM uploads WHERE profile_id = $p ORDER BY id DESC LIMIT $n)",
+                ("$p", profileId), ("$n", KeepUploads));
+            tx.Commit();
+            return id;
+        }
+    }
+
+    /// <summary>Uploads of one profile or of all, newest first.</summary>
+    public List<ProfileUpload> Uploads(string? profileId = null) => ReadUploads(
+        $"SELECT {UploadColumns} FROM uploads WHERE $p = '' OR profile_id = $p ORDER BY id DESC LIMIT 200", ("$p", profileId ?? ""));
+
+    public ProfileUpload? Upload(long id) => ReadUploads($"SELECT {UploadColumns} FROM uploads WHERE id = $id", ("$id", id)).FirstOrDefault();
+
+    public List<long> ApprovedUploads() =>
+        ReadUploads($"SELECT {UploadColumns} FROM uploads WHERE state = 'approved' ORDER BY id").Select(u => u.Id).ToList();
+
+    public byte[]? UploadData(long id)
+    {
+        lock (_lock)
+        {
+            using var cmd = Command(Db, "SELECT data FROM uploads WHERE id = $id", ("$id", id));
+            return cmd.ExecuteScalar() is byte[] packed ? Unpack(packed) : null;
+        }
+    }
+
+    public void SetUpload(long id, string state, string? by, string? note, string? baseStamp = null)
+    {
+        lock (_lock)
+        {
+            Execute(Db, """
+                UPDATE uploads SET state = $s, by = $by, note = $n, decided_utc = $t, base = COALESCE($b, base),
+                    data = CASE WHEN $s IN ('pending', 'approved') THEN data ELSE NULL END
+                WHERE id = $id
+                """,
+                ("$id", id), ("$s", state), ("$by", (object?)by ?? DBNull.Value), ("$n", (object?)note ?? DBNull.Value),
+                ("$t", Now()), ("$b", (object?)baseStamp ?? DBNull.Value));
+        }
+    }
+
+    private List<ProfileUpload> ReadUploads(string sql, params (string Name, object Value)[] parameters)
+    {
+        lock (_lock)
+        {
+            using var cmd = Command(Db, sql, parameters);
+            using var reader = cmd.ExecuteReader();
+            var result = new List<ProfileUpload>();
+            string? Text(int i) => reader.IsDBNull(i) ? null : reader.GetString(i);
+            while (reader.Read())
+            {
+                result.Add(new ProfileUpload(reader.GetInt64(0), reader.GetString(1), Utc(reader.GetString(2)), Text(3), reader.GetString(4),
+                    reader.GetInt64(5), Text(6), reader.IsDBNull(7) ? null : reader.GetInt32(7), reader.GetInt32(8), reader.GetInt64(9),
+                    reader.GetInt32(10), reader.GetString(11), Text(12), Text(13), Text(14) is { } decided ? Utc(decided) : null));
+            }
+            return result;
+        }
+    }
+
+    private static string Now() => DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+    private static DateTime Utc(string text) => DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 
     /// <summary>Keeps the newest keepLast copies, then the last copy of each local day for keepDays days.</summary>
     public int Prune(string profileId, int keepLast, int keepDays)
@@ -240,7 +347,7 @@ public sealed class HistoryStore(AuthSettings settings)
 /// <summary>What the history list shows of a copy, read from the profile JSON.</summary>
 public sealed record ProfileSummary(string? Nickname, int? Level, int Items, long Roubles)
 {
-    private const string Rouble = "5449016a4bdc2d6f028b456f";
+    public const string Rouble = "5449016a4bdc2d6f028b456f";
 
     public static ProfileSummary Read(byte[] json)
     {
@@ -474,6 +581,29 @@ public sealed class ProfileHistory(
         {
             return (null, "history-off");
         }
+        if (history.Load(profileId, snapshotId) is not { } json)
+        {
+            return (null, "no-snapshot");
+        }
+        var (undo, error) = await ReplaceAsync(profileId, json, "before_rollback", by);
+        if (undo is not null)
+        {
+            store.Audit("profile_rollback", profileId, Username(profileId), null, $"#{snapshotId}, undo #{undo} ({by})");
+            logger.Warning($"[Authenticator] Profile {profileId} rolled back to copy #{snapshotId} by {by}; the state before is copy #{undo}.");
+        }
+        return (undo, error);
+    }
+
+    /// <summary>
+    /// Replaces a profile while the player is offline: stores the current state under <paramref name="reason"/>, writes
+    /// the file and loads it into the server. When the server cannot load it, the state from before is put back.
+    /// </summary>
+    public async Task<(long? UndoId, string? Error)> ReplaceAsync(string profileId, byte[] json, string reason, string by)
+    {
+        if (!Enabled)
+        {
+            return (null, "history-off");
+        }
         if (Blocker(profileId) is { } blocker)
         {
             return (null, blocker);
@@ -484,10 +614,6 @@ public sealed class ProfileHistory(
             if (Blocker(profileId) is { } late)
             {
                 return (null, late);
-            }
-            if (history.Load(profileId, snapshotId) is not { } json)
-            {
-                return (null, "no-snapshot");
             }
             try
             {
@@ -500,37 +626,93 @@ public sealed class ProfileHistory(
             var mongo = new MongoId(profileId);
             // the file on disk must be the memory state before it is kept as the undo copy
             await saves.SaveProfileAsync(mongo);
-            long? undo = await Capture(profileId, "before_rollback", by, CancellationToken.None, force: true);
+            long? undo = await Capture(profileId, reason, by, CancellationToken.None, force: true);
             if (undo is null)
             {
                 return (null, "failed");
             }
-            string file = FileOf(profileId);
-            string temporary = file + ".rollback.tmp";
-            await File.WriteAllBytesAsync(temporary, json);
-            File.Move(temporary, file, true);
-            await saves.LoadProfileAsync(mongo);
-            if (saves.IsProfileInvalidOrUnloadable(mongo))
+            if (!await WriteAndLoad(profileId, json))
             {
-                // the copy does not load: put the state from before back
-                if (history.Load(profileId, undo.Value) is { } previous)
+                if (history.Load(profileId, undo.Value) is { } previous && !await WriteAndLoad(profileId, previous))
                 {
-                    await File.WriteAllBytesAsync(temporary, previous);
-                    File.Move(temporary, file, true);
-                    await saves.LoadProfileAsync(mongo);
+                    logger.Error($"[Authenticator] Profile {profileId}: the state before (copy #{undo}) did not load either; restart the server and check the profile.");
                 }
                 return (null, "broken-snapshot");
             }
             _hashes ??= history.LatestHashes();
             _seen.Remove(profileId);
-            string detail = $"#{snapshotId}, undo #{undo} ({by})";
-            store.Audit("profile_rollback", profileId, Username(profileId), null, detail);
-            logger.Warning($"[Authenticator] Profile {profileId} rolled back to copy #{snapshotId} by {by}; the state before is copy #{undo}.");
             return (undo, null);
         }
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>Adds a profile file the server does not have yet. False when the server cannot load it; the file is removed then.</summary>
+    public async Task<bool> CreateAsync(string profileId, byte[] json)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            string file = FileOf(profileId);
+            if (File.Exists(file) || saves.ProfileExists(new MongoId(profileId)))
+            {
+                return false;
+            }
+            if (await WriteAndLoad(profileId, json))
+            {
+                return true;
+            }
+            if (saves.ProfileExists(new MongoId(profileId)))
+            {
+                saves.DeleteProfileById(new MongoId(profileId));
+            }
+            File.Delete(file);
+            return false;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>The profile as the game would save it now, for the player's own download.</summary>
+    public async Task<byte[]?> ExportAsync(string profileId)
+    {
+        var mongo = new MongoId(profileId);
+        if (!saves.ProfileExists(mongo))
+        {
+            return null;
+        }
+        await _gate.WaitAsync();
+        try
+        {
+            await saves.SaveProfileAsync(mongo);
+            return await File.ReadAllBytesAsync(FileOf(profileId));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<bool> WriteAndLoad(string profileId, byte[] json)
+    {
+        string file = FileOf(profileId);
+        string temporary = file + ".rollback.tmp";
+        await File.WriteAllBytesAsync(temporary, json);
+        File.Move(temporary, file, true);
+        var mongo = new MongoId(profileId);
+        try
+        {
+            await saves.LoadProfileAsync(mongo);
+            return saves.ProfileExists(mongo) && !saves.IsProfileInvalidOrUnloadable(mongo);
+        }
+        catch (Exception ex)
+        {
+            logger.Error($"[Authenticator] Profile {profileId} does not load: {ex.Message}");
+            return false;
         }
     }
 

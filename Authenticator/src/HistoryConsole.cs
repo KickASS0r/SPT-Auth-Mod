@@ -13,13 +13,17 @@ namespace Authenticator;
 /// (reply text, or null when the command is not its own).
 /// </summary>
 [Injectable(InjectionType.Singleton)]
-public sealed class ProfileHistoryConsoleCommandProvider(ProfileHistory history, SaveServer saves)
+public sealed class ProfileHistoryConsoleCommandProvider(ProfileHistory history, ProfileUploads uploads, AdminService admin, SaveServer saves)
 {
     public string[] ConsoleCommandHelp() =>
     [
         "history|<profile> [all] [--json]|Stored copies of a profile (newest 15, \"all\" lists every copy)",
         "snapshot|<profile|all>|Store a copy of a profile now",
         "rollback|<profile> <copy>|Put a stored copy back (player must be offline; the current state is stored first)",
+        "uploads|[on|off] [approval on|off] [--json]|Uploaded profiles that wait for you; off = players can neither download nor upload their profile",
+        "approveupload|<profile>|Put the uploaded profile of a player in place (waits until they are offline)",
+        "rejectupload|<profile>|Refuse the uploaded profile of a player",
+        "importprofile|<file>|Put a profile file on this PC in place, also of a new player",
     ];
 
     public async Task<string?> RunConsoleCommand(string name, string args)
@@ -32,6 +36,14 @@ public sealed class ProfileHistoryConsoleCommandProvider(ProfileHistory history,
                 return await Snapshot(args);
             case "rollback":
                 return await Rollback(args);
+            case "uploads":
+                return Uploads(args);
+            case "approveupload":
+                return await Decide(args.Trim(), approve: true);
+            case "rejectupload":
+                return await Decide(args.Trim(), approve: false);
+            case "importprofile":
+                return await Import(args.Trim().Trim('"'));
             default:
                 return null;
         }
@@ -124,6 +136,153 @@ public sealed class ProfileHistoryConsoleCommandProvider(ProfileHistory history,
         return undo is { } before
             ? $"Profile {id} is back at copy #{copy}. The state before is copy #{before} (rollback {parts[0]} {before} undoes it)."
             : $"No rollback: {Explain(error)}.";
+    }
+
+    private string Uploads(string args)
+    {
+        var words = args.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        bool json = words.Remove("--json");
+        bool? enabled = null, approval = null;
+        for (int i = 0; i < words.Count; i++)
+        {
+            bool forApproval = words[i] == "approval";
+            if (forApproval)
+            {
+                i++;
+            }
+            if (i >= words.Count || words[i] is not ("on" or "off"))
+            {
+                return "Usage: uploads [on|off] [approval on|off] [--json]";
+            }
+            if (forApproval)
+            {
+                approval = words[i] == "on";
+            }
+            else
+            {
+                enabled = words[i] == "on";
+            }
+        }
+        string? problem = enabled is null && approval is null ? null : uploads.SetOptions(enabled, approval, Console);
+        var open = uploads.List().Where(u => u.Open).ToList();
+        if (json)
+        {
+            return "@json uploads " + JsonSerializer.Serialize(new
+            {
+                enabled = uploads.Options.Enabled,
+                approval = uploads.Options.RequireApproval,
+                error = problem,
+                open = open.Select(u =>
+                {
+                    var now = uploads.Current(u.ProfileId);
+                    return new
+                    {
+                        id = u.Id, profile = u.ProfileId, user = uploads.NameOf(u.ProfileId), state = u.State, note = u.Note,
+                        time = u.TimeUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+                        level = u.Level, items = u.Items, roubles = u.Roubles, unknown = u.UnknownItems,
+                        nowLevel = now?.Level, nowItems = now?.Items, nowRoubles = now?.Roubles,
+                    };
+                }),
+            });
+        }
+        if (problem is not null)
+        {
+            return $"Not changed: {ProfileUploads.Explain(problem)}.";
+        }
+        var text = new StringBuilder($"Profile uploads {(uploads.Options.Enabled ? "on" : "off")}, approval {(uploads.Options.RequireApproval ? "on" : "off")}.");
+        if (!uploads.Options.Enabled)
+        {
+            text.Append(" Players can neither download nor upload their profile.");
+        }
+        if (uploads.Options.Enabled && !history.Enabled)
+        {
+            text.Append(" No upload is taken while the profile history is switched off.");
+        }
+        if (open.Count == 0)
+        {
+            return text.Append(" Nothing is waiting.").ToString();
+        }
+        foreach (var u in open)
+        {
+            var now = uploads.Current(u.ProfileId);
+            text.Append(CultureInfo.InvariantCulture, $"\n  {uploads.NameOf(u.ProfileId)}  {u.TimeUtc.ToLocalTime():yyyy-MM-dd HH:mm}  {(u.State == "approved" ? "approved, waits until the player is offline" : "waiting for approval")}");
+            text.Append(CultureInfo.InvariantCulture, $"\n    level {now?.Level} -> {u.Level}, items {now?.Items} -> {u.Items}, roubles {now?.Roubles:N0} -> {u.Roubles:N0}");
+            if (u.UnknownItems > 0)
+            {
+                text.Append($"\n    {u.UnknownItems} item(s) this server does not know (a mod is missing here)");
+            }
+            if (u.Note is not null)
+            {
+                text.Append($"\n    {ProfileUploads.Explain(u.Note)}");
+            }
+        }
+        return text.Append("\napproveupload <profile> or rejectupload <profile>").ToString();
+    }
+
+    private const string Console = "console";
+
+    private async Task<string> Decide(string key, bool approve)
+    {
+        if (key.Length == 0)
+        {
+            return $"Usage: {(approve ? "approveupload" : "rejectupload")} <profile>";
+        }
+        if (Find(key) is not { } id)
+        {
+            return NotFound(key);
+        }
+        string name = uploads.NameOf(id);
+        if (uploads.OpenOf(id) is not { } open)
+        {
+            return $"No upload of {name} is waiting.";
+        }
+        if (!approve)
+        {
+            return await uploads.RejectAsync(open.Id, Console) ? $"Upload of {name} refused." : $"No upload of {name} is waiting.";
+        }
+        if (open.State == "approved")
+        {
+            return $"The upload of {name} is already approved and waits until the player is offline.";
+        }
+        var (done, error) = await uploads.ApproveAsync(open.Id, Console);
+        return done?.State switch
+        {
+            "applied" => $"The uploaded profile of {name} is in place. The state before is copy {done.Note} (rollback {name} {done.Note?.TrimStart('#')} undoes it).",
+            "approved" => $"Approved. The profile of {name} is replaced as soon as the player is offline for a few minutes.",
+            _ => $"Not put in place: {ProfileUploads.Explain(error ?? done?.Note)}.",
+        };
+    }
+
+    private async Task<string> Import(string path)
+    {
+        if (path.Length == 0)
+        {
+            return "Usage: importprofile <file>";
+        }
+        byte[] json;
+        try
+        {
+            if (new FileInfo(path).Length > 100 * 1024 * 1024)
+            {
+                return "Not imported: the file is larger than 100 MB.";
+            }
+            json = await File.ReadAllBytesAsync(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return "Not imported: " + ex.Message;
+        }
+        var (id, created, undo, unknown, error) = await uploads.ImportAsync(json, Console);
+        if (error is not null || id is null)
+        {
+            return $"Not imported: {ProfileUploads.Explain(error)}.";
+        }
+        admin.Load(); // a new profile gets its account now, so a setup code can be issued
+        string name = uploads.NameOf(id);
+        string note = unknown > 0 ? $" {unknown} item(s) are unknown to this server (a mod is missing here)." : "";
+        return created
+            ? $"New profile {name} imported.{note} With password sign-in the player needs a setup code: setupcode {name}"
+            : $"Profile of {name} replaced.{note} The state before is copy #{undo} (rollback {name} {undo} undoes it).";
     }
 
     /// <summary>Profile by id, PMC nickname or account name (case-insensitive); null when none or several match.</summary>

@@ -112,6 +112,7 @@ public partial class MainWindow
     {
         if (Locked || sender is not Button { Tag: string address }) return;
         _settings.Servers.RemoveAll(s => s.Address == address);
+        _ = _passwords.ForgetAsync(address);
         var wasSelected = _settings.SelectedServer == address;
         if (wasSelected) _settings.SelectedServer = null;
         _settings.LastProfiles.Remove(address);

@@ -86,6 +86,11 @@ public partial class MainWindow
             Option(Loc.T("menuAvatar"),"icon_profile","◉",()=>OnMenuAvatar(p,new()));
             if(p.Avatar!=null)Option(Loc.T("menuAvatarRemove"),"icon_reset","×",()=>OnMenuAvatarRemove(p,new()));
             commands.Children.Add(new Border{Height=1,Background=AppTheme.Brush("Line"),Margin=new(16,5)});
+            if(OffersTransfer(p))
+            {
+                Option(FetchLabel,"icon_filecheck","↓",()=>Fetch(p));
+                Option(SendLabel,"icon_filecheck","↑",()=>Send(p));
+            }
             bool allow=LocalReady&&!p.Invalid;
             Option(R("Создать копию","Back up"),"icon_filecheck","+",()=>_=ChangeProfile(p,"manual"),allow);
             Option(R("Сбросить прогресс…","Reset progress…"),"icon_reset","↶",()=>_=ChangeProfile(p,"wipe"),allow&&!p.Wipe);
@@ -279,7 +284,7 @@ public partial class MainWindow
                 var reply=wipe?await _api.AuthWipeAsync(serverPassword,p.Edition):await _api.AuthRemoveAsync(serverPassword);
                 accepted=reply.Ok;
                 if(!accepted)rejected=AuthMessage(reply);
-                else if(!wipe)_authTokens.Remove(_api.Address);
+                else if(!wipe){_authTokens.Remove(_api.Address);await _passwords.ForgetAsync(_api.Address);}
                 if(accepted && !wipe)await _api.AuthLogoutAsync();
                 profiles=await _api.GetProfilesAsync();
             }

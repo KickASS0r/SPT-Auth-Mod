@@ -12,6 +12,25 @@ public partial class MainWindow
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int length);
 
+    // Windows 11 rounds the normal window of SPT AUTH Host with this radius. This window draws itself, so it has to do
+    // the same: rounded by the system it could not fade with its content.
+    private const double SystemCorner=8;
+
+    private void SetupCorners()
+    {
+        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))return;
+        void Round()
+        {
+            double scale=InterfaceLayout.LayoutTransform?.Value.M11 ?? 1;
+            double radius=WindowState is WindowState.Maximized or WindowState.FullScreen ? 0 : SystemCorner/scale;
+            FrameLine.CornerRadius=new CornerRadius(radius);
+            Stage.Clip=radius==0 ? null : new RectangleGeometry(new Rect(Stage.Bounds.Size),radius,radius);
+        }
+        Stage.SizeChanged+=(_,_)=>Round();
+        PropertyChanged+=(_,e)=>{if(e.Property==WindowStateProperty)Round();};
+        Round();
+    }
+
     // A system shadow, rounded corners and a native border cannot fade with the client.
     private void RemoveFrame()
     {

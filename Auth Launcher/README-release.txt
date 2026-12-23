@@ -30,6 +30,14 @@ lokale Profilsperre und Sicherungen (user/LivePlusBackups) übernommen. Danach k
 SPT.Echo.Launcher.exe und user/mods/SptEcho.SaveConfirmation gelöscht werden (Server vorher beenden).
 
 Server mit dem Mod "Authenticator" verlangen ein Passwort; das Spiel startet dann mit einem Sitzungstoken.
+Mit "Passwort merken" im Anmeldefenster meldet sich der Launcher künftig selbst an. Das Passwort liegt für dein
+Windows-Konto verschlüsselt in SptAuth.passwords.json; Haken entfernen löscht es sofort.
+
+Profil mitnehmen (Server mit Authenticator ab 1.10.0): Bei "Lokal" Rechtsklick auf dein Profil, "Zu Server
+übertragen…" oder "Von Server holen…", Server wählen und anmelden. Oder: Server unten rechts wählen, anmelden, dann oben rechts auf deinen
+Namen klicken: "Profil herunterladen…" und später "Profil hochladen…". Der Launcher legt die Datei selbst in dein SPT und
+findet sie beim Hochladen wieder. Der Serverbesitzer gibt Uploads frei und kann die Funktion ausschalten, dann fehlen
+beide Punkte. Der Upload ersetzt den Stand auf dem Server.
 
 Mod-Abgleich (Server mit SptAuth.Server ab 1.5.0): Vor dem Spielstart lädt SPT AUTH die Client-Mods
 des Servers (BepInEx/plugins, BepInEx/patchers) mit Fortschrittsanzeige, prüft jede Datei per SHA-256 und
@@ -88,6 +96,14 @@ profile lock and the backups (user/LivePlusBackups) are taken over. Afterwards
 SPT.Echo.Launcher.exe and user/mods/SptEcho.SaveConfirmation can be deleted (stop the server first).
 
 Servers running the "Authenticator" mod require a password; the game then starts with a session token.
+With "Remember password" in the sign-in window the launcher signs in by itself from then on. The password is kept in
+SptAuth.passwords.json, encrypted for your Windows account; unticking the box deletes it at once.
+
+Taking your profile along (server with Authenticator 1.10.0 or later): on "Local" right-click your profile, "Send to
+server…" or "Fetch from server…", choose the server and sign in. Or: choose the server at the bottom right, sign in, then
+click your name at the top right: "Download profile…" and later "Upload profile…". The launcher puts the file into your SPT
+and finds it again for the upload. The server owner approves uploads and can switch the function off; both entries are then
+missing. An upload replaces the state on the server.
 
 Mod sync (server with SptAuth.Server 1.5.0 or later): before the game starts, SPT AUTH downloads the
 server's client mods (BepInEx/plugins, BepInEx/patchers) with a progress window, checks every file by

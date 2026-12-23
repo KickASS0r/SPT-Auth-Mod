@@ -28,6 +28,8 @@ public sealed partial class AuthApi(
     SaveServer saves,
     LauncherV2Controller launcher,
     ProfileController profiles,
+    ProfileHistory history,
+    ProfileUploads uploads,
     HttpResponseUtil responses,
     ISptLogger<AuthApi> logger
 )
@@ -59,6 +61,16 @@ public sealed partial class AuthApi(
         if (method == "GET" && action == "session")
         {
             await SessionAsync(context, token, ip);
+            return;
+        }
+        if (method == "GET" && action == "profile")
+        {
+            await DownloadAsync(context, token, ip);
+            return;
+        }
+        if (action == "upload")
+        {
+            await (method == "GET" ? UploadStateAsync(context, token, ip) : UploadAsync(context, token, ip, cancellationToken));
             return;
         }
         if (method != "POST")
@@ -381,6 +393,118 @@ public sealed partial class AuthApi(
             expiresUtc = session.CreatedUtc.AddHours(Options.SessionMaxHours),
         });
     }
+
+    // ---------- take the profile along and bring it back ----------
+
+    private const int MaxTransfers = 10;
+
+    /// <summary>The signed-in account of a player; answers the request itself when there is none.</summary>
+    private async Task<Account?> PlayerAsync(HttpContext context, string? token, IPAddress ip)
+    {
+        if (sessions.TryResolve(token, ip, out var session) && store.GetAccount(session.ProfileId) is { Disabled: false } account)
+        {
+            return account;
+        }
+        await Http.ErrorAsync(context, StatusCodes.Status401Unauthorized, "not_logged_in");
+        return null;
+    }
+
+    /// <summary>A few transfers in the usual time window are enough for a player and keep the server responsive.</summary>
+    private async Task<bool> MayTransferAsync(HttpContext context, string kind, string profileId)
+    {
+        string key = kind + ":" + profileId;
+        if (throttle.IsLocked(key, out int retry))
+        {
+            await Http.ErrorAsync(context, StatusCodes.Status429TooManyRequests, "too_many_attempts", retry);
+            return false;
+        }
+        throttle.Fail(key, MaxTransfers);
+        return true;
+    }
+
+    /// <summary>The caller's own profile file, to play on with it on an own server.</summary>
+    private async Task DownloadAsync(HttpContext context, string? token, IPAddress ip)
+    {
+        if (await PlayerAsync(context, token, ip) is not { } account)
+        {
+            return;
+        }
+        if (!uploads.Options.Enabled)
+        {
+            await Http.ErrorAsync(context, StatusCodes.Status403Forbidden, "transfer_disabled");
+            return;
+        }
+        if (!await MayTransferAsync(context, "download", account.ProfileId))
+        {
+            return;
+        }
+        if (await history.ExportAsync(account.ProfileId) is not { } json)
+        {
+            await Http.ErrorAsync(context, StatusCodes.Status404NotFound, "not_found");
+            return;
+        }
+        store.Audit("profile_downloaded", account.ProfileId, account.Username, ip.ToString());
+        context.Response.ContentType = "application/json; charset=utf-8";
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.ContentLength = json.Length;
+        await context.Response.Body.WriteAsync(json);
+    }
+
+    private async Task UploadStateAsync(HttpContext context, string? token, IPAddress ip)
+    {
+        if (await PlayerAsync(context, token, ip) is { } account)
+        {
+            await Http.WriteJsonAsync(context, StatusCodes.Status200OK, UploadPayload(uploads.Latest(account.ProfileId)));
+        }
+    }
+
+    private async Task UploadAsync(HttpContext context, string? token, IPAddress ip, CancellationToken cancellationToken)
+    {
+        if (context.Request.Method != "POST")
+        {
+            await Http.ErrorAsync(context, StatusCodes.Status405MethodNotAllowed, "method_not_allowed");
+            return;
+        }
+        // who sends it and whether it is wanted comes first, then the large body
+        if (await PlayerAsync(context, token, ip) is not { } account)
+        {
+            return;
+        }
+        if (!uploads.Available)
+        {
+            await Http.ErrorAsync(context, StatusCodes.Status403Forbidden, uploads.Options.Enabled ? "upload_disabled" : "transfer_disabled");
+            return;
+        }
+        if (!await MayTransferAsync(context, "upload", account.ProfileId))
+        {
+            return;
+        }
+        if (await Http.ReadBytesAsync(context, uploads.MaxBytes, cancellationToken) is not { } json)
+        {
+            await Http.ErrorAsync(context, StatusCodes.Status413PayloadTooLarge, "file_too_large");
+            return;
+        }
+        var (upload, error) = await uploads.SubmitAsync(account.ProfileId, account.Username, json, ip.ToString());
+        if (upload is null)
+        {
+            await Http.ErrorAsync(context, error == "upload_disabled" ? StatusCodes.Status403Forbidden : StatusCodes.Status400BadRequest, error ?? "failed");
+            return;
+        }
+        await Http.WriteJsonAsync(context, StatusCodes.Status200OK, UploadPayload(upload));
+    }
+
+    /// <summary>What the launcher shows; who decided stays on the server.</summary>
+    private object UploadPayload(ProfileUpload? last) => new
+    {
+        ok = true,
+        transferEnabled = uploads.Options.Enabled,
+        uploadEnabled = uploads.Available,
+        approval = uploads.Options.RequireApproval,
+        maxBytes = uploads.MaxBytes,
+        uploadState = last?.State,
+        uploadTimeUtc = last?.TimeUtc,
+        uploadNote = last?.Note is { } note && !note.StartsWith('#') ? note : null,
+    };
 
     /// <summary>Destructive actions need a valid session AND the current password again.</summary>
     private async Task<Account?> RequireReauthAsync(HttpContext context, JsonElement json, IPAddress ip, string? token, string passwordField)

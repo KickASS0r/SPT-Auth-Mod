@@ -47,7 +47,7 @@ Die Datei wird beim ersten Start angelegt. `Enabled` schaltet auch SPT AUTH Host
 | `AllowRegistration` | `true` | Neue Profile über den Launcher anlegen erlauben |
 | `AllowPasswordReset` | `true` | „Passwort vergessen“ erlauben (Code geht an den Betreiber) |
 | `BindSessionToIp` | `true` | Token gilt nur von der Anmelde-IP |
-| `SessionIdleMinutes` | `240` | Ablauf ohne Aktivität |
+| `SessionIdleMinutes` | `240` | Ablauf ohne Aktivität. Ein offener Launcher hält die Sitzung bis `SessionMaxHours` wach |
 | `SessionMaxHours` | `24` | Höchstdauer einer Sitzung |
 | `SetupCodeHours` | `72` | Gültigkeit der Einrichtungscodes |
 | `MinPasswordLength` | `8` | Mindestlänge für Passwörter |
@@ -64,7 +64,7 @@ Die Datei wird beim ersten Start angelegt. `Enabled` schaltet auch SPT AUTH Host
 | `ProfileHistory.KeepLast` | `50` | So viele neueste Kopien je Profil bleiben (5 bis 1000) |
 | `ProfileHistory.KeepDailyDays` | `30` | Dazu die letzte Kopie jedes Tages für so viele Tage (0 = keine) |
 | `ProfileHistory.ScanSeconds` | `10` | Wie oft der Mod nach geänderten Profildateien sieht |
-| `ProfileHistory.ActiveBlockMinutes` | `3` | Zurücksetzen gesperrt, solange der Spieler in so vielen Minuten aktiv war |
+| `ProfileHistory.ActiveBlockMinutes` | `3` | Zurücksetzen gesperrt, solange der Spieler in so vielen Minuten aktiv war. Nach normalem Beenden des Spiels schon nach 5 Sekunden frei |
 | `ProfileUpload.Enabled` | `true` | Profil mitnehmen (ab 1.10.0). `false` schaltet die Funktion ganz aus: kein Herunterladen, kein Hochladen, nichts wird übernommen |
 | `ProfileUpload.RequireApproval` | `true` | Jeder Upload wartet auf die Freigabe des Serverbesitzers. `false`: Er wird von selbst übernommen, sobald der Spieler offline ist |
 | `ProfileUpload.MaxMegabytes` | `25` | Größte angenommene Profildatei (1 bis 28) |
@@ -77,6 +77,7 @@ Der Mod hängt eine eigene Seite in die SIC-Webkonsole des Servers ein (Link auf
 - **Konten:** Status, Passwort gesetzt seit, offener Einrichtungscode, letzte Anmeldung, Zahl der Sitzungen. Aktionen:
   - *Einrichtungscode*: erzeugt einen neuen Einmal-Code (z. B. für ein vergessenes Passwort). Er wird nur dieses eine Mal auf der Seite angezeigt und nirgends im Klartext gespeichert oder geloggt. Das bisherige Passwort gilt, bis der Code benutzt wird.
   - *Sitzungen beenden*: meldet das Profil überall ab, ein laufendes Spiel verliert die Verbindung.
+  - *Offline erzwingen* (nur sichtbar, wenn der Spieler als online oder im Raid gilt): letzter Ausweg, wenn ein Spieler sicher weg ist und trotzdem online bleibt. Nach einer Warnung enden alle Sitzungen, und Zurücksetzen sowie freigegebene Uploads sind sofort möglich. Ein laufender Raid und alles noch nicht Gespeicherte gehen verloren. Dienst-Tokens bleiben gültig: Ein noch laufender Headless-Client gilt mit seiner nächsten Anfrage wieder als online. In der Konsole: `forceoffline <profil>`.
   - *Sperren / Entsperren*: Ein gesperrtes Konto kann sich nicht anmelden, keinen Code einlösen und kein „Passwort vergessen“ auslösen; laufende Sitzungen enden sofort.
 - **Sitzungen:** Profil, Adresse, Anmeldezeit, letzte Anfrage. Tokens werden nie angezeigt.
 - **Dienst-Tokens** (ab 0.3.0): feste Tokens für Clients ohne Spieler, zum Beispiel einen Fika-Headless-Client. Konto, Name und erlaubte IP-Adressen wählen (1 bis 8, Pflicht). Das Token wird nur einmal angezeigt und nur als Hash gespeichert. Es hat kein Zeitlimit, gilt aber nur von den angegebenen Adressen und nur für Spielanfragen und WebSockets, nie für die Konto-Schnittstelle (Anmeldung, Passwort, Wipe, Löschen). Eingesetzt wird es dort, wo der Client seine Session-ID erwartet (`-token=`, Cookie `PHPSESSID`). *Widerrufen* beendet es sofort, Sperren des Kontos widerruft alle seine Dienst-Tokens.
@@ -97,7 +98,7 @@ Texte: Englisch, Deutsch, wenn der Server auf Deutsch läuft.
 ## Profil mitnehmen (ab 1.10.0)
 Spieler laden im Launcher SPT AUTH ihr Profil herunter, spielen auf dem eigenen Server weiter und laden es wieder hoch. Das geht nur für das eigene, angemeldete Profil.
 
-- **Freigabe:** Ein Upload wartet in der SIC unter „Profil-Uploads“ (und in SPT AUTH Host unter „Spieler“), mit Level, Gegenständen und Rubeln vorher und nachher. Freigegeben wird das Profil ersetzt, sobald der Spieler `ActiveBlockMinutes` lang offline ist.
+- **Freigabe:** Ein Upload wartet in der SIC unter „Profil-Uploads“ (und in SPT AUTH Host unter „Spieler“), mit Level, Gegenständen und Rubeln vorher und nachher. Freigegeben wird das Profil ersetzt, sobald der Spieler das Spiel geschlossen hat (nach einem Absturz erst nach `ActiveBlockMinutes`).
 - **Schalter:** In der SIC oder per Konsole lässt sich die Freigabe abschalten (`uploads approval off`) oder die ganze Funktion (`uploads off`). Ausgeschaltet kann niemand herunterladen oder hochladen, und der Launcher bietet es nicht an. Wartende Uploads bleiben liegen.
 - **Kein Zusammenführen:** Der Upload ersetzt den Stand auf dem Server. Spielt der Spieler zwischen Freigabe und Übernahme auf dem Server weiter, wartet der Upload auf eine neue Entscheidung.
 - **Rückgängig:** Der Stand davor liegt im Profilverlauf. Ist der Profilverlauf aus, werden keine Uploads angenommen.
@@ -163,6 +164,7 @@ MIT, siehe `LICENSE-SPT-AUTH.txt` im SPT-Ordner. Mitgelieferte Bibliotheken (Mic
 | `POST /forgot` | `{username}` | immer `{ok}`; Code nur für den Betreiber |
 | `POST /register` | `{username, password, edition}` | wie Login |
 | `GET /session` | – | Sitzungsdaten oder 401 |
+| `POST /presence` | `{open}` | Launcher ist offen (alle 30 s, Anzeige „online“) oder schließt (dann gilt auch das Spiel dieser Sitzung als beendet) |
 | `GET /profile` | – | die eigene Profildatei; 403 `transfer_disabled`, wenn die Funktion aus ist |
 | `GET /upload` | – | `{ok, transferEnabled, uploadEnabled, approval, maxBytes, uploadState, uploadTimeUtc, uploadNote}` |
 | `POST /upload` | Profildatei | wie `GET /upload`; Zustände `pending`, `approved`, `applied`, `rejected`, `failed` |

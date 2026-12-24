@@ -19,7 +19,7 @@ namespace SptAuth.Host;
 public partial class MainWindow
 {
     private sealed record Player(string Id, string Nickname, string Account, int? Level, string Side, string State);
-    private sealed record Account(bool Password, bool Blocked, int Sessions, string? CodeUntil, string? LastSignIn);
+    private sealed record Account(bool Password, bool Blocked, int Sessions, string? CodeUntil, string? LastSignIn, bool? Playing);
 
     private static readonly Version AuthenticatorNeeded = new(0, 6, 0);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _queries = new();
@@ -28,6 +28,8 @@ public partial class MainWindow
     private Dictionary<string, Account> _accounts = [];
     private string? _selected;
     private int _playersEpoch;
+    private int _playersAge;
+    private bool _playersPolling;
 
     private void WirePlayers()
     {
@@ -182,46 +184,93 @@ public partial class MainWindow
         await LoadPlayers();
     }
 
-    private async Task LoadPlayers()
+    /// <summary>Called every second: keeps the open view current, so a player who left does not stay "online" on screen.</summary>
+    private async void PollPlayers()
+    {
+        if (!PlayersPanel.IsVisible || !IsVisible || WindowState == WindowState.Minimized)
+        {
+            _playersAge = 0;
+            return;
+        }
+        // not while something is loading, being asked or waiting for an answer
+        if (++_playersAge < 10 || _playersPolling || DialogOpen || _nextReply != null || !PlayersRefreshButton.IsEnabled) return;
+        _playersAge = 0;
+        _playersPolling = true;
+        try { await LoadPlayers(quiet: true); }
+        finally { _playersPolling = false; }
+    }
+
+    private async Task LoadPlayers(bool quiet = false)
     {
         int epoch = ++_playersEpoch;
+        if (quiet)
+        {
+            var before = Shown();
+            if (!await FetchPlayers(epoch) || epoch != _playersEpoch || DialogOpen || _nextReply != null || Shown() == before) return;
+            // only a changed view is drawn again; a message being typed and the last answer stay
+            string draft = _messageBox.Text ?? "", answer = _detailStatus.Text ?? "";
+            int caret = _messageBox.CaretIndex;
+            bool typing = _messageBox.IsFocused;
+            ShowPlayerCount();
+            RenderPlayers();
+            _messageBox.Text = draft;
+            _messageBox.CaretIndex = caret;
+            if (typing) _messageBox.Focus();
+            _detailStatus.Text = answer;
+            return;
+        }
         PlayersStatus.Text = Text.T("playersLoading");
         PlayersRefreshButton.IsEnabled = false;
         try
         {
-            var players = await Query("players --json", "players");
+            bool answered = await FetchPlayers(epoch);
             if (epoch != _playersEpoch) return;
-            if (players is not { ValueKind: JsonValueKind.Array } list)
+            if (answered) ShowPlayerCount();
+            else
             {
                 _players = [];
                 PlayersStatus.Text = Text.T("playersNoAnswer");
-                RenderPlayers();
-                return;
             }
-            _players = list.EnumerateArray().Where(p => p.ValueKind == JsonValueKind.Object && IsId(Str(p, "id"))).Select(p => new Player(
-                Str(p, "id"), Str(p, "nickname"), Str(p, "account"),
-                p.TryGetProperty("level", out var level) && level.ValueKind == JsonValueKind.Number && level.TryGetInt32(out var n) ? n : null,
-                Str(p, "side"), Str(p, "state"))).ToList();
-
-            _accounts = [];
-            if (HasAuthenticator && await Query("accounts --json", "accounts") is { } accounts
-                && accounts.ValueKind == JsonValueKind.Object && accounts.TryGetProperty("accounts", out var rows) && rows.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var a in rows.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.Object))
-                    _accounts[Str(a, "id")] = new Account(Bool(a, "password"), Bool(a, "blocked"),
-                        a.TryGetProperty("sessions", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt32(out var c) ? c : 0,
-                        Opt(a, "setupCodeUntil"), Opt(a, "lastSignIn"));
-            }
-            await LoadUploads();
-            if (epoch != _playersEpoch) return;
-            PlayersStatus.Text = Text.F("playersCount", _players.Count, _players.Count(p => p.State != "offline"))
-                + (HasAuthenticator ? "" : "  ·  " + Text.T("playersNoAuth"));
             RenderPlayers();
         }
         finally
         {
             if (epoch == _playersEpoch) PlayersRefreshButton.IsEnabled = true;
         }
+    }
+
+    private void ShowPlayerCount() =>
+        PlayersStatus.Text = Text.F("playersCount", _players.Count, _players.Count(p => p.State != "offline"))
+            + (HasAuthenticator ? "" : "  ·  " + Text.T("playersNoAuth"));
+
+    /// <summary>Everything the view shows, to tell whether it changed.</summary>
+    private string Shown() => string.Join("\n", _players.Select(p => p.ToString()))
+        + string.Join("\n", _accounts.OrderBy(a => a.Key).Select(a => a.Key + a.Value))
+        + string.Join("\n", _uploads.OrderBy(u => u.Key).Select(u => u.Value.GetRawText()));
+
+    /// <summary>Players, accounts and uploads from the server; false when it did not answer or a newer request took over.</summary>
+    private async Task<bool> FetchPlayers(int epoch)
+    {
+        if (await Query("players --json", "players") is not { ValueKind: JsonValueKind.Array } list || epoch != _playersEpoch) return false;
+        var players = list.EnumerateArray().Where(p => p.ValueKind == JsonValueKind.Object && IsId(Str(p, "id"))).Select(p => new Player(
+            Str(p, "id"), Str(p, "nickname"), Str(p, "account"),
+            p.TryGetProperty("level", out var level) && level.ValueKind == JsonValueKind.Number && level.TryGetInt32(out var n) ? n : null,
+            Str(p, "side"), Str(p, "state"))).ToList();
+
+        Dictionary<string, Account> known = [];
+        if (HasAuthenticator && await Query("accounts --json", "accounts") is { } accounts
+            && accounts.ValueKind == JsonValueKind.Object && accounts.TryGetProperty("accounts", out var rows) && rows.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var a in rows.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.Object))
+                known[Str(a, "id")] = new Account(Bool(a, "password"), Bool(a, "blocked"),
+                    a.TryGetProperty("sessions", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt32(out var c) ? c : 0,
+                    Opt(a, "setupCodeUntil"), Opt(a, "lastSignIn"),
+                    a.TryGetProperty("playing", out var g) && g.ValueKind is JsonValueKind.True or JsonValueKind.False ? g.GetBoolean() : null);
+        }
+        var uploads = await FetchUploads();
+        if (epoch != _playersEpoch) return false;
+        (_players, _accounts, _uploads) = (players, known, uploads);
+        return true;
     }
 
     private static bool IsId(string id) => id.Length == 24 && id.All(char.IsAsciiHexDigit);
@@ -299,6 +348,7 @@ public partial class MainWindow
     // ---------- one player ----------
 
     private TextBlock _detailStatus = new();
+    private TextBox _messageBox = new();
     private StackPanel _historyRows = new();
 
     private void RenderDetail()
@@ -325,6 +375,7 @@ public partial class MainWindow
         // message
         PlayerDetail.Children.Add(Heading(Text.T("plMessage")));
         var message = new TextBox { Watermark = Text.T("plMessageHint"), FontSize = 13, Padding = new Thickness(8, 6), MaxLength = 1000 };
+        _messageBox = message;
         var send = SideButton(Text.T("send"), primary: true);
         async Task SendMessage()
         {
@@ -432,7 +483,8 @@ public partial class MainWindow
             return;
         }
         // the server refuses a rollback while the player plays; the button says so beforehand
-        bool locked = player.State != "offline";
+        // (only a running game counts, not an open launcher; an older Authenticator does not tell them apart)
+        bool locked = _accounts.GetValueOrDefault(player.Id)?.Playing ?? player.State != "offline";
         if (locked) rows.Children.Add(Muted(Text.T("plRollbackLocked")));
         foreach (var copy in copies.EnumerateArray())
         {

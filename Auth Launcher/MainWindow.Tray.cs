@@ -159,6 +159,7 @@ public partial class MainWindow
                     await StopOwned();
                 }
                 if(IsVisible)await FadeStageAsync(0);
+                if(!Local || _serverState==ServerState.Online)await LeaveServerAsync(_api);
                 _approvedClose=true;
                 Avalonia.Threading.Dispatcher.UIThread.Post(Close);
             }

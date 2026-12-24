@@ -47,7 +47,7 @@ The file is created on first start. SPT AUTH Host switches `Enabled` too (settin
 | `AllowRegistration` | `true` | Allow creating new profiles from the launcher |
 | `AllowPasswordReset` | `true` | Allow "forgot password" (the code goes to the operator) |
 | `BindSessionToIp` | `true` | Token only valid from the sign-in IP |
-| `SessionIdleMinutes` | `240` | Expiry without activity |
+| `SessionIdleMinutes` | `240` | Expiry without activity. An open launcher keeps the session alive up to `SessionMaxHours` |
 | `SessionMaxHours` | `24` | Maximum session length |
 | `SetupCodeHours` | `72` | Validity of setup codes |
 | `MinPasswordLength` | `8` | Minimum password length |
@@ -64,7 +64,7 @@ The file is created on first start. SPT AUTH Host switches `Enabled` too (settin
 | `ProfileHistory.KeepLast` | `50` | Newest copies kept per profile (5 to 1000) |
 | `ProfileHistory.KeepDailyDays` | `30` | Plus the last copy of each day for this many days (0 = none) |
 | `ProfileHistory.ScanSeconds` | `10` | How often the mod looks for changed profile files |
-| `ProfileHistory.ActiveBlockMinutes` | `3` | Rollback is blocked while the player was active within this many minutes |
+| `ProfileHistory.ActiveBlockMinutes` | `3` | Rollback is blocked while the player was active within this many minutes. After the game was closed normally it is free after 5 seconds |
 | `ProfileUpload.Enabled` | `true` | Taking profiles along (from 1.10.0). `false` switches the whole function off: no download, no upload, nothing is put in place |
 | `ProfileUpload.RequireApproval` | `true` | Every upload waits for the server owner's approval. `false`: it is put in place by itself once the player is offline |
 | `ProfileUpload.MaxMegabytes` | `25` | Largest accepted profile file (1 to 28) |
@@ -77,6 +77,7 @@ The mod adds its own page to the server's SIC web console (link on the SIC start
 - **Accounts:** state, password set since, open setup code, last sign-in, number of sessions. Actions:
   - *Setup code*: creates a new one-time code (e.g. for a forgotten password). It is shown on the page only this once and is never stored or logged in plain text. The current password keeps working until the code is used.
   - *End sessions*: signs the profile out everywhere; a running game loses its connection.
+  - *Force offline* (only shown while the player counts as online or in a raid): last resort when a player is certainly gone but stays online. After a warning all sessions end, and rollbacks and approved uploads are possible at once. A running raid and everything not saved yet is lost. Service tokens stay valid: a headless client that still runs counts as online again with its next request. Console: `forceoffline <profile>`.
   - *Block / Unblock*: a blocked account cannot sign in, redeem a code or request a password reset; its sessions end at once.
 - **Sessions:** profile, address, sign-in time, last request. Tokens are never shown.
 - **Service tokens** (from 0.3.0): fixed tokens for clients without a player, e.g. a Fika headless client. Choose account, name and allowed IP addresses (1 to 8, required). The token is shown once and stored only as a hash. It has no time limit but is valid only from the listed addresses and only for game requests and WebSockets, never for the account API (sign-in, password, wipe, remove). Use it where the client expects its session id (`-token=`, cookie `PHPSESSID`). *Revoke* ends it at once; blocking the account revokes all its service tokens.
@@ -97,7 +98,7 @@ Texts: English, German when the server runs in German.
 ## Taking a profile along (from 1.10.0)
 Players download their profile in the SPT AUTH launcher, play on their own server and upload it again. This only works for their own, signed-in profile.
 
-- **Approval:** an upload waits in the SIC under "Profile uploads" (and in SPT AUTH Host under "Players"), with level, items and roubles before and after. Once approved, it replaces the profile as soon as the player has been offline for `ActiveBlockMinutes`.
+- **Approval:** an upload waits in the SIC under "Profile uploads" (and in SPT AUTH Host under "Players"), with level, items and roubles before and after. Once approved, it replaces the profile as soon as the player has closed the game (after a crash only after `ActiveBlockMinutes`).
 - **Switches:** in the SIC or on the console you can switch off the approval (`uploads approval off`) or the whole function (`uploads off`). While it is off nobody can download or upload, and the launcher does not offer it. Waiting uploads stay where they are.
 - **No merging:** an upload replaces the state on the server. If the player goes on playing on the server between approval and replacement, the upload waits for a new decision.
 - **Undo:** the state before is in the profile history. No uploads are taken while the profile history is off.
@@ -163,6 +164,7 @@ MIT, see `LICENSE-SPT-AUTH.txt` in the SPT folder. Bundled libraries (Microsoft.
 | `POST /forgot` | `{username}` | always `{ok}`; code only for the operator |
 | `POST /register` | `{username, password, edition}` | same as login |
 | `GET /session` | – | session data or 401 |
+| `POST /presence` | `{open}` | launcher is open (every 30 s, shown as "online") or closes (the game of this session then counts as closed too) |
 | `GET /profile` | – | your own profile file; 403 `transfer_disabled` when the function is off |
 | `GET /upload` | – | `{ok, transferEnabled, uploadEnabled, approval, maxBytes, uploadState, uploadTimeUtc, uploadNote}` |
 | `POST /upload` | profile file | same as `GET /upload`; states `pending`, `approved`, `applied`, `rejected`, `failed` |

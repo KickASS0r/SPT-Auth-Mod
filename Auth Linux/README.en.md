@@ -71,7 +71,7 @@ Keep the password protection on when the server can be reached from the internet
 - **Daily restart:** Players get a message 10 minutes and 1 minute before. On SPT 5.0 it waits up to 30 minutes for running raids.
 - **Backups** are in `/var/backups/sptauth` and contain account data. Sign-ins of the web console and certificates are not included.
 - **Adding mods:** copy them to `/opt/spt/SPT_Runtime/user/mods`, then `sudo sptauth restart`. Outside `/home` or after copying as root set the owner first, e.g. `sudo chown -R sptauth: /opt/spt/SPT_Runtime`.
-- **Updating:** unpack the new package over the SPT folder and run `install-linux.sh` again. Accounts and settings stay.
+- **Updating:** first `sudo sptauth stop`, then unpack the new package over the SPT folder and run `install-linux.sh` again. The script starts the server again. Accounts and settings stay.
 - **Keeping .NET up to date:** If the script downloaded .NET itself, it is in `/usr/local/lib/sptauth/dotnet` and not updated by the system. For a newer version delete that folder and run the script again.
 - **More settings:** `/etc/sptauth/config.json` (`RestartWarnMinutes`, `BackupKeep`, `BackupFolder`).
 - **Fika:** The server mod runs on the Linux server. Headless clients are the Windows game and do not run through this package.

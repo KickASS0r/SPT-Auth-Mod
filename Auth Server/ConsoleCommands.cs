@@ -37,6 +37,7 @@ public sealed class ConsoleCommands(
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _started;
     private List<Provider>? _providers;
+    private Func<string, string?>? _stateCheck;
 
     /// <summary>Commands of another mod, found by convention (see <see cref="Providers"/>).</summary>
     private sealed record Provider(object Instance, MethodInfo Run, (string Name, string Args, string Help)[] Commands);
@@ -220,15 +221,14 @@ public sealed class ConsoleCommands(
     private void Status()
     {
         var profiles = saves.GetProfiles();
-        var active = activity.GetActiveProfileIdsWithinMinutes(5) ?? [];
+        var states = profiles.Keys.Select(State).ToList();
         var up = DateTime.Now - Process.GetCurrentProcess().StartTime;
         var text = new StringBuilder();
         text.Append("SPT ").Append(ProgramStatics.SPT_VERSION()).Append(", up ")
             .Append($"{(int)up.TotalHours}:{up.Minutes:00}:{up.Seconds:00}");
-        text.Append($"\nProfiles: {profiles.Count}, active in the last 5 minutes: {active.Count}");
+        text.Append($"\nProfiles: {profiles.Count}, online: {states.Count(s => s != "offline")}");
 #if !SPT41
-        int inRaid = profiles.Keys.Count(id => activity.IsInRaid(id));
-        text.Append($", in raid: {inRaid}");
+        text.Append($", in raid: {states.Count(s => s == "raid")}");
 #endif
         Reply(text.ToString());
     }
@@ -237,15 +237,11 @@ public sealed class ConsoleCommands(
     {
         var profiles = saves.GetProfiles();
         if (profiles.Count == 0) { Reply("No profiles."); return; }
-        var active = (activity.GetActiveProfileIdsWithinMinutes(5) ?? []).Select(id => id.ToString()).ToHashSet();
         var rows = new List<string[]> { new[] { "Nickname", "Account", "Level", "Side", "State", "Id" } };
         foreach (var (id, profile) in profiles.OrderBy(p => Nickname(p.Value), StringComparer.OrdinalIgnoreCase))
         {
             var info = profile.CharacterData?.PmcData?.Info;
-            string state = active.Contains(id.ToString()) ? "online" : "-";
-#if !SPT41
-            if (activity.IsInRaid(id)) state = "in raid";
-#endif
+            string state = State(id) switch { "raid" => "in raid", "online" => "online", _ => "-" };
             rows.Add([Nickname(profile), profile.ProfileInfo?.Username ?? "", info?.Level?.ToString() ?? "", info?.Side ?? "", state, id.ToString()]);
         }
         var widths = Enumerable.Range(0, rows[0].Length).Select(i => rows.Max(r => r[i].Length)).ToArray();
@@ -255,14 +251,9 @@ public sealed class ConsoleCommands(
     /// <summary>One machine-readable line for SPT AUTH Host: "@json players [...]".</summary>
     private void PlayersJson()
     {
-        var active = (activity.GetActiveProfileIdsWithinMinutes(5) ?? []).Select(id => id.ToString()).ToHashSet();
         var list = saves.GetProfiles().Select(p =>
         {
             var info = p.Value.CharacterData?.PmcData?.Info;
-            string state = active.Contains(p.Key.ToString()) ? "online" : "offline";
-#if !SPT41
-            if (activity.IsInRaid(p.Key)) state = "raid";
-#endif
             return new
             {
                 id = p.Key.ToString(),
@@ -270,10 +261,44 @@ public sealed class ConsoleCommands(
                 account = p.Value.ProfileInfo?.Username ?? "",
                 level = info?.Level,
                 side = info?.Side ?? "",
-                state,
+                state = State(p.Key),
             };
         }).OrderBy(p => p.nickname, StringComparer.OrdinalIgnoreCase);
         Reply("@json players " + System.Text.Json.JsonSerializer.Serialize(list));
+    }
+
+    /// <summary>
+    /// "raid", "online" or "offline". The Authenticator decides when it is there (type named "PlayerStateProvider" with
+    /// <c>string ResolvePlayerState(string profileId)</c>): it knows who is signed in. Otherwise the server's activity
+    /// times count; its raid flag only together with them, because it stays set when a game ends during a raid.
+    /// </summary>
+    private string State(MongoId id)
+    {
+        _stateCheck ??= FindStateCheck() ?? (_ => null);
+        if (_stateCheck(id.ToString()) is { } known) return known;
+#if !SPT41
+        if (activity.IsInRaid(id) && activity.ActiveWithinLastMinutes(id, 10)) return "raid";
+#endif
+        return activity.ActiveWithinLastMinutes(id, 5) ? "online" : "offline";
+    }
+
+    private Func<string, string?>? FindStateCheck()
+    {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            Type[] types;
+            try { types = assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException ex) { types = ex.Types.Where(t => t is not null).ToArray()!; }
+            catch { continue; }
+            foreach (var type in types)
+            {
+                if (!type.IsClass || type.IsAbstract || !type.Name.EndsWith("PlayerStateProvider", StringComparison.Ordinal)) continue;
+                var method = type.GetMethod("ResolvePlayerState", [typeof(string)]);
+                if (method?.ReturnType == typeof(string) && services.GetService(type) is { } instance)
+                    return id => (string?)method.Invoke(instance, [id]);
+            }
+        }
+        return null;
     }
 
     private static string Nickname(SptProfile profile) =>

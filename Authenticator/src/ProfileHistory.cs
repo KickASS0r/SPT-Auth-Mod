@@ -417,8 +417,7 @@ public sealed class ProfileHistory(
     HistoryStore history,
     AuthStore store,
     SaveServer saves,
-    ProfileActivityService activity,
-    PlayerActivity players,
+    PlayerStateProvider state,
     ISptLogger<ProfileHistory> logger) : IOnUpdate
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -563,16 +562,11 @@ public sealed class ProfileHistory(
         {
             return "no-profile";
         }
-#if !SPT41
-        if (activity.IsInRaid(mongo))
+        if (state.InRaid(profileId))
         {
             return "in-raid";
         }
-#endif
-        bool active = settings.Options.Enabled
-            ? players.ActiveWithin(profileId, Options.ActiveBlockMinutes)
-            : activity.ActiveWithinLastMinutes(mongo, Options.ActiveBlockMinutes);
-        return active ? "active" : null;
+        return state.Active(profileId, Options.ActiveBlockMinutes) ? "active" : null;
     }
 
     /// <summary>

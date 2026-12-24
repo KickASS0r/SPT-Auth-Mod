@@ -30,6 +30,7 @@ public sealed partial class AuthApi(
     ProfileController profiles,
     ProfileHistory history,
     ProfileUploads uploads,
+    PlayerActivity players,
     HttpResponseUtil responses,
     ISptLogger<AuthApi> logger
 )
@@ -41,6 +42,12 @@ public sealed partial class AuthApi(
 
     // checking a password takes much memory and time on purpose; only a few at once, so sign-ins cannot stall the server
     private readonly SemaphoreSlim _hashing = new(Math.Clamp(Environment.ProcessorCount / 2, 1, 4));
+
+    // looking for the name and creating the profile belong together
+    private readonly SemaphoreSlim _registering = new(1, 1);
+
+    // Fika names its headless profiles like this, and SPT AUTH Host finds them by it
+    private const string HeadlessPrefix = "headless_";
 
     private AuthOptions Options => settings.Options;
 
@@ -87,6 +94,7 @@ public sealed partial class AuthApi(
             if (sessions.TryResolve(token, ip, out var current))
             {
                 sessions.Revoke(token!);
+                players.LauncherClosed(current);
                 store.Audit("logout", current.ProfileId, null, ip.ToString());
             }
             await Http.WriteJsonAsync(context, StatusCodes.Status200OK, new { ok = true });
@@ -102,6 +110,9 @@ public sealed partial class AuthApi(
 
         switch (action)
         {
+            case "presence":
+                await PresenceAsync(context, json, ip, token);
+                break;
             case "login":
                 await LoginAsync(context, json, ip);
                 break;
@@ -312,6 +323,11 @@ public sealed partial class AuthApi(
             await Http.ErrorAsync(context, StatusCodes.Status400BadRequest, "invalid_request");
             return;
         }
+        if (username.StartsWith(HeadlessPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            await Http.ErrorAsync(context, StatusCodes.Status400BadRequest, "username_reserved");
+            return;
+        }
         if (PasswordProblem(username, password) is { } problem)
         {
             await Http.ErrorAsync(context, StatusCodes.Status400BadRequest, problem);
@@ -324,7 +340,7 @@ public sealed partial class AuthApi(
             return;
         }
         using var turn = slot;
-        if (!await launcher.Register(new RegisterData { Username = username, Edition = edition }))
+        if (!await RegisterNewAsync(username, edition))
         {
             await Http.ErrorAsync(context, StatusCodes.Status409Conflict, "register_failed");
             return;
@@ -408,6 +424,32 @@ public sealed partial class AuthApi(
         bool wiped = launcher.Wipe(new RegisterData { Username = account.Username, Edition = edition });
         store.Audit(wiped ? "profile_wiped" : "profile_wipe_failed", account.ProfileId, account.Username, ip.ToString(), edition);
         await Http.WriteJsonAsync(context, wiped ? StatusCodes.Status200OK : StatusCodes.Status409Conflict, new { ok = wiped });
+    }
+
+    /// <summary>The launcher says that it is open (repeatedly) or that it closes: {"open": true|false}.</summary>
+    private async Task PresenceAsync(HttpContext context, JsonElement json, IPAddress ip, string? token)
+    {
+        if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("open", out var open)
+            || open.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            await Http.ErrorAsync(context, StatusCodes.Status400BadRequest, "invalid_request");
+            return;
+        }
+        if (!sessions.TryResolve(token, ip, out var session))
+        {
+            await Http.ErrorAsync(context, StatusCodes.Status401Unauthorized, "not_logged_in");
+            return;
+        }
+        if (open.GetBoolean())
+        {
+            players.LauncherOpen(session);
+        }
+        else
+        {
+            players.LauncherClosed(session);
+            players.Leave(session);
+        }
+        await Http.WriteJsonAsync(context, StatusCodes.Status200OK, new { ok = true });
     }
 
     private async Task SessionAsync(HttpContext context, string? token, IPAddress ip)
@@ -608,6 +650,21 @@ public sealed partial class AuthApi(
             }
         }
         return null;
+    }
+
+    /// <summary>The server itself only refuses exactly the same name; uploads and console commands ignore the case.</summary>
+    private async Task<bool> RegisterNewAsync(string username, string edition)
+    {
+        await _registering.WaitAsync();
+        try
+        {
+            return !saves.GetProfiles().Values.Any(p => string.Equals(p.ProfileInfo?.Username, username, StringComparison.OrdinalIgnoreCase))
+                && await launcher.Register(new RegisterData { Username = username, Edition = edition });
+        }
+        finally
+        {
+            _registering.Release();
+        }
     }
 
     private Account? FindAccount(string username)

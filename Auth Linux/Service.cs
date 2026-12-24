@@ -149,9 +149,9 @@ public sealed class Service
                     await server.Stop(force: true);
                     return;
                 }
+                if (_protection is null) Say(active ? "Password protection is active" : "Password protection is off");
                 _protection = active ? "active" : "off";
-                Say(active ? "Password protection is active" : "Password protection is off");
-                return;
+                if (!server.StartSuspect) return;
             }
             try { await Task.Delay(1000, _shutdown.Token); }
             catch (OperationCanceledException) { return; }

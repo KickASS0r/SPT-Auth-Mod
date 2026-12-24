@@ -12,10 +12,10 @@ SPT kennt von Haus aus keine Passwörter: Wer deinen Server erreicht, kann jedes
 
 | Du ... | Paket | The Forge | Download |
 |---|---|---|---|
-| betreibst den Server | **SPT AUTH Host** | [Mod-Seite](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.10.1/SPT.Auth.Host-1.10.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.10.1/SPT.Auth.Host-1.10.1-SPT4.1.zip) |
-| betreibst ihn unter Linux | **SPT AUTH für Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.10.1/SPT.Auth.Linux-1.10.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.10.1/SPT.Auth.Linux-1.10.1-SPT4.1.zip) |
-| spielst darauf | **SPT AUTH Launcher** | [Mod-Seite](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.1/SPT.Auth.Launcher-1.10.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.1/SPT.Auth.Launcher-1.10.1-SPT4.1.zip) |
-| spielst darauf unter Linux | **SPT AUTH Launcher für Linux** (experimentell) | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.1/SPT.Auth.Launcher-Linux-1.10.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.1/SPT.Auth.Launcher-Linux-1.10.1-SPT4.1.zip) |
+| betreibst den Server | **SPT AUTH Host** | [Mod-Seite](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.10.3/SPT.Auth.Host-1.10.3.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.10.3/SPT.Auth.Host-1.10.3-SPT4.1.zip) |
+| betreibst ihn unter Linux | **SPT AUTH für Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.10.3/SPT.Auth.Linux-1.10.3.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.10.3/SPT.Auth.Linux-1.10.3-SPT4.1.zip) |
+| spielst darauf | **SPT AUTH Launcher** | [Mod-Seite](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.3/SPT.Auth.Launcher-1.10.3.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.3/SPT.Auth.Launcher-1.10.3-SPT4.1.zip) |
+| spielst darauf unter Linux | **SPT AUTH Launcher für Linux** (experimentell) | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.3/SPT.Auth.Launcher-Linux-1.10.3.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.3/SPT.Auth.Launcher-Linux-1.10.3-SPT4.1.zip) |
 
 Beides auf einem PC? Dann nimm beide Pakete. Achte auf deine SPT-Version: Ein Server-Mod für die falsche Version führt dazu, dass SPT alle Server-Mods abschaltet. Host und Launcher sollten dieselbe Version haben. Weitere Versionen: [Releases](https://github.com/KickASS0r/SPT-Auth-Mod/releases).
 
@@ -25,7 +25,7 @@ Beides auf einem PC? Dann nimm beide Pakete. Achte auf deine SPT-Version: Ein Se
 - **Server steuern:** Live-Konsole mit Befehlen, Start, Beenden und Neustart mit Speichern, Spieler-Ansicht, täglicher Neustart, Leistungsmonitor.
 - **Mod-Abgleich:** Mitspieler bekommen die Client-Mods des Servers vor dem Spielstart, mit Dateiliste, Fortschritt und SHA-256-Prüfung.
 - **Profil mitnehmen:** Spieler laden ihr Profil herunter, spielen auf dem eigenen Server weiter und laden es wieder hoch. Der Serverbesitzer gibt Uploads frei und kann die Funktion ausschalten.
-- **Komfort im Launcher:** merkt sich auf Wunsch dein Passwort und kann nach dem Spiel speichern, den eigenen Server beenden und sich ganz schließen. Beides ist ab Werk aus.
+- **Komfort im Launcher:** merkt sich auf Wunsch dein Passwort, startet das Spiel direkt nach dem Öffnen und kann nach dem Spiel speichern, den eigenen Server beenden und sich ganz schließen. Alles davon ist ab Werk aus.
 - **Sicherheitsnetz:** Profilverlauf mit Zurücksetzen, Komplettsicherungen mit Wiederherstellen, Mod-Diagnose.
 - **Fika-Headless-Clients:** anlegen, einrichten, starten und überwachen.
 - **Status-Tools:** Tools wie Fika Hub dürfen auf dem Server-PC Spieler, Raids und Fika-Version ohne Anmeldung lesen, sonst nichts.

@@ -71,7 +71,7 @@ Lass den Passwortschutz an, wenn der Server aus dem Internet erreichbar ist.
 - **Täglicher Neustart:** Spieler bekommen 10 Minuten und 1 Minute vorher eine Nachricht. Unter SPT 5.0 wartet er bis zu 30 Minuten auf laufende Raids.
 - **Sicherungen** liegen in `/var/backups/sptauth` und enthalten Kontodaten. Nicht dabei sind Anmeldungen der Web-Konsole und Zertifikate.
 - **Mods hinzufügen:** in `/opt/spt/SPT_Runtime/user/mods` kopieren, dann `sudo sptauth restart`. Außerhalb von `/home` oder nach dem Kopieren als root vorher den Besitzer setzen, z. B. `sudo chown -R sptauth: /opt/spt/SPT_Runtime`.
-- **Aktualisieren:** neues Paket über den SPT-Ordner entpacken und `install-linux.sh` erneut ausführen. Konten und Einstellungen bleiben.
+- **Aktualisieren:** zuerst `sudo sptauth stop`, dann das neue Paket über den SPT-Ordner entpacken und `install-linux.sh` erneut ausführen. Das Skript startet den Server wieder. Konten und Einstellungen bleiben.
 - **.NET aktuell halten:** Hat das Skript .NET selbst geholt, liegt es in `/usr/local/lib/sptauth/dotnet` und wird nicht vom System aktualisiert. Für eine neuere Fassung diesen Ordner löschen und das Skript erneut ausführen.
 - **Weitere Einstellungen:** `/etc/sptauth/config.json` (`RestartWarnMinutes`, `BackupKeep`, `BackupFolder`).
 - **Fika:** Der Server-Mod läuft auf dem Linux-Server mit. Headless-Clients sind das Windows-Spiel und laufen nicht über dieses Paket.

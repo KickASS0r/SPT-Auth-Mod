@@ -1247,7 +1247,8 @@
             </StackPanel>
           </Grid>
           <Border Grid.Row="1" Height="1" Background="{DynamicResource T.Line}"/>
-          <Grid x:Name="GeneralPane" Grid.Row="2" ColumnDefinitions="*,1,*" ColumnSpacing="27">
+          <ScrollViewer Grid.Row="2" IsVisible="{Binding #GeneralPane.IsVisible}" HorizontalScrollBarVisibility="Disabled">
+          <Grid x:Name="GeneralPane" Margin="0,0,14,0" ColumnDefinitions="*,1,*" ColumnSpacing="27">
             <StackPanel Spacing="6">
               <TextBlock Text="{DynamicResource L.language}" Classes="muted" FontSize="14"/>
               <ComboBox x:Name="LanguageBox" HorizontalAlignment="Stretch"/>
@@ -1271,6 +1272,7 @@
             <Border Grid.Column="1" Background="{DynamicResource T.Line}"/>
             <StackPanel Grid.Column="2" Spacing="8">
               <TextBlock x:Name="LaunchTitle" Classes="muted" FontSize="14" Margin="0,0,0,5"/>
+              <CheckBox x:Name="PlayOnOpenBox" Content="{DynamicResource L.playOnOpen}"/>
               <CheckBox x:Name="MinimizeBox" Content="{DynamicResource L.minimizeOnLaunch}"/>
               <CheckBox x:Name="ExitAfterGameBox" Content="{DynamicResource L.exitAfterGame}"/>
               <CheckBox x:Name="HideConsoleBox"/>
@@ -1300,6 +1302,7 @@
               </Border>
             </StackPanel>
           </Grid>
+          </ScrollViewer>
           <Grid x:Name="AnimationsPane" IsVisible="False" Grid.Row="2" RowDefinitions="Auto,Auto,*" RowSpacing="18">
             <CheckBox x:Name="DisableAnimationsBox" FontWeight="SemiBold"/>
             <Border Grid.Row="1" Height="1" Background="{DynamicResource T.Line}"/>

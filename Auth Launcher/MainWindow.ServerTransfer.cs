@@ -183,9 +183,10 @@ public partial class MainWindow
 
     /// <summary>
     /// A server that another program started: the SPT AUTH Host stops it for us and starts it again afterwards. Without
-    /// such a host the player closes it while this dialog waits; the launcher then starts the server itself.
+    /// such a host the player closes it while this dialog waits; the launcher then starts the server itself, unless
+    /// another server is selected (restarts: false).
     /// </summary>
-    async Task<(HostLink? Host,string? Problem)> StopForeignServer(string title)
+    async Task<(HostLink? Host,string? Problem)> StopForeignServer(string title,bool restarts=true)
     {
         SetStatus(R("Локальный сервер останавливается…","Stopping the local server…"));
         if(await HostLink.ConnectAsync(_settings.ResolveServerExe()) is {} host)
@@ -198,8 +199,10 @@ public partial class MainWindow
                 :R("SPT AUTH Host сейчас не может остановить сервер. Посмотри в его окно.","SPT AUTH Host cannot stop the server right now. Have a look at its window."));
         }
         while(_modManager.LocalServerRunning())
-            if(!await ShowAcknowledgement(title,R("Локальный сервер запущен другой программой, и SPT AUTH не может его остановить. Останови его там, оставь это окно открытым и нажми «Дальше». Потом лаунчер запустит сервер сам.",
-                "Your local server was started by another program that SPT AUTH cannot stop. Stop it there, keep this window open and press \"Continue\". The launcher starts the server afterwards."),
+            if(!await ShowAcknowledgement(title,restarts?R("Локальный сервер запущен другой программой, и SPT AUTH не может его остановить. Останови его там, оставь это окно открытым и нажми «Дальше». Потом лаунчер запустит сервер сам.",
+                "Your local server was started by another program that SPT AUTH cannot stop. Stop it there, keep this window open and press \"Continue\". The launcher starts the server afterwards.")
+                :R("Локальный сервер запущен другой программой, и SPT AUTH не может его остановить. Останови его там, оставь это окно открытым и нажми «Дальше».",
+                "Your local server was started by another program that SPT AUTH cannot stop. Stop it there, keep this window open and press \"Continue\"."),
                 ask:true,acceptText:R("Дальше","Continue")))break;
         return (null,null);
     }
@@ -240,7 +243,7 @@ public partial class MainWindow
                 ?R("Он заменит твой профиль на этом сервере. Прогресс не объединяется. Сервер сохранит текущую версию.","It replaces your profile on this server. Progress is not merged. The server keeps a copy of the current state.")
                     +"\n\n"+(target.State.Approval
                         ?R("Владелец сервера должен одобрить загрузку.","The server owner has to approve the upload.")
-                        :R("Профиль заменяется сам, как только ты несколько минут не в сети.","The profile is replaced by itself once you have been offline for a few minutes."))
+                        :R("Профиль заменяется сам, как только игра на этом сервере будет закрыта.","The profile is replaced by itself once your game on this server is closed."))
                     +(target.State.UploadState!=null?"\n\n"+R("Последняя загрузка","Last upload")+": "+UploadStateText(target.State):"")
                 :R("Профиль на твоём ПК будет заменён. Прогресс не объединяется. Текущая версия сохранится в резервной копии.","The profile on your PC gets replaced. Progress is not merged. The current state is backed up first.");
             // sending needs no stop where the own server hands out its current state itself

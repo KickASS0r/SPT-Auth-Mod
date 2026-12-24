@@ -30,6 +30,9 @@ ProtectSystem=full
 # the server sees nothing of /home and /root except its own folder (which may be below /home)
 ProtectHome=tmpfs
 BindPaths=@FOLDER@
+# below /home the server owns this folder; root runs these files at the next update
+ReadOnlyPaths=-@FOLDER@/sptauth-linux
+ReadOnlyPaths=-@FOLDER@/install-linux.sh
 PrivateTmp=true
 ProtectKernelTunables=true
 ProtectControlGroups=true

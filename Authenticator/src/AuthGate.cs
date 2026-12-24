@@ -215,8 +215,28 @@ public sealed class AuthGate(
     private async Task ForwardAsync(HttpContext context, SessionState session, string token, CancellationToken cancellationToken)
     {
         var profileId = new MongoId(session.ProfileId);
+        string path = context.Request.Path.Value ?? string.Empty;
         activity.SetActivityTimestamp(profileId);
-        players.Touch(session.ProfileId);
+        // the launcher asks the server as well, also after the game was closed; that is nobody playing
+        if (!path.StartsWith(LauncherPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            players.Touch(session, gameStart: path.Equals("/client/game/start", StringComparison.OrdinalIgnoreCase));
+        }
+#if !SPT41
+        // A freshly started game is in no raid; the server keeps the flag of a raid that was never finished.
+        // Start and end of a raid are set here as well: Fika replaces the server's code for them, never sets the flag
+        // and skips the end for a player who only watches the others.
+        switch (path.ToLowerInvariant())
+        {
+            case "/client/match/local/start":
+                activity.SetInRaid(profileId, true);
+                break;
+            case "/client/match/local/end":
+            case "/client/game/start":
+                activity.SetInRaid(profileId, false);
+                break;
+        }
+#endif
 
         // SptHttpListener answers with Set-Cookie: PHPSESSID=<session id>; the client must keep its token
         string fromServer = "PHPSESSID=" + session.ProfileId;
@@ -233,10 +253,13 @@ public sealed class AuthGate(
             return Task.CompletedTask;
         });
 
-        string path = context.Request.Path.Value ?? string.Empty;
         if (!SocketUrlRoutes.Contains(path))
         {
             await spt.HandleAsync(profileId, context, cancellationToken);
+            if (path.Equals("/client/game/logout", StringComparison.OrdinalIgnoreCase))
+            {
+                players.Leave(session); // only now: the server saves the profile while it answers
+            }
             return;
         }
 
@@ -351,7 +374,7 @@ public sealed class WebSocketGuard(AuthSettings settings, Sessions sessions, Pla
                             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                             return;
                         }
-                        players.Touch(session.ProfileId);
+                        players.Touch(session);
                         await nextMiddleware(context);
                     }
                     finally

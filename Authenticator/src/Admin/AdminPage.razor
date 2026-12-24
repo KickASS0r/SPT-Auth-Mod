@@ -102,7 +102,7 @@
                     <div class="auth-confirm">
                         <span>@(pending.Action == PendingAction.Rollback
                             ? F("confirm-rollback", pending.Username, pending.Copy, pending.Detail ?? "")
-                            : F(pending.Action switch { PendingAction.Block => "confirm-block", PendingAction.Revoke => "confirm-revoke", PendingAction.RevokeToken => "confirm-revoke-token", PendingAction.Approve => "confirm-approve", PendingAction.Reject => "confirm-reject", PendingAction.ApprovalOff => "confirm-approval-off", _ => "confirm-code" }, pending.Username))</span>
+                            : F(pending.Action switch { PendingAction.Block => "confirm-block", PendingAction.Revoke => "confirm-revoke", PendingAction.ForceOffline => "confirm-force", PendingAction.RevokeToken => "confirm-revoke-token", PendingAction.Approve => "confirm-approve", PendingAction.Reject => "confirm-reject", PendingAction.ApprovalOff => "confirm-approval-off", _ => "confirm-code" }, pending.Username))</span>
                         <button type="button" class="sic-btn sic-btn-small sic-btn-primary" @onclick="Confirm">@T("yes")</button>
                         <button type="button" class="sic-btn sic-btn-small" @onclick="() => _pending = null">@T("cancel")</button>
                     </div>
@@ -149,9 +149,13 @@
                                         @foreach (var account in _view.Accounts)
                                         {
                                             var sessionCount = _view.Sessions.Count(s => s.ProfileId == account.ProfileId);
+                                            var playState = Admin.StateOf(account.ProfileId);
                                             <tr>
                                                 <td>@account.Username</td>
-                                                <td><span class="@(account.Disabled ? "sic-tag auth-tag-off" : "sic-tag auth-tag-ok")">@T(account.Disabled ? "state-blocked" : "state-active")</span></td>
+                                                <td>
+                                                    <span class="@(account.Disabled ? "sic-tag auth-tag-off" : "sic-tag auth-tag-ok")">@T(account.Disabled ? "state-blocked" : "state-active")</span>
+                                                    <div class="sic-faint">@T("play-" + playState)</div>
+                                                </td>
                                                 <td class="sic-muted">
                                                     @T(account.HasPassword ? "pw-set" : "pw-none")
                                                     @if (account.HasPassword && account.PasswordChangedUtc is { } changed)
@@ -172,6 +176,10 @@
                                                             <button type="button" class="sic-btn sic-btn-small" disabled="@(!_view.Enabled)" @onclick="() => Ask(PendingAction.Code, account)">@T("act-code")</button>
                                                         }
                                                         <button type="button" class="sic-btn sic-btn-small" disabled="@(sessionCount == 0)" @onclick="() => Ask(PendingAction.Revoke, account)">@T("act-revoke")</button>
+                                                        @if (playState != "offline")
+                                                        {
+                                                            <button type="button" class="sic-btn sic-btn-small sic-btn-danger-outline" @onclick="() => Ask(PendingAction.ForceOffline, account)">@T("act-force")</button>
+                                                        }
                                                         @if (account.Disabled)
                                                         {
                                                             <button type="button" class="sic-btn sic-btn-small" @onclick="() => Unblock(account)">@T("act-unblock")</button>
@@ -471,7 +479,7 @@
 
 @code {
     private enum Tab { Accounts, Sessions, Services, History, Uploads, Audit }
-    private enum PendingAction { Code, Revoke, Block, RevokeToken, Rollback, Approve, Reject, ApprovalOff }
+    private enum PendingAction { Code, Revoke, ForceOffline, Block, RevokeToken, Rollback, Approve, Reject, ApprovalOff }
     // for RevokeToken: ProfileId holds the token hash, Username the token's display name; for Rollback: Copy and its time in Detail; for Approve and Reject: Copy is the upload
     private sealed record Pending(PendingAction Action, string ProfileId, string Username, long Copy = 0, string? Detail = null);
     private sealed record IssuedCode(string Username, string Code, DateTime ExpiresUtc);
@@ -667,6 +675,9 @@
                 break;
             case PendingAction.Revoke:
                 _message = Admin.RevokeSessions(pending.ProfileId, _admin) ? F("done-revoke", pending.Username) : T("failed");
+                break;
+            case PendingAction.ForceOffline:
+                _message = Admin.ForceOffline(pending.ProfileId, _admin) ? F("done-force", pending.Username) : T("failed");
                 break;
             case PendingAction.Block:
                 _message = Admin.SetBlocked(pending.ProfileId, true, _admin) ? F("done-block", pending.Username) : T("failed");

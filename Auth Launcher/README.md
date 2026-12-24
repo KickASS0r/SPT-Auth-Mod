@@ -67,6 +67,10 @@ Danach können `SPT.Echo.Launcher.exe` und der alte Server-Mod `user\mods\SptEch
 
 Manche Server-Mods bringen eigene Dateien für Waffen, Kleidung oder Karten mit. Fehlen sie auf deinem PC, zeigt SPT AUTH vor dem Spielstart Liste und Größe und lädt sie nach deinem Klick vom Server nach `SPT_Runtime\user\cache\bundles`. Jede Datei wird geprüft. Den offiziellen SPT-Launcher brauchst du dafür nicht.
 
+### Spiel beim Öffnen sofort starten
+
+Mit Einstellungen → „Spiel nach dem Öffnen des Launchers sofort starten“ (ab Werk aus) musst du „Spielen“ nicht mehr drücken: Sobald der Server bereit ist, zählt der große Knopf 5 Sekunden herunter, dann startet das Spiel mit dem angezeigten Profil. Ein Klick oder eine Taste bricht ab, ein Klick auf den Knopf startet sofort. Das passiert nur einmal nach dem Öffnen, nicht nach dem Spielende oder einem Serverwechsel. Bist du nicht angemeldet oder ist das Profil gesperrt, wartet der Launcher wie sonst; mit „Passwort merken“ meldet er sich selbst an. Rückfragen zu Mods und Mod-Dateien erscheinen weiterhin.
+
 ### Nach dem Spiel alles beenden
 
 Unter Einstellungen → „Launcher und seinen Server nach dem Spiel beenden“ (ab Werk aus) öffnet sich der Launcher nach dem Spielende nicht wieder: Er lässt den Server speichern, beendet ihn und schließt sich ganz, auch aus dem Infobereich. Bestätigt der Server das Speichern nicht, bleibt er an und der Launcher meldet sich. Ein Server, den nicht der Launcher gestartet hat (z. B. über SPT AUTH Host), läuft weiter. Spielen andere auf deinem Server mit, lass die Option aus, sonst fliegen sie raus.
@@ -94,7 +98,7 @@ Der Zielserver braucht Authenticator ab 1.10.0. Geht es gerade nicht, sagt der L
 
 **Mit dem anderen Server verbunden** heißen die Punkte „Profil herunterladen…“ und „Profil hochladen…“:
 
-- **Herunterladen:** „In mein SPT übernehmen“ legt das Profil direkt in dein lokales SPT, ein vorhandener Stand wird vorher gesichert. Der lokale Server muss dafür aus sein. Danach zu Hause mit derselben SPT-Version und denselben Server-Mods weiterspielen.
+- **Herunterladen:** „In mein SPT übernehmen“ legt das Profil direkt in dein lokales SPT, ein vorhandener Stand wird vorher gesichert. Läuft dein lokaler Server noch, beendet SPT AUTH ihn dafür selbst. Er startet wieder, sobald du „Lokal“ auswählst. Danach zu Hause mit derselben SPT-Version und denselben Server-Mods weiterspielen.
 - **Hochladen:** Der Launcher findet dein Profil selbst und zeigt Name, Level und Datum. Der Serverbesitzer gibt den Upload frei (außer er hat die Freigabe abgeschaltet), dann ersetzt er den Stand auf dem Server; zusammengeführt wird nichts.
 - **Nach dem Hochladen** zeigt der Launcher unten, ob der Upload noch wartet. Ist er übernommen, erscheint das neue Level nach einigen Sekunden von selbst.
 - Es geht nur mit dem Profil, das von diesem Server stammt. Ein zu Hause extra angelegtes Profil hat eine andere Nummer, auch bei gleichem Namen.

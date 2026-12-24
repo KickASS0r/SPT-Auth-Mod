@@ -23,6 +23,9 @@ public sealed class Settings
     /// <summary>After the game ends: stop the server this launcher started and exit instead of showing the window again.</summary>
     public bool ExitAfterGame { get; set; }
 
+    /// <summary>Starts the game once after the launcher was opened, after a short countdown that any click or key stops.</summary>
+    public bool PlayOnOpen { get; set; }
+
     /// <summary>Крестик прячет лаунчер в трей вместо закрытия (сервер продолжает работать).</summary>
     /// Off on Linux: not every desktop has a tray, the window would be gone.
     public bool CloseToTray { get; set; } = OperatingSystem.IsWindows();

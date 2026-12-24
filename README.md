@@ -12,10 +12,10 @@ Out of the box SPT has no passwords: anyone who can reach your server can open a
 
 | You are... | Package | The Forge | Download |
 |---|---|---|---|
-| running the server | **SPT AUTH Host** | [Mod page](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.10.1/SPT.Auth.Host-1.10.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.10.1/SPT.Auth.Host-1.10.1-SPT4.1.zip) |
-| running it on Linux | **SPT AUTH for Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.10.1/SPT.Auth.Linux-1.10.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.10.1/SPT.Auth.Linux-1.10.1-SPT4.1.zip) |
-| playing on it | **SPT AUTH Launcher** | [Mod page](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.1/SPT.Auth.Launcher-1.10.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.1/SPT.Auth.Launcher-1.10.1-SPT4.1.zip) |
-| playing on it on Linux | **SPT AUTH Launcher for Linux** (experimental) | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.1/SPT.Auth.Launcher-Linux-1.10.1.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.1/SPT.Auth.Launcher-Linux-1.10.1-SPT4.1.zip) |
+| running the server | **SPT AUTH Host** | [Mod page](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.10.3/SPT.Auth.Host-1.10.3.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.10.3/SPT.Auth.Host-1.10.3-SPT4.1.zip) |
+| running it on Linux | **SPT AUTH for Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.10.3/SPT.Auth.Linux-1.10.3.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.10.3/SPT.Auth.Linux-1.10.3-SPT4.1.zip) |
+| playing on it | **SPT AUTH Launcher** | [Mod page](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.3/SPT.Auth.Launcher-1.10.3.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.3/SPT.Auth.Launcher-1.10.3-SPT4.1.zip) |
+| playing on it on Linux | **SPT AUTH Launcher for Linux** (experimental) | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.3/SPT.Auth.Launcher-Linux-1.10.3.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.3/SPT.Auth.Launcher-Linux-1.10.3-SPT4.1.zip) |
 
 Doing both on one PC? Take both. Pick the package for your SPT version: a server mod for the wrong version makes SPT switch off all server mods. Keep host and launcher on the same version. Older and newer versions: [Releases](https://github.com/KickASS0r/SPT-Auth-Mod/releases).
 
@@ -25,7 +25,7 @@ Doing both on one PC? Take both. Pick the package for your SPT version: a server
 - **Server control:** live console with commands, start, stop and restart with save, players view, daily restart, performance monitor.
 - **Mod sync:** players get the server's client mods before the game starts, with file list, progress and SHA-256 check.
 - **Take your profile along:** players download their profile, play on their own server and upload it again. The server owner approves uploads and can switch the function off.
-- **Launcher comfort:** remembers your password on request and can save, stop its own server and exit completely after the game. Both are off by default.
+- **Launcher comfort:** remembers your password on request, can start the game right after opening, and can save, stop its own server and exit completely after the game. All of this is off by default.
 - **Safety net:** profile history with rollback, full backups with restore, mod diagnosis.
 - **Fika headless clients:** create, set up, start and monitor them.
 - **Status tools:** tools such as Fika Hub may read players, raids and the Fika version on the server PC without signing in, nothing else.

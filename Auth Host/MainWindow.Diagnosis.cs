@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text;
 using Avalonia;
@@ -18,6 +20,7 @@ public partial class MainWindow
     /// <summary>The server runs without any mod (one bad mod switches all of them off): no console, no password protection.</summary>
     private volatile bool _modsOff;
     private volatile bool _startFailed;
+    private DateTime _startSuspect;
 
     private void WireDiagnosis()
     {
@@ -174,6 +177,41 @@ public partial class MainWindow
     }
 
     /// <summary>
+    /// The message comes from the log. As soon as the server listens, a client could have written it: then the server itself
+    /// is asked whether the Authenticator answers.
+    /// </summary>
+    private async Task CheckAllModsOff()
+    {
+        if (_modsOff) return;
+        var url = SicUrl(RuntimeFolder, out _);
+        if (url != null && Diagnosis.IsListening(new Uri(url).Port))
+        {
+            bool wanted = Protection.Installed(RuntimeFolder) && Protection.Read(RuntimeFolder).Enabled;
+            var started = _server.StartedAt;
+            if (wanted ? await ProtectionAnswers(url) : await ReadyInTime()) return;
+            if (_modsOff || !_server.Running || _server.StartedAt != started) return;
+        }
+        OnAllModsOff();
+    }
+
+    private async Task<bool> ReadyInTime()
+    {
+        await Task.Delay(Diagnosis.StartFailureGrace);
+        return _state != State.Starting;
+    }
+
+    private static async Task<bool> ProtectionAnswers(string url)
+    {
+        using var http = new HttpClient(new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true }) { Timeout = TimeSpan.FromSeconds(5) };
+        try
+        {
+            using var response = await http.GetAsync(url + "authenticator/v1/session");
+            return response.StatusCode == HttpStatusCode.Unauthorized; // asked without a sign-in
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException) { return false; }
+    }
+
+    /// <summary>
     /// The server goes on without any mod when one of them is for another SPT version. With password protection wanted it would be
     /// open to everyone, and profiles would lose the items of missing mods: it is ended before anybody can sign in.
     /// </summary>
@@ -200,11 +238,16 @@ public partial class MainWindow
     /// <summary>The start ended with an exception; the server then waits for a key press that cannot come.</summary>
     private void OnStartFailed()
     {
-        if (_startFailed) return;
-        _startFailed = true;
-        _ = CheckServerMods();
-        Notice(Text.T("dgServerFailed"));
-        DispatcherTimer.RunOnce(() => { if (_startFailed) _server.Kill(); }, TimeSpan.FromSeconds(1));
+        if (_startSuspect == _server.StartedAt) return;
+        var started = _startSuspect = _server.StartedAt;
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (_startFailed || _state != State.Starting || !_server.Running || _server.StartedAt != started) return;
+            _startFailed = true;
+            _ = CheckServerMods();
+            Notice(Text.T("dgServerFailed"));
+            _server.Kill();
+        }, Diagnosis.StartFailureGrace);
     }
 
     // ---------- support package ----------

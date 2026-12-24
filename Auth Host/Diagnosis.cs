@@ -1,3 +1,4 @@
+using System.Net.NetworkInformation;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
@@ -91,6 +92,22 @@ public static partial class Diagnosis
     /// <summary>True for a line after which the server ran without any mod (one bad mod switches all of them off).</summary>
     public static bool IsAllModsOff(string runtime, string line) =>
         line.Length > 20 && !line.StartsWith('[') && Templates(runtime).Any(t => t.Key == "modloader-no_mods_loaded" && t.Pattern.IsMatch(line));
+
+    /// <summary>
+    /// True when somebody can already connect to the port. The log then may contain text of clients. The mod loader runs long
+    /// before that, so its message about the mods is only genuine while nothing listens yet.
+    /// </summary>
+    public static bool IsListening(int port)
+    {
+        try { return IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == port); }
+        catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException or IOException) { return true; }
+    }
+
+    /// <summary>
+    /// How long a failed start is only a suspicion: a line in the log can come from a client. A server that really failed
+    /// never reports ready, a healthy one does so within seconds after it began to listen.
+    /// </summary>
+    public static readonly TimeSpan StartFailureGrace = TimeSpan.FromSeconds(15);
 
     /// <summary>The last frame of an exception that ended the start. The server then waits for a key nobody can press.</summary>
     public static bool IsStartFailure(string line) => line.StartsWith("   at SPTarkov.Server.Program.Main(", StringComparison.Ordinal);

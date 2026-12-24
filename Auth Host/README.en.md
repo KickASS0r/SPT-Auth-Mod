@@ -70,6 +70,7 @@ Accounts (Authenticator, only with password protection):
   accounts                accounts with password, block and sessions
   setupcode <profile>     new one-time setup code (only in the window, not in the log)
   logout <profile>        end all sessions of an account
+  forceoffline <profile>  last resort: end the sessions and treat the player as offline at once (a running raid is lost)
   block / unblock <profile> block an account (ends its sessions) / unblock it
 
 Service tokens, e.g. for a Fika headless client (Authenticator, only with password protection):
@@ -92,7 +93,9 @@ NOTES
 
 PLAYERS
 
-"Players" (while the server runs) lists all profiles with level and state (online, in raid, offline).
+"Players" (while the server runs) lists all profiles with level and state (online, in raid, offline). A player is online
+with the launcher open or while playing. After closing the launcher the view says "offline" within seconds, after a
+crash of the launcher after 90 seconds, after a crash of the game after 5 minutes.
 For the selected player: send a system message; with password protection also the account
 (new setup code, end sessions, block/unblock) and the profile history (store a copy now, roll back to a
 copy, only while the player is offline). Every action asks first.

@@ -68,6 +68,7 @@ Konten (Authenticator, nur mit Passwortschutz):
   accounts                Konten mit Passwort, Sperre und Sitzungen
   setupcode <profil>      neuer einmaliger Einrichtungscode (nur im Fenster, nicht im Log)
   logout <profil>         alle Sitzungen eines Kontos beenden
+  forceoffline <profil>   letzter Ausweg: Sitzungen beenden und sofort als offline werten (laufender Raid geht verloren)
   block / unblock <profil> Konto sperren (beendet Sitzungen) / entsperren
 
 Dienst-Tokens, z. B. für Fika-Headless (Authenticator, nur mit Passwortschutz):
@@ -90,7 +91,9 @@ HINWEISE
 
 SPIELER
 
-"Spieler" (bei laufendem Server) zeigt alle Profile mit Level und Zustand (online, im Raid, offline).
+"Spieler" (bei laufendem Server) zeigt alle Profile mit Level und Zustand (online, im Raid, offline). Online ist, wer den
+Launcher offen hat oder spielt. Nach dem Schließen des Launchers steht dort nach wenigen Sekunden "offline",
+nach einem Absturz des Launchers nach 90 Sekunden, nach einem Absturz des Spiels nach 5 Minuten.
 Für den gewählten Spieler: Systemnachricht senden, mit Passwortschutz auch Konto
 (neuer Einrichtungscode, Sitzungen beenden, Sperren/Entsperren) und Profilverlauf (jetzt sichern,
 auf eine Kopie zurücksetzen, nur solange der Spieler offline ist). Alles mit Rückfrage.
@@ -314,6 +317,7 @@ Accounts (Authenticator, only with password protection):
   accounts                accounts with password, block and sessions
   setupcode <profile>     new one-time setup code (only in the window, not in the log)
   logout <profile>        end all sessions of an account
+  forceoffline <profile>  last resort: end the sessions and treat the player as offline at once (a running raid is lost)
   block / unblock <profile> block an account (ends its sessions) / unblock it
 
 Service tokens, e.g. for a Fika headless client (Authenticator, only with password protection):
@@ -336,7 +340,9 @@ NOTES
 
 PLAYERS
 
-"Players" (while the server runs) lists all profiles with level and state (online, in raid, offline).
+"Players" (while the server runs) lists all profiles with level and state (online, in raid, offline). A player is online
+with the launcher open or while playing. After closing the launcher the view says "offline" within seconds, after a
+crash of the launcher after 90 seconds, after a crash of the game after 5 minutes.
 For the selected player: send a system message; with password protection also the account
 (new setup code, end sessions, block/unblock) and the profile history (store a copy now, roll back to a
 copy, only while the player is offline). Every action asks first.

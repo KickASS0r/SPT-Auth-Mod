@@ -250,6 +250,13 @@ public sealed class Sessions
         return _byHash.Values.Any(s => s.ProfileId == profileId && !IsExpired(s, now) && (!Options.BindSessionToIp || s.Ip == ip.ToString()));
     }
 
+    /// <summary>Is there any session or service token left with which a client of this profile gets through?</summary>
+    public bool HasAccess(string profileId)
+    {
+        var now = DateTime.UtcNow;
+        return _byHash.Values.Any(s => s.ProfileId == profileId && !IsExpired(s, now)) || _services.Values.Any(s => s.ProfileId == profileId);
+    }
+
     /// <summary>Unexpired sessions, for the admin page (no tokens, only their owners and addresses).</summary>
     public List<SessionState> Active()
     {

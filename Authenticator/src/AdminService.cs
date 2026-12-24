@@ -20,7 +20,7 @@ public sealed record AdminOverview(
 /// SIC user who made it. Setup codes created here are shown once on the page and never stored in plain text.
 /// </summary>
 [Injectable(InjectionType.Singleton)]
-public sealed class AdminService(AuthSettings settings, AuthStore store, Sessions sessions, SaveServer saves, ISptLogger<AdminService> logger)
+public sealed class AdminService(AuthSettings settings, AuthStore store, Sessions sessions, SaveServer saves, ISptLogger<AdminService> logger, PlayerStateProvider states)
 {
     public const int AuditRows = 150;
 
@@ -70,6 +70,29 @@ public sealed class AdminService(AuthSettings settings, AuthStore store, Session
         sessions.RevokeAll(account.ProfileId);
         store.Audit("sessions_revoked", account.ProfileId, account.Username, null, via + ": " + admin);
         logger.Info($"[Authenticator] {via} user '{admin}' ended all sessions of '{account.Username}'.");
+        return true;
+    }
+
+    public string StateOf(string profileId) => states.ResolvePlayerState(profileId);
+
+    /// <summary>A game uses the profile, so it cannot be replaced now (an open launcher alone does not matter).</summary>
+    public bool Playing(string profileId) => states.Playing(profileId);
+
+    /// <summary>
+    /// Last resort when a player is gone but still counts as online or in a raid: ends the sessions and lifts the lock at
+    /// once. A game that still runs loses its connection and what it did not send yet. Service tokens stay valid.
+    /// </summary>
+    public bool ForceOffline(string profileId, string admin, string via = "SIC")
+    {
+        if (store.GetAccount(profileId) is not { } account)
+        {
+            return false;
+        }
+        string before = states.ResolvePlayerState(account.ProfileId);
+        sessions.RevokeAll(account.ProfileId);
+        states.ForceOffline(account.ProfileId);
+        store.Audit("forced_offline", account.ProfileId, account.Username, null, $"{via}: {admin} ({before})");
+        logger.Warning($"[Authenticator] {via} user '{admin}' forced '{account.Username}' offline (was: {before}).");
         return true;
     }
 

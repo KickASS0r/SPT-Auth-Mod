@@ -142,6 +142,37 @@ public sealed class SptApi : IDisposable
         finally { SessionToken = null; }
     }
 
+    private readonly SemaphoreSlim _presence = new(1, 1);
+    private bool _presenceOver;
+
+    /// <summary>
+    /// Tells the server that this launcher is open or that it closes, so the player list is right. Failures do not matter:
+    /// the server forgets a silent launcher by itself, and one without this route answers 404 and is not asked again.
+    /// </summary>
+    public async Task ReportPresenceAsync(bool open)
+    {
+        if (SessionToken is null || _presenceOver) return;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(open ? 8 : 2));
+        bool entered = false;
+        try
+        {
+            // one after the other: a late "open" must not follow the "closed"
+            await _presence.WaitAsync(timeout.Token);
+            entered = true;
+            if (_presenceOver) return;
+            if (!open) _presenceOver = true;
+            using var request = new HttpRequestMessage(HttpMethod.Post, AuthPrefix + "presence")
+            {
+                Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(new { open })) { Headers = { ContentType = new("application/json") } },
+            };
+            AddSession(request);
+            using var resp = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) _presenceOver = true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or ObjectDisposedException) { }
+        finally { if (entered) _presence.Release(); }
+    }
+
     /// <summary>Whether the server takes profile uploads, and what became of the last one.</summary>
     public Task<AuthReply> UploadStateAsync() => AuthAsync(HttpMethod.Get, "upload", null);
 

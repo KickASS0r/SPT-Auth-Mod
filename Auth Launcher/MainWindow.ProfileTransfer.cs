@@ -37,7 +37,7 @@ public partial class MainWindow
     string? UploadHint()=>_waitingUpload switch
     {
         "pending"=>R("Загруженный профиль ждёт одобрения владельца сервера. До этого виден старый уровень.","Your uploaded profile waits for the server owner's approval. Until then the old level is shown."),
-        "approved"=>R("Загруженный профиль одобрен и заменится, когда ты несколько минут не играешь на этом сервере.","Your uploaded profile is approved and is put in place once you have not played on this server for a few minutes."),
+        "approved"=>R("Загруженный профиль одобрен и заменится, когда игра на этом сервере будет закрыта.","Your uploaded profile is approved and is put in place once your game on this server is closed."),
         _=>null,
     };
 
@@ -172,6 +172,7 @@ public partial class MainWindow
     {
         if(Locked||_api==null||!_ready||p.Invalid)return;
         string title=R("Скачать профиль","Download profile");
+        HostLink? host=null;
         _editing=true;UpdatePlayButton();
         try
         {
@@ -180,7 +181,7 @@ public partial class MainWindow
             if(!state.Ok||!state.TransferEnabled){await ShowAcknowledgement(title,TransferMessage(state.Ok?new AuthReply{Error="transfer_disabled"}:state));return;}
 
             string own=OwnFile(p),path;
-            bool running=_modManager.LocalServerRunning(),install=Directory.Exists(LocalProfiles) && !running;
+            bool running=_modManager.LocalServerRunning(),stop=running && CanStopLocal,install=Directory.Exists(LocalProfiles) && (!running||stop);
             var clash=install?NameClash(p.ProfileId,p.Username):null;
             if(clash!=null)install=false;
             string body=p.DisplayName+"   ·   "+_settings.CurrentAddress+"\n\n";
@@ -191,6 +192,7 @@ public partial class MainWindow
                     "The profile is put into your local SPT, so you can play on at home. You need the same SPT version and the same server mods.");
                 if(File.Exists(own))body+="\n\n"+R("Там уже есть этот профиль, он будет сохранён в резервной копии и заменён:","It is already there; that state is backed up and replaced:")
                     +"\n"+(ReadProfileFile(own) is {} old?Describe(old):own);
+                if(stop)body+="\n\n"+StopNote;
             }
             else if(clash!=null)body+=NameClashText(clash);
             else body+=running?R("Локальный сервер запущен, поэтому профиль нельзя положить прямо в твой SPT. Останови сервер или сохрани файл в другом месте.",
@@ -207,11 +209,18 @@ public partial class MainWindow
                 if(target?.TryGetLocalPath() is not {} chosen)return;
                 path=chosen;
             }
-            if(BlockedByLocalServer(path)){await ShowAcknowledgement(title,LocalServerText);return;}
+            bool stopFirst=stop && install && choice==true; // only what the dialog announced
+            if(!stopFirst && BlockedByLocalServer(path)){await ShowAcknowledgement(title,LocalServerText);return;}
             SetStatus(R("Профиль скачивается…","Downloading profile…"));
             var (data,reply)=await _api.DownloadProfileAsync();
             if(data==null){SetStatus(null);await ShowAcknowledgement(title,TransferMessage(reply!));return;}
             bool isOwn=string.Equals(Path.GetFullPath(path),Path.GetFullPath(own),StringComparison.OrdinalIgnoreCase);
+            if(stopFirst)
+            {
+                // downloaded first: a failure then leaves the local server alone
+                (host,bool stopped,var problem)=await StopLocalBehindRemote(title);
+                if(!stopped){SetStatus(null);if(problem!=null)await ShowAcknowledgement(title,problem);return;}
+            }
             // it may have been started while the dialogs were open
             if(BlockedByLocalServer(path)){SetStatus(null);await ShowAcknowledgement(title,LocalServerText);return;}
             if(isOwn)await InstallProfile(data,p.ProfileId);
@@ -221,6 +230,7 @@ public partial class MainWindow
                 await File.WriteAllBytesAsync(temporary,data);
                 File.Move(temporary,path,true);
             }
+            await RestartHosted(host);host=null; // before the message, which may stay open for long
             SetStatus(null);
             await ShowAcknowledgement(R("Профиль скачан","Profile downloaded"),(ReadProfileFile(path) is {} file?Describe(file):p.DisplayName)+"\n\n"+
                 (isOwn?R("Профиль теперь в твоём локальном SPT. Чтобы играть дома, выбери справа внизу сервер «Локальный».","The profile is now in your local SPT. To play at home, choose the server \"Local\" at the bottom right.")
@@ -228,7 +238,7 @@ public partial class MainWindow
                 +"\n\n"+R("Пока играешь дома, не играй на этом сервере: прогресс не объединяется.","Do not play on this server meanwhile: progress is not merged."));
         }
         catch(Exception ex){SetStatus(ex.Message);}
-        finally{_editing=false;UpdatePlayButton();}
+        finally{await RestartHosted(host);_editing=false;UpdatePlayButton();}
     }
 
     async Task UploadProfile(MiniProfile p)
@@ -237,6 +247,7 @@ public partial class MainWindow
         if(IsGameRunning()){SetStatus(Loc.T("exitGameRunning"));return;}
         bool sent=false;
         string title=R("Загрузить профиль на сервер","Upload profile");
+        HostLink? host=null;
         _editing=true;UpdatePlayButton();
         try
         {
@@ -246,6 +257,7 @@ public partial class MainWindow
             if(!state.UploadEnabled){await ShowAcknowledgement(title,TransferMessage(new AuthReply{Error=state.TransferEnabled?"upload_disabled":"transfer_disabled"}));return;}
 
             var own=File.Exists(OwnFile(p))?ReadProfileFile(OwnFile(p)):null;
+            bool stop=own!=null && CanStopLocal && _modManager.LocalServerRunning();
             string pick=R("Другой файл…","Other file…");
             var body=p.DisplayName+"   ·   "+_settings.CurrentAddress+"\n\n"
                 +(own!=null?R("Твой профиль из локального SPT:","Your profile from the local SPT:")+"\n"+Describe(own)
@@ -255,8 +267,9 @@ public partial class MainWindow
                     "It replaces your profile on this server. Progress is not merged: whatever you did here since the download is lost. The server keeps a copy of the current state.")
                 +"\n\n"+(state.Approval
                     ?R("Владелец сервера должен одобрить загрузку.","The server owner has to approve the upload.")
-                    :R("Профиль заменяется сам, как только ты несколько минут не в сети.","The profile is replaced by itself once you have been offline for a few minutes."))
-                +(state.UploadState!=null?"\n\n"+R("Последняя загрузка","Last upload")+": "+UploadStateText(state):"");
+                    :R("Профиль заменяется сам, как только игра на этом сервере будет закрыта.","The profile is replaced by itself once your game on this server is closed."))
+                +(state.UploadState!=null?"\n\n"+R("Последняя загрузка","Last upload")+": "+UploadStateText(state):"")
+                +(stop?"\n\n"+StopNote:"");
             var choice=await Choose(title,body,own!=null?R("Загрузить этот","Upload this one"):R("Выбрать файл…","Choose file…"),own!=null?pick:null);
             if(choice==null)return;
             string path;
@@ -266,6 +279,13 @@ public partial class MainWindow
                 var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title=title,AllowMultiple=false,FileTypeFilter=[ProfileFiles]});
                 if(files.FirstOrDefault()?.TryGetLocalPath() is not {} chosen)return;
                 path=chosen;
+            }
+            if(stop && choice==true)
+            {
+                // the stopped server has saved, so the file holds the newest state
+                (host,bool stopped,var problem)=await StopLocalBehindRemote(title);
+                SetStatus(null);
+                if(!stopped){if(problem!=null)await ShowAcknowledgement(title,problem);return;}
             }
             if(BlockedByLocalServer(path)){await ShowAcknowledgement(title,LocalServerText);return;}
             if(new FileInfo(path).Length>state.MaxBytes){await ShowAcknowledgement(title,TransferMessage(new AuthReply{Error="file_too_large"}));return;}
@@ -280,12 +300,51 @@ public partial class MainWindow
             SetStatus(R("Профиль загружается…","Uploading profile…"));
             var reply=await _api.UploadProfileAsync(await File.ReadAllBytesAsync(path));
             sent=reply.Ok;
+            await RestartHosted(host);host=null; // before the message, which may stay open for long
             SetStatus(null);
             await ShowAcknowledgement(title,reply.Ok?Describe(file)+"\n\n"+UploadStateText(reply):TransferMessage(reply));
         }
         catch(Exception ex){SetStatus(ex.Message);}
-        finally{_editing=false;UpdatePlayButton();}
+        finally{await RestartHosted(host);_editing=false;UpdatePlayButton();}
         if(sent)await RefreshSafeAsync(); // without approval the new level is there at once
+    }
+
+    /// <summary>Not where the selected "other" server is the local one itself, entered by its network address.</summary>
+    bool CanStopLocal=>!Net.IsThisPc(_settings.CurrentAddress);
+
+    string StopNote=>(_server.StartedByUs
+            ?R("Твой локальный сервер ещё работает и будет для этого остановлен. Он запустится снова, когда ты выберешь сервер «Локальный».",
+                "Your local server is still running and is stopped for this. It starts again when you choose the server \"Local\".")
+            :R("Локальный сервер для этого ненадолго перезапустится.","Your local server restarts briefly for this."))
+        +" "+R("Кто сейчас на нём играет, будет отключён.","Anyone playing on it gets disconnected.");
+
+    /// <summary>
+    /// Stops the local server while another server is selected, so the state of the connection stays as it is. Our own
+    /// server then stays off until "Local" is chosen; an SPT AUTH Host gets its server back through RestartHosted.
+    /// Not stopped and no problem means cancelled.
+    /// </summary>
+    async Task<(HostLink? Host,bool Stopped,string? Problem)> StopLocalBehindRemote(string title)
+    {
+        if(IsGameRunning())return (null,false,Loc.T("exitGameRunning"));
+        if(_server.StartedByUs)
+        {
+            SetStatus(R("Локальный сервер останавливается…","Stopping the local server…"));
+            try{await _server.StopAsync(_settings.ResolveGamePath());}
+            catch(Exception ex){return (null,false,ex.Message);}
+        }
+        else if(_modManager.LocalServerRunning())
+        {
+            var (host,problem)=await StopForeignServer(title,restarts:false);
+            return (host,problem==null && (host!=null||!_modManager.LocalServerRunning()),problem);
+        }
+        return (null,true,null);
+    }
+
+    static async Task RestartHosted(HostLink? host)
+    {
+        if(host==null)return;
+        await host.AskAsync("start",TimeSpan.FromSeconds(20));
+        host.Dispose();
     }
 
     string LocalServerText=>R("Сначала останови локальный сервер: он хранит профили в памяти.","Stop your local server first: it keeps the profiles in memory.");
@@ -295,7 +354,7 @@ public partial class MainWindow
         var text=reply.UploadState switch
         {
             "pending"=>R("ждёт одобрения владельца сервера","waiting for the server owner's approval"),
-            "approved"=>R("принята, профиль заменится, когда ты несколько минут будешь не в сети","accepted, the profile is replaced once you have been offline for a few minutes"),
+            "approved"=>R("принята, профиль заменится, когда игра на том сервере будет закрыта","accepted, the profile is replaced once your game on that server is closed"),
             "applied"=>R("профиль на сервере заменён","the profile on the server was replaced"),
             "rejected"=>R("отклонена владельцем сервера","refused by the server owner"),
             _=>R("не удалась, профиль на сервере не изменён","failed, the profile on the server is unchanged"),

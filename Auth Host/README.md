@@ -70,6 +70,7 @@ Konten (Authenticator, nur mit Passwortschutz):
   accounts                Konten mit Passwort, Sperre und Sitzungen
   setupcode <profil>      neuer einmaliger Einrichtungscode (nur im Fenster, nicht im Log)
   logout <profil>         alle Sitzungen eines Kontos beenden
+  forceoffline <profil>   letzter Ausweg: Sitzungen beenden und sofort als offline werten (laufender Raid geht verloren)
   block / unblock <profil> Konto sperren (beendet Sitzungen) / entsperren
 
 Dienst-Tokens, z. B. für Fika-Headless (Authenticator, nur mit Passwortschutz):
@@ -92,7 +93,9 @@ HINWEISE
 
 SPIELER
 
-"Spieler" (bei laufendem Server) zeigt alle Profile mit Level und Zustand (online, im Raid, offline).
+"Spieler" (bei laufendem Server) zeigt alle Profile mit Level und Zustand (online, im Raid, offline). Online ist, wer den
+Launcher offen hat oder spielt. Nach dem Schließen des Launchers steht dort nach wenigen Sekunden „offline“,
+nach einem Absturz des Launchers nach 90 Sekunden, nach einem Absturz des Spiels nach 5 Minuten.
 Für den gewählten Spieler: Systemnachricht senden, mit Passwortschutz auch Konto
 (neuer Einrichtungscode, Sitzungen beenden, Sperren/Entsperren) und Profilverlauf (jetzt sichern,
 auf eine Kopie zurücksetzen, nur solange der Spieler offline ist). Alles mit Rückfrage.

@@ -17,13 +17,14 @@ public partial class MainWindow
 
     private bool HasUploads => AuthenticatorVersion() is { } v && v >= UploadsNeeded;
 
-    private async Task LoadUploads()
+    private async Task<Dictionary<string, JsonElement>> FetchUploads()
     {
-        _uploads = [];
+        Dictionary<string, JsonElement> uploads = [];
         PlayersImportButton.IsVisible = HasUploads;
         if (!HasUploads || await Query("uploads --json", "uploads") is not { } answer
-            || answer.ValueKind != JsonValueKind.Object || !answer.TryGetProperty("open", out var open) || open.ValueKind != JsonValueKind.Array) return;
-        foreach (var upload in open.EnumerateArray()) _uploads[Str(upload, "profile")] = upload;
+            || answer.ValueKind != JsonValueKind.Object || !answer.TryGetProperty("open", out var open) || open.ValueKind != JsonValueKind.Array) return uploads;
+        foreach (var upload in open.EnumerateArray()) uploads[Str(upload, "profile")] = upload;
+        return uploads;
     }
 
     private async void OnUploadWaiting(string user)

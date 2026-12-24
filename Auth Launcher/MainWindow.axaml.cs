@@ -100,6 +100,7 @@ public partial class MainWindow : Window
         if(!preview)SingleInstance.Listen(() => Avalonia.Threading.Dispatcher.UIThread.Post(ShowFromTray));
         ApplyCardVisibility();
         if(preview)return;
+        SetupPresence();
         _=ReloadModsAsync();
         var health = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
         bool checking=false;
@@ -121,7 +122,7 @@ public partial class MainWindow : Window
         // Do not label a later click handler exception as a graphics startup failure.
         Opened += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Program.MarkStartedOk, Avalonia.Threading.DispatcherPriority.Background);
         bool initialized=false;
-        Opened += async (_, _) => { if(!initialized){initialized=true;await InitAsync();} };
+        Opened += async (_, _) => { if(!initialized){initialized=true;await InitAsync();await PlayOnOpenAsync();} };
         Closing += OnWindowClosing;
     }
 
@@ -178,6 +179,7 @@ public partial class MainWindow : Window
         ShowLoading(Loc.T("connectingTitle"));
         try
         {
+            if(_api is {} left && left.Address!=_settings.CurrentAddress)await LeaveServerAsync(left);
             _api?.Dispose();
             _api=null;
             _api = new SptApi(_settings.CurrentAddress,_settings);
@@ -723,6 +725,7 @@ public partial class MainWindow : Window
         ServerAddressBox.Text = _settings.ServerAddress;
         GamePathBox.Text = _settings.GamePath ?? "";
         MinimizeBox.IsChecked = _settings.MinimizeOnLaunch;
+        PlayOnOpenBox.IsChecked = _settings.PlayOnOpen;
         ExitAfterGameBox.IsChecked = _settings.ExitAfterGame;
         CloseToTrayBox.IsChecked = _settings.CloseToTray;
         HideConsoleBox.IsChecked = _settings.HideBepInExConsole;
@@ -774,6 +777,7 @@ public partial class MainWindow : Window
         bool moved=_settings.GamePath!=gamePath;
         _settings.GamePath = gamePath;
         _settings.MinimizeOnLaunch = MinimizeBox.IsChecked == true;
+        _settings.PlayOnOpen = PlayOnOpenBox.IsChecked == true;
         _settings.ExitAfterGame = ExitAfterGameBox.IsChecked == true;
         _settings.CloseToTray = CloseToTrayBox.IsChecked == true;
         _settings.HideBepInExConsole = HideConsoleBox.IsChecked == true;
@@ -946,7 +950,7 @@ public partial class MainWindow : Window
         bool offline=_serverState==ServerState.Offline;
         bool signIn=!offline && _ready && _authServer && !SignedIn;
         var label=_gameRunning ? Loc.T("inGame") : _busy ? R("Вход…","Signing in…") :
-                offline ? R("Подключиться","Reconnect") : signIn ? R("Войти","Sign in") : Loc.T("play");
+                offline ? R("Подключиться","Reconnect") : signIn ? R("Войти","Sign in") : _autoPlayIn>0 ? Loc.F("playOnOpenIn",_autoPlayIn) : Loc.T("play");
         PlayText.Text=label;
         PlayText.FontSize=label.Length>10?24:34;
         PlayButton.IsEnabled=!Locked && (offline || signIn || (_ready && _current is {Invalid:false}));

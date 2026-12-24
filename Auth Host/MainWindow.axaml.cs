@@ -18,7 +18,7 @@ public partial class MainWindow : Window
     private enum State { Stopped, Starting, Running, Stopping, Crashed, Foreign }
 
     /// <summary>Command names for Tab completion, same as the SptAuth.Server mod.</summary>
-    private static readonly string[] CommandNames = ["help", "status", "players", "save", "stop", "msg ", "msg all ", "spt help", "spt ", "history ", "snapshot ", "snapshot all", "rollback ", "accounts", "setupcode ", "logout ", "block ", "unblock ", "servicetoken ", "servicetokens", "revoketokens ", "uploads", "uploads on", "uploads off", "uploads approval on", "uploads approval off", "approveupload ", "rejectupload ", "importprofile "];
+    private static readonly string[] CommandNames = ["help", "status", "players", "save", "stop", "msg ", "msg all ", "spt help", "spt ", "history ", "snapshot ", "snapshot all", "rollback ", "accounts", "setupcode ", "logout ", "forceoffline ", "block ", "unblock ", "servicetoken ", "servicetokens", "revoketokens ", "uploads", "uploads on", "uploads off", "uploads approval on", "uploads approval off", "approveupload ", "rejectupload ", "importprofile "];
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(60);
 
     private readonly HostSettings _settings;
@@ -52,6 +52,8 @@ public partial class MainWindow : Window
                 if (TakeReply(clean)) return;
                 // the host's own polls of Fika's API: in the log file, not in the console view
                 if (clean.EndsWith(" /fika/api/headless", StringComparison.Ordinal)) return;
+                // every open launcher reports twice a minute
+                if (clean.EndsWith(" /authenticator/v1/presence", StringComparison.Ordinal)) return;
                 // one request line per synced file would flood the view; the live sync card shows the progress
                 if (!clean.Contains("][", StringComparison.Ordinal) &&
                     (clean.EndsWith(" /sptauth/sync/file", StringComparison.Ordinal) ||
@@ -464,6 +466,7 @@ public partial class MainWindow : Window
     private void Tick()
     {
         SampleUsage();
+        PollPlayers();
         _headlessDetail = _server.Running ? HeadlessTick() : "";
         UpdateDetail();
         if (_server.Running) CheckSchedule();
@@ -641,7 +644,7 @@ public partial class MainWindow : Window
             _ = StartHeadlessWithServer();
         }
         // after this method: both write to the console themselves
-        if (off) Dispatcher.UIThread.Post(OnAllModsOff);
+        if (off) Dispatcher.UIThread.Post(() => _ = CheckAllModsOff());
         if (failed) Dispatcher.UIThread.Post(OnStartFailed);
         UpdateCount();
         if (FollowToggle.IsChecked == true) ScrollToEnd();

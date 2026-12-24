@@ -11,18 +11,22 @@ namespace SptAuth.Linux;
 public sealed partial class Server
 {
     public const string Prefix = ConsoleChannel.Prefix;
-    private const string Secret = Prefix + "@secret ", Sync = Prefix + "@json sync ", Upload = Prefix + "@json upload ", EndMark = "sptauth-end-";
+    private const string Secret = Prefix + "@secret ", Sync = Prefix + "@json sync ", Upload = Prefix + "@json upload ";
 
     // colours, and sequences that set the title or write to the clipboard of a terminal
     [GeneratedRegex(@"\x1B\[[0-9;?]*[ -/]*[@-~]|\x1B[\]PX^_][^\x07\x1B]*(?:\x07|\x1B\\)?")]
     private static partial Regex Ansi();
+
+    /// <summary>The whole answer to an end mark. The mark alone also could be the name of a player.</summary>
+    [GeneratedRegex("^\\[Console\\] Unknown command \"(?<mark>sptauth-end-[0-9a-f]{32})\"\\. Type \"help\" for a list\\.$")]
+    private static partial Regex EndAnswer();
 
     [DllImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static extern int SendSignal(int pid, int signal);
 
     private readonly Process _process;
     private readonly string _key = ConsoleChannel.NewKey();
-    private bool _started;
+    private volatile bool _started;
     private readonly StreamWriter _input;
     private readonly Action<string> _line;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -31,15 +35,20 @@ public sealed partial class Server
     private List<string>? _reply;
     private string _mark = "";
     private TaskCompletionSource? _replyDone;
-    private int _commands;
     private (TimeSpan Cpu, DateTime At) _last;
 
     /// <summary>The console commands can be used.</summary>
     public bool Ready { get; private set; }
     /// <summary>One bad mod made the server start without any mod.</summary>
     public bool ModsOff { get; private set; }
-    /// <summary>The start ended with an exception; the server then waits for a key press that never comes.</summary>
-    public bool StartFailed { get; private set; }
+    private long _failedAt; // Environment.TickCount64, 0 = no sign of it
+    /// <summary>
+    /// The start ended with an exception; the server then waits for a key press that never comes. One line in the log is no
+    /// proof, it can come from a client: the server also must not get ready for a while.
+    /// </summary>
+    public bool StartFailed => StartSuspect && Environment.TickCount64 - Interlocked.Read(ref _failedAt) > Diagnosis.StartFailureGrace.TotalMilliseconds;
+    /// <summary>The log says the start failed, and the server is not ready.</summary>
+    public bool StartSuspect => !_started && !ModsOff && Interlocked.Read(ref _failedAt) != 0;
     public DateTime StartedAt { get; } = DateTime.Now;
     public int Id => _process.Id;
     public bool Running => !_process.HasExited;
@@ -88,9 +97,9 @@ public sealed partial class Server
         {
             if (text.StartsWith(Prefix, StringComparison.Ordinal))
             {
-                if (text.Contains(EndMark, StringComparison.Ordinal))
+                if (EndAnswer().Match(text) is { Success: true } end)
                 {
-                    if (_mark.Length > 0 && text.Contains(_mark, StringComparison.Ordinal)) _replyDone?.TrySetResult();
+                    if (end.Groups["mark"].Value == _mark) _replyDone?.TrySetResult();
                     return;
                 }
                 if (text.StartsWith(Prefix + "Server ready", StringComparison.Ordinal)) Ready = _started = true;
@@ -98,9 +107,16 @@ public sealed partial class Server
                 else _reply?.Add(text[Prefix.Length..]);
             }
         }
-        if (!_started && Diagnosis.IsStartFailure(text)) StartFailed = true;
-        if (!_started && Diagnosis.IsAllModsOff(_runtime, text)) ModsOff = true;
+        if (!_started && Diagnosis.IsStartFailure(text)) Interlocked.CompareExchange(ref _failedAt, Environment.TickCount64, 0);
+        // once the server listens the line can come from a client; whether the protection works is asked by the service anyway
+        if (!_started && !ModsOff && Diagnosis.IsAllModsOff(_runtime, text) && !Listening()) ModsOff = true;
         _line(text.StartsWith(Secret, StringComparison.Ordinal) ? Secret + "(hidden)" : text);
+    }
+
+    private bool Listening()
+    {
+        try { return Diagnosis.IsListening(Network.Read(_runtime).Port); }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or KeyNotFoundException or FormatException or UnauthorizedAccessException) { return true; }
     }
 
     public const string SecretMark = "@secret ";
@@ -121,12 +137,12 @@ public sealed partial class Server
             lock (_sync)
             {
                 _reply = reply;
-                _mark = $"{EndMark}{++_commands}\"";
+                _mark = $"sptauth-end-{Guid.NewGuid():N}";
                 _replyDone = done;
             }
             _line("> " + command);
             await _input.WriteLineAsync(command);
-            await _input.WriteLineAsync(_mark.TrimEnd('"'));
+            await _input.WriteLineAsync(_mark);
             // "stop" ends the process before the mark is answered
             await Task.WhenAny(done.Task, Exited, Task.Delay(TimeSpan.FromMinutes(2)));
             lock (_sync)

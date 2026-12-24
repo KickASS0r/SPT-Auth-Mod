@@ -78,8 +78,21 @@ public partial class MainWindow
         if(_api.SessionToken==null && _authTokens.TryGetValue(_api.Address,out var token))_api.SetSession(token);
         if(_api.SessionToken!=null && !(await _api.AuthSessionAsync()).Ok)_authTokens.Remove(_api.Address);
         if(_api.SessionToken==null)await SignInSavedAsync(_api);
+        _=_api.ReportPresenceAsync(true);
         await CheckTransfersAsync();
     }
+
+    /// <summary>Reports the open launcher to the server, also while it is in the tray or the game runs.</summary>
+    void SetupPresence()
+    {
+        var timer=new Avalonia.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(30)};
+        timer.Tick+=(_,_)=>{if(SignedIn && _api is {} api)_=api.ReportPresenceAsync(true);};
+        timer.Start();
+        Closed+=(_,_)=>timer.Stop();
+    }
+
+    /// <summary>The player leaves this server. While a game still runs the server must not hear that.</summary>
+    Task LeaveServerAsync(SptApi? api)=>api==null||IsGameRunning()?Task.CompletedTask:api.ReportPresenceAsync(false);
 
     /// <summary>Signs in with the remembered password, if there is one. A failed try is not repeated in this run.</summary>
     async Task<bool> SignInSavedAsync(SptApi api)
@@ -396,6 +409,7 @@ public partial class MainWindow
         "password_equals_username"=>R("Пароль не должен совпадать с логином","Password must differ from the login"),
         "registration_closed"=>R("Регистрация на сервере закрыта","Registration is closed on this server"),
         "register_failed"=>Loc.T("errProfileExists"),
+        "username_reserved"=>R("Этот логин зарезервирован, выбери другой.","This login is reserved, please choose another one."),
         "not_logged_in"=>R("Сессия истекла. Войди снова.","Session expired. Sign in again."),
         "invalid_request"=>R("Сервер отклонил запрос","Server rejected request"),
         _=>R("Ошибка сервера","Server error")+$" ({reply.Error ?? reply.Status.ToString()})",

@@ -252,13 +252,13 @@ public sealed class ProfileHistoryConsoleCommandProvider(ProfileHistory history,
         }
         if (open.State == "approved")
         {
-            return $"The upload of {name} is already approved and waits until the player is offline.";
+            return $"The upload of {name} is already approved and waits until the player has closed the game.";
         }
         var (done, error) = await uploads.ApproveAsync(open.Id, Console);
         return done?.State switch
         {
             "applied" => $"The uploaded profile of {name} is in place. The state before is copy {done.Note} (rollback {name} {done.Note?.TrimStart('#')} undoes it).",
-            "approved" => $"Approved. The profile of {name} is replaced as soon as the player is offline for a few minutes.",
+            "approved" => $"Approved. The profile of {name} is replaced as soon as the player has closed the game (after a crash a few minutes later).",
             _ => $"Not put in place: {ProfileUploads.Explain(error ?? done?.Note)}.",
         };
     }
@@ -322,7 +322,7 @@ public sealed class ProfileHistoryConsoleCommandProvider(ProfileHistory history,
         "history-off" => "profile history is switched off",
         "no-profile" => "profile not found",
         "in-raid" => "the player is in a raid",
-        "active" => "the player is online; try again a few minutes after they closed the game",
+        "active" => "the player's game is running; try again once they closed it (after a crash a few minutes later)",
         "no-snapshot" => "no such copy for this profile",
         "broken-snapshot" => "the copy does not load, nothing was changed",
         _ => "failed, see the server log",

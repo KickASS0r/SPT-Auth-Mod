@@ -67,6 +67,10 @@ Afterwards `SPT.Echo.Launcher.exe` and the old server mod `user\mods\SptEcho.Sav
 
 Some server mods bring their own files for weapons, clothing or maps. If your PC does not have them, SPT AUTH shows list and size before the game starts and, after your click, downloads them from the server to `SPT_Runtime\user\cache\bundles`. Every file is checked. You do not need the official SPT launcher for this.
 
+### Start the game right after opening
+
+With settings → "Start the game right after opening the launcher" (off by default) you no longer have to press "Play": as soon as the server is ready, the big button counts down 5 seconds and the game starts with the profile shown. A click or any key cancels, a click on the button starts at once. This happens only once after opening, not after a game or a server change. If you are not signed in or the profile is locked, the launcher waits as usual; with "Remember password" it signs in by itself. Questions about mods and mod files still appear.
+
 ### Shut everything down after the game
 
 With settings → "Close the launcher and its server after the game" (off by default) the launcher does not open again when the game ends: it lets the server save, stops it and exits completely, including the tray icon. If the server does not confirm the save, it keeps running and the launcher tells you. A server the launcher did not start (e.g. through SPT AUTH Host) keeps running. Leave the option off if others play on your server, they would be disconnected.
@@ -94,7 +98,7 @@ The other server needs Authenticator 1.10.0 or later. If something is not possib
 
 **While connected to the other server** the entries are called "Download profile…" and "Upload profile…":
 
-- **Download:** "Put into my SPT" places the profile directly in your local SPT; an existing state is backed up first. Your local server must be stopped. Then play on at home with the same SPT version and the same server mods.
+- **Download:** "Put into my SPT" places the profile directly in your local SPT; an existing state is backed up first. If your local server is still running, SPT AUTH stops it for this. It starts again when you choose "Local". Then play on at home with the same SPT version and the same server mods.
 - **Upload:** the launcher finds your profile by itself and shows name, level and date. The server owner approves the upload (unless they switched the approval off), then it replaces the state on the server; nothing is merged.
 - **After the upload** the launcher shows at the bottom whether it still waits. Once it is in place, the new level appears by itself within seconds.
 - This only works with the profile that came from this server. A profile created separately at home has another number, even with the same name.

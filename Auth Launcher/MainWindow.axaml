@@ -793,7 +793,7 @@
                         </LinearGradientBrush>
                       </Border.Background>
                     </Border>
-                    <!-- силуэт солдата из лого «Тушонки» -->
+                    <!-- own drawing, made by tools/draw-silhouette.py -->
                     <Image Source="/assets/play-soldier.png" Height="74" Stretch="Uniform"
                            HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="22,0,0,-2" Opacity="0.32" />
                     </Panel>
@@ -980,6 +980,7 @@
           <TextBlock x:Name="LoginHint" Classes="muted" FontSize="13" TextWrapping="Wrap" />
           <TextBox x:Name="UsernameBox" MaxLength="25" Watermark="{DynamicResource L.createWatermark}" FontSize="16" />
           <TextBox x:Name="CreatePassword" PasswordChar="*" MaxLength="65"/>
+          <TextBox x:Name="CreateInvite" FontSize="14" MaxLength="4000" IsVisible="False"/>
           <Grid ColumnDefinitions="*,Auto">
             <CheckBox x:Name="CreateRemember"/>
             <CheckBox x:Name="CreateDefault" Grid.Column="1"/>
@@ -1014,6 +1015,9 @@
               Classes="modal" IsVisible="False" Width="520">
         <StackPanel Spacing="12">
           <TextBlock Text="{DynamicResource L.addServerTitle}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" />
+          <TextBlock x:Name="ServerInviteLabel" Classes="muted" FontSize="13" Margin="0,4,0,0" />
+          <TextBox x:Name="ServerInviteBox" Watermark="SPTAUTH1:…" FontSize="14" MaxLength="4000" TextWrapping="Wrap" MaxHeight="96" />
+          <TextBlock x:Name="ServerInviteOr" FontSize="14" FontWeight="SemiBold" Margin="0,8,0,0" />
           <TextBlock Text="{DynamicResource L.addServerHint}" Classes="muted" FontSize="13" TextWrapping="Wrap" />
           <TextBlock Text="{DynamicResource L.serverAddrLabel}" Classes="muted" FontSize="13" Margin="0,4,0,0" />
           <TextBox x:Name="ServerAddrBox" Watermark="192.168.1.10:6969" FontSize="16" />
@@ -1279,6 +1283,11 @@
               <CheckBox x:Name="CloseToTrayBox"/>
               <TextBlock Text="{DynamicResource L.ownedServerExit}" Classes="muted" FontSize="13" TextWrapping="Wrap"/>
               <CheckBox x:Name="BackupBox"/>
+              <StackPanel x:Name="UpdateRow" Spacing="8">
+                <CheckBox x:Name="CheckUpdatesBox"/>
+                <Button x:Name="CheckUpdateButton" Classes="side" Width="180" HorizontalAlignment="Left"/>
+                <SelectableTextBlock x:Name="UpdateState" Classes="muted" FontSize="13" TextWrapping="Wrap" IsVisible="False"/>
+              </StackPanel>
               <Border Height="1" Background="{DynamicResource T.Line}" Margin="0,7"/>
               <TextBlock Text="{DynamicResource L.cardsLabel}" Classes="muted" FontSize="14"/>
               <WrapPanel Orientation="Horizontal">
@@ -1497,7 +1506,9 @@
                 HorizontalAlignment="Center" VerticalAlignment="Center">
           <StackPanel Spacing="14">
             <TextBlock x:Name="AcknowledgeTitle" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" TextWrapping="Wrap"/>
-            <TextBlock x:Name="AcknowledgeBody" Classes="muted" FontSize="15" TextWrapping="Wrap"/>
+            <ScrollViewer MaxHeight="430">
+              <TextBlock x:Name="AcknowledgeBody" Classes="muted" FontSize="15" TextWrapping="Wrap"/>
+            </ScrollViewer>
             <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
               <Button x:Name="AcknowledgeAlternate" Classes="side" IsVisible="False"/>
               <Button x:Name="AcknowledgeCancel" Classes="side" MinWidth="108" Content="{DynamicResource L.cancel}"/>

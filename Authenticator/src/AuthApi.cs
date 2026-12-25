@@ -31,6 +31,7 @@ public sealed partial class AuthApi(
     ProfileHistory history,
     ProfileUploads uploads,
     PlayerActivity players,
+    SecurityNotices notices,
     HttpResponseUtil responses,
     ISptLogger<AuthApi> logger
 )
@@ -39,6 +40,7 @@ public sealed partial class AuthApi(
     private const int MaxBodyBytes = 8 * 1024;
     private const int MaxPasswordLength = 128;
     private const int MaxUsernameLength = 64;
+    private const int MaxCodeLength = 64;
 
     // checking a password takes much memory and time on purpose; only a few at once, so sign-ins cannot stall the server
     private readonly SemaphoreSlim _hashing = new(Math.Clamp(Environment.ProcessorCount / 2, 1, 4));
@@ -191,6 +193,7 @@ public sealed partial class AuthApi(
             return;
         }
         throttle.Reset(userKey);
+        notices.SignedIn(account, ip);
         store.Audit("login", account.ProfileId, account.Username, ip.ToString());
         await Http.WriteJsonAsync(context, StatusCodes.Status200OK, SessionPayload(token, account));
     }
@@ -244,7 +247,14 @@ public sealed partial class AuthApi(
             await Http.ErrorAsync(context, StatusCodes.Status401Unauthorized, "invalid_credentials");
             return;
         }
-        store.Audit(reset ? "password_reset" : "password_setup", account.ProfileId, account.Username, ip.ToString());
+        if (reset)
+        {
+            notices.Report("password_reset", account.ProfileId, account.Username, ip.ToString());
+        }
+        else
+        {
+            store.Audit("password_setup", account.ProfileId, account.Username, ip.ToString());
+        }
         logger.Info(reset ? $"[Authenticator] Password reset with setup code for {account.Username}" : $"[Authenticator] Password set up for {account.Username}");
         await Http.WriteJsonAsync(context, StatusCodes.Status200OK, SessionPayload(token, account));
     }
@@ -279,7 +289,7 @@ public sealed partial class AuthApi(
         var account = FindAccount(username);
         if (account is { Disabled: false })
         {
-            store.Audit("reset_requested", account.ProfileId, account.Username, ip.ToString());
+            notices.Report("reset_requested", account.ProfileId, account.Username, ip.ToString());
             if (store.HasValidSetupCode(account.ProfileId))
             {
                 // keep the code the operator may already have handed out
@@ -334,13 +344,46 @@ public sealed partial class AuthApi(
             return;
         }
 
-        throttle.Fail(ipKey, Options.MaxRegistrationsPerIp);
+        string? code = Http.Str(json, "invitation");
+        bool needed = Options.RequireInvitation && !Http.IsOwnMachine(context, ip);
+        if (needed && string.IsNullOrWhiteSpace(code))
+        {
+            await Http.ErrorAsync(context, StatusCodes.Status403Forbidden, "invitation_required");
+            return;
+        }
         if (await HashSlotAsync(context, ip, null) is not { } slot)
         {
             return;
         }
         using var turn = slot;
-        if (!await RegisterNewAsync(username, edition))
+        // again after waiting: many requests at once get no extra tries
+        if (throttle.IsLocked(ipKey, out retry))
+        {
+            await Http.ErrorAsync(context, StatusCodes.Status429TooManyRequests, "too_many_attempts", retry);
+            return;
+        }
+        // before the name is looked up: without an invitation nobody learns which names exist
+        long? invitation = string.IsNullOrWhiteSpace(code) || code.Length > MaxCodeLength ? null : store.ReserveInvitation(Invitations.Hash(code));
+        if (needed && invitation is null)
+        {
+            RecordFailure(ip, username, null, "invitation_failed", null);
+            await Http.ErrorAsync(context, StatusCodes.Status403Forbidden, "invitation_invalid");
+            return;
+        }
+        throttle.Fail(ipKey, Options.MaxRegistrationsPerIp);
+        bool registered = false;
+        try
+        {
+            registered = await RegisterNewAsync(username, edition);
+        }
+        finally
+        {
+            if (!registered && invitation is { } unused)
+            {
+                store.ReleaseInvitation(unused);
+            }
+        }
+        if (!registered)
         {
             await Http.ErrorAsync(context, StatusCodes.Status409Conflict, "register_failed");
             return;
@@ -353,6 +396,11 @@ public sealed partial class AuthApi(
         }
 
         store.UpsertAccount(created.Value.ProfileId, username);
+        if (invitation is { } used)
+        {
+            store.SetInvitationProfile(used, created.Value.ProfileId);
+            store.Audit("invitation_used", created.Value.ProfileId, username, ip.ToString(), "#" + used);
+        }
         string hash = hasher.Hash(password);
         store.SetPassword(created.Value.ProfileId, hash);
         if (sessions.TryIssue(created.Value.ProfileId, hash, ip) is not { } token || store.GetAccount(created.Value.ProfileId) is not { } account)
@@ -360,7 +408,7 @@ public sealed partial class AuthApi(
             await Http.ErrorAsync(context, StatusCodes.Status500InternalServerError, "register_failed");
             return;
         }
-        store.Audit("register", account.ProfileId, account.Username, ip.ToString());
+        notices.Report("register", account.ProfileId, account.Username, ip.ToString(), invitation is { } number ? $"invitation #{number}" : null);
         logger.Info($"[Authenticator] New profile registered: {account.Username}");
         await Http.WriteJsonAsync(context, StatusCodes.Status200OK, SessionPayload(token, account));
     }
@@ -755,7 +803,7 @@ public sealed partial class AuthApi(
         bool userLocked = userKey is not null && throttle.Fail(userKey, Options.MaxFailedLoginsPerUser);
         if (ipLocked || userLocked)
         {
-            store.Audit("lockout", profileId, Http.ForLog(username, MaxUsernameLength), ip.ToString(), ipLocked ? "ip" : "user");
+            notices.Report("lockout", profileId, Http.ForLog(username, MaxUsernameLength), ip.ToString(), ipLocked ? "ip" : "user");
             logger.Warning($"[Authenticator] Too many failed attempts ({(ipLocked ? "IP " + ip : "user " + Http.ForLog(username, MaxUsernameLength))}), locked for {Options.LockoutMinutes} min");
         }
     }

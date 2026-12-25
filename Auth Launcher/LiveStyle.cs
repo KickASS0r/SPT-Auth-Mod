@@ -87,6 +87,7 @@ public partial class MainWindow
         BackupBox.Content=R("Автокопия перед игрой · последние 10","Back up before playing · keep the last 10");
         LaunchTitle.Text=R("Запуск и резервные копии","Launch and backups");
         HideConsoleBox.Content=R("Скрывать консоль BepInEx в игре","Hide the BepInEx console while playing");
+        LocalizeUpdates();
         CloseToTrayBox.Content=R("Сворачивать в трей по крестику","Close to tray");
         Tool(AccountAccess,"icon_key",R("Доступ и запуск","Access and startup"),"◇");
         UpdateTransferMenu();

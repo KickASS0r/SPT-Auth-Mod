@@ -79,6 +79,9 @@ public sealed class ModSync(SaveServer saves, IServiceProvider services) : IOnLo
             _configTime = time;
             _manifests.Clear();
         }
+        var rejected = SyncRules.RejectedFolders(config.Paths);
+        if (config.Enabled && rejected.Count > 0)
+            Console.WriteLine(Prefix + ConsoleChannel.Clean($"Mod sync warning: not synced, only folders in {string.Join(", ", SyncRules.AllowedRoots)} are possible: {string.Join(", ", rejected)}"));
     }
 
     public SyncConfig Config

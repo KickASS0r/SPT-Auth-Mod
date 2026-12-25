@@ -11,7 +11,7 @@ namespace SptAuth.Linux;
 public sealed partial class Server
 {
     public const string Prefix = ConsoleChannel.Prefix;
-    private const string Secret = Prefix + "@secret ", Sync = Prefix + "@json sync ", Upload = Prefix + "@json upload ";
+    private const string Secret = Prefix + "@secret ", Sync = Prefix + "@json sync ", Upload = Prefix + "@json upload ", Security = Prefix + "@json security ";
 
     // colours, and sequences that set the title or write to the clipboard of a terminal
     [GeneratedRegex(@"\x1B\[[0-9;?]*[ -/]*[@-~]|\x1B[\]PX^_][^\x07\x1B]*(?:\x07|\x1B\\)?")]
@@ -104,6 +104,12 @@ public sealed partial class Server
                 }
                 if (text.StartsWith(Prefix + "Server ready", StringComparison.Ordinal)) Ready = _started = true;
                 else if (text.StartsWith(Sync, StringComparison.Ordinal) || text.StartsWith(Upload, StringComparison.Ordinal)) return; // progress for the window of SPT AUTH Host
+                else if (text.StartsWith(Security, StringComparison.Ordinal))
+                {
+                    // comes at any time, also in the middle of an answer: into the log of the service, not into the answer
+                    _line("Security notice: " + text[Security.Length..]);
+                    return;
+                }
                 else _reply?.Add(text[Prefix.Length..]);
             }
         }

@@ -51,6 +51,10 @@ public partial class MainWindow
 
     private string? FindBsg(bool ignoreConfigured=false)
     {
+#if DEBUG
+        // demo pictures get published: never show artwork or fonts of the installed BSG launcher
+        if(Environment.GetEnvironmentVariable("SPTLL_DEMO")=="1")return null;
+#endif
         if(!ignoreConfigured && BsgContentAt(_settings.BsgFolder) is {} configured)return configured;
         if(!ignoreConfigured && _detectedBsg is {} cached && Directory.Exists(cached))return cached;
         var candidates=new List<string?>();

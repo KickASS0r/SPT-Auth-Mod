@@ -11,7 +11,7 @@ namespace Authenticator;
 /// is switched off (then SptAuth.Server falls back to plain SPT behaviour).
 /// </summary>
 [Injectable(InjectionType.Singleton)]
-public sealed class SyncAccessProvider(AuthSettings settings, Sessions sessions, Throttle throttle, AuthStore store, ISptLogger<SyncAccessProvider> logger)
+public sealed class SyncAccessProvider(AuthSettings settings, Sessions sessions, Throttle throttle, SecurityNotices notices, ISptLogger<SyncAccessProvider> logger)
 {
     public string? ResolveSyncProfile(HttpContext context)
     {
@@ -24,7 +24,7 @@ public sealed class SyncAccessProvider(AuthSettings settings, Sessions sessions,
         if (throttle.IsLocked(key, out _)) return null;
         logger.Warning($"[Authenticator] Rejected mod sync request (no valid sign-in) from {ip}");
         if (throttle.Fail(key, settings.Options.MaxInvalidTokensPerIp))
-            store.Audit("lockout", null, null, ip.ToString(), "invalid_tokens");
+            notices.Report("lockout", null, null, ip.ToString(), "invalid_tokens");
         return null;
     }
 }

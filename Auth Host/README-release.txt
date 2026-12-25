@@ -17,7 +17,7 @@ Das Archiv nicht direkt in SPT_Runtime entpacken.
 VORAUSSETZUNGEN
 
 - Windows x64 und .NET 10 x64 Runtime, mindestens 10.0.16 (ältere haben bekannte Sicherheitslücken).
-- SPT 5.0: SPT.Auth.Host-<Version>.zip. SPT 4.1 ab 4.1.6: SPT.Auth.Host-<Version>-SPT4.1.zip.
+- SPT 5.0: SPT.Auth.Host-<Version>.zip. SPT 4.1 ab 4.1.7: SPT.Auth.Host-<Version>-SPT4.1.zip.
 - Der mitgelieferte Server-Mod user/mods/SptAuth.Server liest die Befehle und beendet den Server
   sauber. Ohne ihn gibt es keine Befehle, und der Server lässt sich nur erzwungen beenden.
   Er ersetzt einen älteren SptAuth.Server aus SPT AUTH 1.1.0; der Launcher arbeitet mit beiden.
@@ -71,6 +71,15 @@ Konten (Authenticator, nur mit Passwortschutz):
   forceoffline <profil>   letzter Ausweg: Sitzungen beenden und sofort als offline werten (laufender Raid geht verloren)
   block / unblock <profil> Konto sperren (beendet Sitzungen) / entsperren
 
+Einladungen und Sicherheit (Authenticator, Einladungen nur mit Passwortschutz):
+  invite <adresse> [notiz] neue einmalige Einladung (nur im Fenster, nicht im Log);
+                          --profile <profil> für ein vorhandenes Profil, --hours N Gültigkeit,
+                          --nopin ohne Fingerabdruck des Zertifikats
+  invites                 Einladungen zeigen, revokeinvite <#nummer> widerruft eine
+  requireinvite on|off    neue Spieler brauchen eine Einladung
+  security                Sicherheitsmeldungen
+  authstatus              Schutz, Registrierung und Zustand des SIC-Zugangs
+
 Dienst-Tokens, z. B. für Fika-Headless (Authenticator, nur mit Passwortschutz):
   servicetoken <profil> <ip[,ip]> [name]  neues Dienst-Token (nur im Fenster, nicht im Log);
                           ersetzt ein älteres Token desselben Profils mit gleichem Namen
@@ -101,6 +110,22 @@ Hat ein Spieler sein Profil hochgeladen, meldet sich der Host, und hier stehen "
 "Profil importieren…" übernimmt eine Profildatei von diesem PC. Ein- und ausschalten: SIC, Authenticator, "Profil-Uploads".
 Ein Einrichtungscode erscheint einmal in einem eigenen Fenster und steht in keinem Log.
 
+EINLADUNGEN UND SICHERHEITSMELDUNGEN (ab 1.11.0)
+
+"Spieler" zeigt oben "Zugang und Meldungen":
+- "Einladen…" erstellt eine Zeile Text für einen neuen Spieler. Er fügt sie im Launcher SPT AUTH (ab 1.11.0) bei
+  "Server hinzufügen" ein und muss weder Adresse noch Zertifikat prüfen. Wähle die Adresse, unter der er
+  deinen Server erreicht. Schick den Text nur ihm direkt: Wer ihn hat, kann ihn einlösen, einmal und bis zum
+  Ablaufdatum. Offene Einladungen lassen sich widerrufen.
+- "Nur mit Einladung": Bei neuen Installationen ist das an. Nach einem Update bleibt die Registrierung offen, bis
+  du dich entscheidest. Der Server-PC selbst braucht nie eine Einladung. Vorsicht mit Tunneln wie playit oder ngrok
+  auf dem Server-PC: Damit können alle Besucher wie der Server-PC aussehen, siehe Anleitung des Authenticators.
+- Meldungen: Sperren nach Fehlversuchen, neue Konten, "Passwort vergessen", neu gesetzte Passwörter und Anmeldungen
+  von einer neuen Adresse. Der Host zeigt sie unten rechts, ein Zähler am Knopf "Spieler" nennt die neuen. Was
+  passiert ist, während der Host aus war, holt er beim nächsten Serverstart nach.
+- Hat die Web-Konsole (SIC) noch ihr Startpasswort, gilt es nur auf dem Server-PC. "SIC öffnen", dort anmelden und das
+  Passwort ändern, dann gilt der Zugang ohne Neustart auch von anderen Rechnern.
+
 LEISTUNGSMONITOR
 
 Ein Klick auf den Zustand oben links („Läuft ›“) fährt links neben der Konsole den Leistungsmonitor aus,
@@ -127,7 +152,11 @@ EINSTELLUNGEN (Zahnrad)
   es früher benutzt, zeigt der Host "Vertrauen entfernen". Bitte einmal anklicken.
 - Updates: "Jetzt prüfen" vergleicht Host, Launcher und Gift Code Lock mit den Releases
   auf GitHub; auf Wunsch auch beim Öffnen. Ohne Klick oder Haken nimmt der Host keinen Kontakt auf.
-  Ist das Repository privat, meldet er "Prüfen nicht möglich".
+  Host und Launcher installiert "Jetzt aktualisieren" selbst, wenn Server, Spiel und Launcher beendet sind. Vorher prüft der
+  Host die Signatur von SPT AUTH. Profile, Konten, Einstellungen und andere Mods bleiben. Die bisherigen Dateien
+  liegen danach in SptAuth-update/backup im Spielordner (die letzten 3 Stände). Jeder Stand enthält nur
+  die Dateien, die das Update ersetzt hat. Zurück: Programme und Server beenden und den Inhalt der Unterordner
+  über den Spielordner kopieren, vom neuesten bis zum gewünschten der Reihe nach.
 - "Mods" zeigt die installierten Mods wie im Launcher: Server (SPT_Runtime\user\mods) und Client
   (BepInEx\plugins im Spielordner), mit Version und Suche. Nur Anzeige, es wird nichts geladen.
 - "SIC" öffnet die Webkonsole des laufenden Servers im Browser (Adresse aus http.json, bei Fika aus fika.jsonc).
@@ -176,6 +205,8 @@ SPT_Runtime). SPT AUTH gleicht vor jedem Spielstart ab und zeigt Dateien, Größ
   etwas hochgeladen.
 - Die Regeln stehen in user\mods\SptAuth.Server\sync.json. Beim ersten Start übernimmt der Server die
   Ausschlüsse aus einer vorhandenen NarcoNet-config.yaml.
+- "Paths" in der sync.json kann nur Ordner in BepInEx\plugins, BepInEx\patchers und BepInEx\config nennen. Andere
+  Ordner werden nicht abgeglichen; Host und Serverkonsole warnen dann.
 - Umstieg von NarcoNet: SPT AUTH einspielen und den Server einmal starten, solange NarcoNet noch da ist
   (dann übernimmt er dessen Ausschlüsse). Danach Server beenden, user\mods\NarcoNet-Server und den
   NarcoNet-Ordner unter BepInEx\plugins aus dem Spielordner entfernen. Der nächste Abgleich entfernt NarcoNet dann auch bei den
@@ -231,7 +262,9 @@ INTERNETZUGRIFFE
 
 SPT AUTH Host und die beiden Server-Mods sammeln keine Daten und haben keine Telemetrie.
 Nach außen verbindet sich nur der Host, und zwar nur mit GitHub:
-- Update-Suche: nach Klick auf "Jetzt prüfen" oder wenn du sie beim Öffnen einschaltest (api.github.com).
+- Update-Suche: nach Klick auf "Jetzt prüfen" oder wenn du sie beim Öffnen einschaltest (api.github.com, dazu die
+  Signatur der neuen Version von github.com). Das Update selbst lädt er erst nach "Jetzt aktualisieren"
+  (github.com und dessen Download-Server).
 - Headless: Fehlt bei "Neuer Ordner" oder "Einrichten" eine Fika-Datei, fragt der Host die Fika-Releases ab
   und lädt sie erst nach deiner Bestätigung (api.github.com, github.com und dessen Download-Server).
 GitHub sieht dabei deine IP-Adresse sowie Name und Version des Programms.
@@ -266,7 +299,7 @@ Do not extract the archive directly into SPT_Runtime.
 REQUIREMENTS
 
 - Windows x64 and the .NET 10 x64 runtime, 10.0.16 or later (older ones have known security holes).
-- SPT 5.0: SPT.Auth.Host-<Version>.zip. SPT 4.1 from 4.1.6: SPT.Auth.Host-<Version>-SPT4.1.zip.
+- SPT 5.0: SPT.Auth.Host-<Version>.zip. SPT 4.1 from 4.1.7: SPT.Auth.Host-<Version>-SPT4.1.zip.
 - The included server mod user/mods/SptAuth.Server reads the commands and stops the server cleanly.
   Without it there are no commands, and the server can only be ended by force.
   It replaces an older SptAuth.Server from SPT AUTH 1.1.0; the launcher works with both.
@@ -320,6 +353,15 @@ Accounts (Authenticator, only with password protection):
   forceoffline <profile>  last resort: end the sessions and treat the player as offline at once (a running raid is lost)
   block / unblock <profile> block an account (ends its sessions) / unblock it
 
+Invitations and security (Authenticator, invitations only with password protection):
+  invite <address> [note] new one-time invitation (only in the window, not in the log);
+                          --profile <profile> for an existing profile, --hours N validity,
+                          --nopin without the certificate fingerprint
+  invites                 list invitations, revokeinvite <#number> revokes one
+  requireinvite on|off    new players need an invitation
+  security                security notices
+  authstatus              protection, registration and state of the SIC account
+
 Service tokens, e.g. for a Fika headless client (Authenticator, only with password protection):
   servicetoken <profile> <ip[,ip]> [name]  new service token (only in the window, not in the log);
                           replaces an older token of the same profile with the same name
@@ -350,6 +392,22 @@ When a player has uploaded a profile, the host tells you, and "Approve" and "Ref
 "Import profile…" takes a profile file from this PC. Switching it on or off: SIC, Authenticator, "Profile uploads".
 A setup code appears once in its own window and is not written to any log.
 
+INVITATIONS AND SECURITY NOTICES (from 1.11.0)
+
+"Players" has "Access and notices" at the top:
+- "Invite…" creates one line of text for a new player. The player pastes it into "Add server" in the SPT AUTH
+  launcher (1.11.0 or later) and has to check neither address nor certificate. Pick the address the player uses to
+  reach your server. Send the text only to that player: whoever has it can redeem it, once and until it expires.
+  Open invitations can be revoked.
+- "Invitation only": on for new installations. After an update registration stays open until you decide. The server PC
+  itself never needs an invitation. Be careful with tunnels such as playit or ngrok on the server PC: every visitor may
+  look like the server PC then, see the guide of the Authenticator.
+- Notices: lockouts after failed attempts, new accounts, "Forgot password", newly set passwords and sign-ins from a new
+  address. The host shows them at the bottom right, a counter on the "Players" button tells how many are new. What
+  happened while the host was closed is made up for at the next server start.
+- While the web console (SIC) still has its starting password, that works on the server PC only. Click "Open SIC",
+  sign in there and change it; the account then works from other machines too, without a restart.
+
 PERFORMANCE MONITOR
 
 A click on the state at the top left ("Running ›") slides out the performance monitor at the left of the
@@ -375,7 +433,11 @@ SETTINGS (gear)
   "Remove trust". Please click it once.
 - Updates: "Check now" compares host, launcher and Gift Code Lock with the releases on GitHub;
   optionally also when the host opens. Without a click or the checkbox the host contacts nobody.
-  If the repository is private, it says the check is not possible.
+  "Update now" installs host and launcher by itself once the server, the game and the launcher are closed. The host checks the
+  signature of SPT AUTH first. Profiles, accounts, settings and other mods stay. The previous files are then in
+  SptAuth-update/backup in the game folder (the last 3 states). Each state holds only the files the
+  update replaced. To go back: close the programs and the server, then copy the contents of the subfolders over the
+  game folder, one after the other from the newest to the wanted one.
 - "Mods" lists the installed mods as in the launcher: server (SPT_Runtime\user\mods) and client
   (BepInEx\plugins in the game folder), with version and search. Display only, nothing is loaded.
 - "SIC" opens the running server's web console in the browser (address from http.json, with Fika from fika.jsonc).
@@ -423,6 +485,8 @@ SPT_Runtime). SPT AUTH syncs before every game start and shows files, size, spee
   profile. Nothing from SPT_Runtime, user, BepInEx\core or the SPT core (BepInEx\plugins\spt or sptushonka) is ever handed out, and nothing is uploaded.
 - The rules are in user\mods\SptAuth.Server\sync.json. On first start the server takes over the
   exclusions of an existing NarcoNet config.yaml.
+- "Paths" in sync.json can only name folders in BepInEx\plugins, BepInEx\patchers and BepInEx\config. Other folders
+  are not synced; the host and the server console then show a warning.
 - Switching from NarcoNet: install SPT AUTH and start the server once while NarcoNet is still there (it then
   takes over NarcoNet's exclusions). Then stop the server and remove user\mods\NarcoNet-Server and the
   NarcoNet folder under BepInEx\plugins from the game folder. The next sync then removes NarcoNet from players (with backup) and
@@ -478,7 +542,9 @@ NETWORK ACCESS
 
 SPT AUTH Host and both server mods collect no data and have no telemetry. Only the host connects
 to the outside, and only to GitHub:
-- Update check: after a click on "Check now" or when you switch it on at start (api.github.com).
+- Update check: after a click on "Check now" or when you switch it on at start (api.github.com, plus
+  the signature of the new version from github.com). The update itself is downloaded only after "Update now"
+  (github.com and its download servers).
 - Headless: if a Fika file is missing for "New folder" or "Set up", the host looks up the Fika releases and
   downloads it only after you confirm (api.github.com, github.com and its download servers).
 GitHub then sees your IP address and the name and version of the program.

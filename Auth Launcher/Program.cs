@@ -14,11 +14,15 @@ internal static class Program
     public static bool SoftwareRendering { get; private set; }
     public static string? SoftwareReason { get; private set; }
 
+    /// <summary>This is the first run of a version the updater just installed.</summary>
+    public static bool Updated { get; private set; }
+
     [STAThread]
     public static void Main(string[] args)
     {
+        Updated = Services.SelfUpdate.IsAfterUpdate(args);
         // лаунчер уже запущен (например, свёрнут в трей) — показываем его окно и выходим
-        if (!SingleInstance.TryAcquire())
+        if (!Services.SelfUpdate.Acquire(args, SingleInstance.TryAcquire))
         {
             SingleInstance.SignalExisting();
             return;

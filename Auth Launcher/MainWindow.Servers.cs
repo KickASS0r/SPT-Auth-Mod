@@ -21,6 +21,7 @@ public partial class MainWindow
         ServerList.SelectionChanged += async (_, _) => await OnServerSelectedAsync();
         HostAddressList.ItemsSource = _hostAddresses;
 
+        SetupInvitation();
         CancelAddServerButton.Click += (_, _) => Dismiss(LeaveModal);
         ConfirmAddServerButton.Click += async (_, _) => await AddServerAsync();
         CloseHostButton.Click += (_, _) => Dismiss(LeaveModal);
@@ -103,9 +104,10 @@ public partial class MainWindow
         ServerButton.Flyout?.Hide();
         ServerNameBox.Text = "";
         ServerAddrBox.Text = "";
+        ResetInviteFields();
         AddServerError.IsVisible = false;
         ShowModal(AddServerPanel);
-        ServerAddrBox.Focus();
+        ServerInviteBox.Focus();
     }
 
     private async void OnDeleteServer(object? sender, RoutedEventArgs e)
@@ -114,6 +116,8 @@ public partial class MainWindow
         _settings.Servers.RemoveAll(s => s.Address == address);
         _ = _passwords.ForgetAsync(address);
         _authTokens.Remove(address);
+        if (_joining?.Address == address) UndoJoining();
+        if (_invitation?.Address == address) _invitation = null;
         var wasSelected = _settings.SelectedServer == address;
         if (wasSelected) _settings.SelectedServer = null;
         _settings.LastProfiles.Remove(address);
@@ -144,7 +148,10 @@ public partial class MainWindow
 
     private async Task AddServerAsync()
     {
-        if(Locked)return;
+        if(Locked||!AddServerPanel.IsVisible||_isDismissing)return;
+        // also when it was pasted into the address field
+        var invitation = string.IsNullOrWhiteSpace(ServerInviteBox.Text) && LooksLikeInvitation(ServerAddrBox.Text) ? ServerAddrBox.Text : ServerInviteBox.Text;
+        if (!string.IsNullOrWhiteSpace(invitation)) { await JoinAsync(invitation); return; }
         var raw = ServerAddrBox.Text?.Trim() ?? "";
         if (raw.Length == 0) { ShowAddServerError(Loc.T("errAddrEmpty")); return; }
 
@@ -160,7 +167,12 @@ public partial class MainWindow
         _settings.Servers.Add(new ServerEntry { Name = name, Address = address });
         _settings.SelectedServer = address;
         _settings.Save();
+        await ServerChangedAsync();
+    }
 
+    /// <summary>Another server was selected by the launcher itself: connect to it.</summary>
+    private async Task ServerChangedAsync()
+    {
         RebuildServerChoices();
         UpdateServerLabel();
         _current = null;

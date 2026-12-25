@@ -19,7 +19,7 @@ Das Archiv nicht direkt in SPT_Runtime entpacken.
 VORAUSSETZUNGEN
 
 - Windows x64 und .NET 10 x64 Runtime, mindestens 10.0.16 (ältere haben bekannte Sicherheitslücken).
-- SPT 5.0: SPT.Auth.Host-<Version>.zip. SPT 4.1 ab 4.1.6: SPT.Auth.Host-<Version>-SPT4.1.zip.
+- SPT 5.0: SPT.Auth.Host-<Version>.zip. SPT 4.1 ab 4.1.7: SPT.Auth.Host-<Version>-SPT4.1.zip.
 - Der mitgelieferte Server-Mod user/mods/SptAuth.Server liest die Befehle und beendet den Server
   sauber. Ohne ihn gibt es keine Befehle, und der Server lässt sich nur erzwungen beenden.
   Er ersetzt einen älteren SptAuth.Server aus SPT AUTH 1.1.0; der Launcher arbeitet mit beiden.
@@ -73,6 +73,15 @@ Konten (Authenticator, nur mit Passwortschutz):
   forceoffline <profil>   letzter Ausweg: Sitzungen beenden und sofort als offline werten (laufender Raid geht verloren)
   block / unblock <profil> Konto sperren (beendet Sitzungen) / entsperren
 
+Einladungen und Sicherheit (Authenticator, Einladungen nur mit Passwortschutz):
+  invite <adresse> [notiz] neue einmalige Einladung (nur im Fenster, nicht im Log);
+                          --profile <profil> für ein vorhandenes Profil, --hours N Gültigkeit,
+                          --nopin ohne Fingerabdruck des Zertifikats
+  invites                 Einladungen zeigen, revokeinvite <#nummer> widerruft eine
+  requireinvite on|off    neue Spieler brauchen eine Einladung
+  security                Sicherheitsmeldungen
+  authstatus              Schutz, Registrierung und Zustand des SIC-Zugangs
+
 Dienst-Tokens, z. B. für Fika-Headless (Authenticator, nur mit Passwortschutz):
   servicetoken <profil> <ip[,ip]> [name]  neues Dienst-Token (nur im Fenster, nicht im Log);
                           ersetzt ein älteres Token desselben Profils mit gleichem Namen
@@ -103,6 +112,22 @@ Hat ein Spieler sein Profil hochgeladen, meldet sich der Host, und hier stehen "
 "Profil importieren…" übernimmt eine Profildatei von diesem PC. Ein- und ausschalten: SIC, Authenticator, "Profil-Uploads".
 Ein Einrichtungscode erscheint einmal in einem eigenen Fenster und steht in keinem Log.
 
+EINLADUNGEN UND SICHERHEITSMELDUNGEN (ab 1.11.0)
+
+"Spieler" zeigt oben "Zugang und Meldungen":
+- "Einladen…" erstellt eine Zeile Text für einen neuen Spieler. Er fügt sie im Launcher SPT AUTH (ab 1.11.0) bei
+  "Server hinzufügen" ein und muss weder Adresse noch Zertifikat prüfen. Wähle die Adresse, unter der er
+  deinen Server erreicht. Schick den Text nur ihm direkt: Wer ihn hat, kann ihn einlösen, einmal und bis zum
+  Ablaufdatum. Offene Einladungen lassen sich widerrufen.
+- "Nur mit Einladung": Bei neuen Installationen ist das an. Nach einem Update bleibt die Registrierung offen, bis
+  du dich entscheidest. Der Server-PC selbst braucht nie eine Einladung. Vorsicht mit Tunneln wie playit oder ngrok
+  auf dem Server-PC: Damit können alle Besucher wie der Server-PC aussehen, siehe Anleitung des Authenticators.
+- Meldungen: Sperren nach Fehlversuchen, neue Konten, "Passwort vergessen", neu gesetzte Passwörter und Anmeldungen
+  von einer neuen Adresse. Der Host zeigt sie unten rechts, ein Zähler am Knopf "Spieler" nennt die neuen. Was
+  passiert ist, während der Host aus war, holt er beim nächsten Serverstart nach.
+- Hat die Web-Konsole (SIC) noch ihr Startpasswort, gilt es nur auf dem Server-PC. "SIC öffnen", dort anmelden und das
+  Passwort ändern, dann gilt der Zugang ohne Neustart auch von anderen Rechnern.
+
 LEISTUNGSMONITOR
 
 Ein Klick auf den Zustand oben links („Läuft ›“) fährt links neben der Konsole den Leistungsmonitor aus,
@@ -129,7 +154,11 @@ EINSTELLUNGEN (Zahnrad)
   es früher benutzt, zeigt der Host "Vertrauen entfernen". Bitte einmal anklicken.
 - Updates: "Jetzt prüfen" vergleicht Host, Launcher und Gift Code Lock mit den Releases
   auf GitHub; auf Wunsch auch beim Öffnen. Ohne Klick oder Haken nimmt der Host keinen Kontakt auf.
-  Ist das Repository privat, meldet er "Prüfen nicht möglich".
+  Host und Launcher installiert "Jetzt aktualisieren" selbst, wenn Server, Spiel und Launcher beendet sind. Vorher prüft der
+  Host die Signatur von SPT AUTH. Profile, Konten, Einstellungen und andere Mods bleiben. Die bisherigen Dateien
+  liegen danach in SptAuth-update/backup im Spielordner (die letzten 3 Stände). Jeder Stand enthält nur
+  die Dateien, die das Update ersetzt hat. Zurück: Programme und Server beenden und den Inhalt der Unterordner
+  über den Spielordner kopieren, vom neuesten bis zum gewünschten der Reihe nach.
 
 SICHERUNGEN
 
@@ -175,6 +204,8 @@ SPT_Runtime). SPT AUTH gleicht vor jedem Spielstart ab und zeigt Dateien, Größ
   etwas hochgeladen.
 - Die Regeln stehen in user\mods\SptAuth.Server\sync.json. Beim ersten Start übernimmt der Server die
   Ausschlüsse aus einer vorhandenen NarcoNet-config.yaml.
+- "Paths" in der sync.json kann nur Ordner in BepInEx\plugins, BepInEx\patchers und BepInEx\config nennen. Andere
+  Ordner werden nicht abgeglichen; Host und Serverkonsole warnen dann.
 - Umstieg von NarcoNet: SPT AUTH einspielen und den Server einmal starten, solange NarcoNet noch da ist
   (dann übernimmt er dessen Ausschlüsse). Danach Server beenden, user\mods\NarcoNet-Server und den
   NarcoNet-Ordner unter BepInEx\plugins aus dem Spielordner entfernen. Der nächste Abgleich entfernt NarcoNet dann auch bei den
@@ -230,7 +261,9 @@ INTERNETZUGRIFFE
 
 SPT AUTH Host und die beiden Server-Mods sammeln keine Daten und haben keine Telemetrie.
 Nach außen verbindet sich nur der Host, und zwar nur mit GitHub:
-- Update-Suche: nach Klick auf "Jetzt prüfen" oder wenn du sie beim Öffnen einschaltest (api.github.com).
+- Update-Suche: nach Klick auf "Jetzt prüfen" oder wenn du sie beim Öffnen einschaltest (api.github.com, dazu die
+  Signatur der neuen Version von github.com). Das Update selbst lädt er erst nach "Jetzt aktualisieren"
+  (github.com und dessen Download-Server).
 - Headless: Fehlt bei "Neuer Ordner" oder "Einrichten" eine Fika-Datei, fragt der Host die Fika-Releases ab
   und lädt sie erst nach deiner Bestätigung (api.github.com, github.com und dessen Download-Server).
 GitHub sieht dabei deine IP-Adresse sowie Name und Version des Programms.

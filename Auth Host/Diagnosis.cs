@@ -87,6 +87,10 @@ public static partial class Diagnosis
     [GeneratedRegex(@"^\s+at (?<type>[\w.`+<>]+)\.[\w<>.`|]+(\[[^\]]*\])?\(")]
     private static partial Regex Frame();
 
+    /// <summary>The server writes this one in English only and goes on without that mod.</summary>
+    [GeneratedRegex(@"^Mod `([^`]{1,100})` was built for a different version")]
+    private static partial Regex OtherSpt();
+
     private const string LoadFailed = "Exception occured while loading a mod at path:";
 
     /// <summary>True for a line after which the server ran without any mod (one bad mod switches all of them off).</summary>
@@ -108,6 +112,36 @@ public static partial class Diagnosis
     /// never reports ready, a healthy one does so within seconds after it began to listen.
     /// </summary>
     public static readonly TimeSpan StartFailureGrace = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// The mods of SPT AUTH that this server cannot load because they were built for a newer SPT: .NET refuses a mod that
+    /// asks for a newer server dll than the installed one. Only reads the files, so no text in the log can cause it.
+    /// </summary>
+    public static List<(string Mod, Version Needed, Version Installed)> NeedNewerSpt(string runtime)
+    {
+        var result = new List<(string, Version, Version)>();
+        const string core = "SPTarkov.Server.Core";
+        if (Read(Path.Combine(runtime, core + ".dll"), m => m.GetAssemblyDefinition().Version) is not { } installed) return result;
+        foreach (var mod in new[] { "SptAuth.Server", "Authenticator" })
+        {
+            var needed = Read(Path.Combine(runtime, "user", "mods", mod, mod + ".dll"), m => m.AssemblyReferences
+                .Select(m.GetAssemblyReference).Where(r => m.GetString(r.Name) == core).Select(r => r.Version).FirstOrDefault());
+            if (needed != null && needed > installed) result.Add((mod, needed, installed));
+        }
+        return result;
+
+        // a damaged file fails in many ways (also with an overflow) and must not hide what the other files tell
+        static Version? Read(string dll, Func<MetadataReader, Version?> pick)
+        {
+            try
+            {
+                if (!File.Exists(dll)) return null;
+                using var pe = new PEReader(File.OpenRead(dll));
+                return pe.HasMetadata ? pick(pe.GetMetadataReader()) : null;
+            }
+            catch (Exception) { return null; }
+        }
+    }
 
     /// <summary>The last frame of an exception that ended the start. The server then waits for a key nobody can press.</summary>
     public static bool IsStartFailure(string line) => line.StartsWith("   at SPTarkov.Server.Program.Main(", StringComparison.Ordinal);
@@ -156,6 +190,12 @@ public static partial class Diagnosis
             }
             // the mod loader is the first thing that runs
             if (i > 800 || line.Length == 0 || line[0] is '[' or ' ' or '>') continue;
+            if (OtherSpt().Match(line) is { Success: true } other)
+            {
+                failedFolders.Add(other.Groups[1].Value);
+                mods.Add(new(other.Groups[1].Value, installed.FirstOrDefault(m => m.Name.Equals(other.Groups[1].Value, StringComparison.OrdinalIgnoreCase))?.Version, Health.Failed, Text.T("dgOtherSpt")));
+                continue;
+            }
             // without the console mod long messages are wrapped: try the line alone, then joined with the next ones
             for (int join = 0; join < 5 && i + join < lines.Count; join++)
             {
@@ -211,6 +251,13 @@ public static partial class Diagnosis
         foreach (var (folder, error) in errors)
             mods.Add(new(folder, installed.FirstOrDefault(m => m.Name.Equals(folder, StringComparison.OrdinalIgnoreCase))?.Version,
                 crashed ? Health.Failed : Health.Warning, crashed ? Text.F("dgStartFailed", error.Message) : Text.F("dgErrors", error.Count, error.Message)));
+
+        foreach (var (mod, needed, have) in NeedNewerSpt(runtime))
+        {
+            failedFolders.Add(mod);
+            mods.RemoveAll(m => m.State == Health.Failed && m.Name.Equals(mod, StringComparison.OrdinalIgnoreCase)); // this reason is the exact one
+            mods.Add(new(mod, installed.FirstOrDefault(m => m.Name.Equals(mod, StringComparison.OrdinalIgnoreCase))?.Version, Health.Failed, Text.F("dgNeedsNewerSpt", needed.ToString(3), have.ToString(3))));
+        }
 
         // the mod loader names "author-name" or the id, the user needs to know which folder that is
         var strings = new Dictionary<string, HashSet<string>>();
@@ -271,7 +318,7 @@ public static partial class Diagnosis
                 for (var handle = MetadataTokens.UserStringHandle(1); !handle.IsNil; handle = metadata.GetNextHandle(handle))
                     if (metadata.GetUserString(handle) is { Length: > 0 and < 200 } text) result.Add(text);
             }
-            catch (Exception ex) when (ex is IOException or BadImageFormatException or UnauthorizedAccessException) { }
+            catch (Exception ex) when (ex is IOException or BadImageFormatException or UnauthorizedAccessException or OverflowException) { }
         }
         return result;
     }
@@ -304,7 +351,7 @@ public static partial class Diagnosis
                         result.TryAdd(space + "." + metadata.GetString(type.Name), folder);
                     }
                 }
-                catch (Exception ex) when (ex is IOException or BadImageFormatException or UnauthorizedAccessException) { }
+                catch (Exception ex) when (ex is IOException or BadImageFormatException or UnauthorizedAccessException or OverflowException) { }
             }
         return result;
     }

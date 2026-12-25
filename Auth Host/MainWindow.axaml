@@ -328,7 +328,9 @@
           <StackPanel Spacing="14">
             <Border Height="2" Background="{DynamicResource T.Accent}" Margin="-26,-22,-26,6"/>
             <TextBlock x:Name="ConfirmTitle" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource T.Heading}"/>
-            <TextBlock x:Name="ConfirmText" TextWrapping="Wrap" FontSize="14"/>
+            <ScrollViewer MaxHeight="420">
+              <TextBlock x:Name="ConfirmText" TextWrapping="Wrap" FontSize="14"/>
+            </ScrollViewer>
             <TextBox x:Name="ConfirmInput" IsVisible="False" MaxLength="40" FontSize="14"/>
             <StackPanel x:Name="ConfirmOptions" IsVisible="False" Spacing="2"/>
             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
@@ -480,7 +482,12 @@
               <TextBlock x:Name="SyncTitle" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" VerticalAlignment="Center"/>
               <TextBox x:Name="SyncSearchBox" Grid.Column="1" Width="245" FontSize="14" Padding="8,6"/>
             </Grid>
-            <TextBlock x:Name="SyncInfo" Grid.Row="2" Classes="muted" FontSize="13" TextWrapping="Wrap"/>
+            <StackPanel Grid.Row="2" Spacing="8">
+              <TextBlock x:Name="SyncInfo" Classes="muted" FontSize="13" TextWrapping="Wrap"/>
+              <Border x:Name="SyncWarningBox" Padding="12,8" IsVisible="False" Background="#33C69026" BorderBrush="#C69026" BorderThickness="1" CornerRadius="2">
+                <TextBlock x:Name="SyncWarningText" TextWrapping="Wrap" FontSize="13"/>
+              </Border>
+            </StackPanel>
             <WrapPanel Grid.Row="3">
               <CheckBox x:Name="SyncEnabledBox" Margin="0,0,22,0"/>
               <CheckBox x:Name="SyncRequiredBox" Margin="0,0,22,0"/>
@@ -563,6 +570,37 @@
             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
               <Button x:Name="SecretCopy" Classes="side"/>
               <Button x:Name="SecretClose" Classes="side primary"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <!-- new invitation: address, note, validity -->
+        <Border x:Name="InvitePanel" Width="600" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False"
+                Background="{DynamicResource T.Surface}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1" Padding="26,22">
+          <StackPanel Spacing="10">
+            <Border Height="2" Background="{DynamicResource T.Accent}" Margin="-26,-22,-26,6"/>
+            <TextBlock x:Name="InviteTitle" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource T.Heading}" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="InviteText" TextWrapping="Wrap" FontSize="14"/>
+            <TextBlock x:Name="InviteLocalOnly" TextWrapping="Wrap" FontSize="13" Foreground="#C69026" IsVisible="False"/>
+            <TextBlock x:Name="InviteAddressLabel" FontWeight="SemiBold" Margin="0,6,0,0"/>
+            <TextBox x:Name="InviteAddressBox" FontSize="14" Padding="8,7" MaxLength="260"/>
+            <WrapPanel x:Name="InviteSuggestions"/>
+            <TextBlock x:Name="InviteAddressHint" Classes="muted" FontSize="13" TextWrapping="Wrap"/>
+            <Grid ColumnDefinitions="*,16,120" Margin="0,6,0,0">
+              <StackPanel x:Name="InviteNotePanel" Spacing="6">
+                <TextBlock x:Name="InviteNoteLabel" FontWeight="SemiBold"/>
+                <TextBox x:Name="InviteNoteBox" FontSize="13" Padding="8,7" MaxLength="60"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2" Spacing="6">
+                <TextBlock x:Name="InviteHoursLabel" FontWeight="SemiBold"/>
+                <TextBox x:Name="InviteHoursBox" FontSize="13" Padding="8,7" MaxLength="3"/>
+              </StackPanel>
+            </Grid>
+            <CheckBox x:Name="InvitePinBox"/>
+            <TextBlock x:Name="InviteError" TextWrapping="Wrap" FontSize="13" Foreground="#E5534B"/>
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+              <Button x:Name="InviteCancel" Classes="side"/>
+              <Button x:Name="InviteCreate" Classes="side primary"/>
             </StackPanel>
           </StackPanel>
         </Border>

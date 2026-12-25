@@ -109,6 +109,6 @@ public static class GameService
         {
             UseShellExecute = false,
             WorkingDirectory = gamePath,
-        }) ?? throw new InvalidOperationException(Loc.Message("Cannot start EFT."));
+        }) ?? throw new InvalidOperationException(Loc.Message("Cannot start the game."));
     }
 }

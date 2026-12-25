@@ -19,6 +19,8 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <DebugType>embedded</DebugType>
     <AvaloniaTelemetryEnabled>false</AvaloniaTelemetryEnabled>
+    <!-- only for tests of the updater: own release server and key from environment variables -->
+    <DefineConstants Condition="'$(SptAuthUpdateTest)' == 'true'">$(DefineConstants);SPTAUTH_UPDATE_TEST</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,6 +34,9 @@
   <ItemGroup>
     <!-- mod sync rules, shared with SptAuth.Server and SPT AUTH Host -->
     <Compile Include="..\Auth Server\SyncRules.cs" Link="Shared\SyncRules.cs" />
+    <!-- invitations written by the Authenticator; ConsoleChannel cleans foreign text -->
+    <Compile Include="..\Auth Server\InviteText.cs" Link="Shared\InviteText.cs" />
+    <Compile Include="..\Auth Server\ConsoleChannel.cs" Link="Shared\ConsoleChannel.cs" />
   </ItemGroup>
 
   <ItemGroup>

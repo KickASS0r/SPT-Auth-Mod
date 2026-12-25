@@ -46,7 +46,8 @@ if (Test-Path -LiteralPath $destination) {
 }
 New-Item -ItemType Directory -Path $destination -Force | Out-Null
 
-dotnet publish $project -c Release -o $destination
+# "false" on the command line wins over an environment variable left from a test
+dotnet publish $project -c Release -p:SptAuthUpdateTest=false -o $destination
 if ($LASTEXITCODE) { throw 'Host publish failed' }
 
 $module = Join-Path $destination 'user/mods/SptAuth.Server'

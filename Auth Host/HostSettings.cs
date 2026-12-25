@@ -69,6 +69,15 @@ public sealed class HostSettings
 
     public List<string> History { get; set; } = [];
 
+    /// <summary>Address of the last invitation, offered again for the next one.</summary>
+    public string? InviteAddress { get; set; }
+
+    /// <summary>Number of the newest security notice that was on screen; empty before the first start with notices.</summary>
+    public long? SecuritySeen { get; set; }
+
+    /// <summary>The hint about invitations for an existing server was written to the console once.</summary>
+    public bool InvitationHintShown { get; set; }
+
     public static string BaseDir => AppContext.BaseDirectory;
     private static string FilePath => Path.Combine(BaseDir, "SptAuthHost.json");
     public static string ServerLogPath => Path.Combine(BaseDir, "SptAuthHost-server.log");

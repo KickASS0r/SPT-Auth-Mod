@@ -7,11 +7,11 @@ Runs the SPT server on a Linux machine without a screen: as a service that start
 - Linux x86_64 with systemd, e.g. Ubuntu, Debian, Fedora, openSUSE or Arch.
 - The folder `SPT_Runtime` of an SPT installation. It already contains SPT's Linux server (`SPT.Server.Linux`).
 - ASP.NET Core Runtime 10 (10.0.16 or later) and ICU. If they are missing, the install script offers to get them.
-- The matching package: `SPT.Auth.Linux-<version>.zip` for SPT 5.0, ending in `-SPT4.1` for SPT 4.1 from 4.1.6.
+- The matching package: `SPT.Auth.Linux-<version>.zip` for SPT 5.0, ending in `-SPT4.1` for SPT 4.1 from 4.1.7.
 
 ## Installation
 
-Put the SPT folder in `/opt/spt`, as in the examples. The server then runs as its own user `sptauth`, and a hole in a mod affects only that user. `/home/<name>` works too, but the server then runs as `<name>` and shares its rights with everything that user owns, including the install script you later run as root.
+Put the SPT folder in `/opt/spt`, as in the examples. The server then runs as its own user `sptauth`, and a hole in a mod normally affects only that user. `/home/<name>` works too, but the server then runs as `<name>` and shares its rights with everything that user owns, including the install script you later run as root.
 
 1. Stop the server on Windows and copy `SPT_Runtime` to `/opt/spt/SPT_Runtime`. For a new installation unpack the archive from the [release page of SPT](https://github.com/SP-Tushonka/build/releases) into `/opt/spt` instead. If players should get your client mods through the mod sync, also copy `BepInEx` to `/opt/spt/BepInEx`. The game itself is not needed.
 2. Unpack the package into `/opt/spt`: `sudo unzip -o SPT.Auth.Linux-<version>.zip -d /opt/spt`
@@ -19,7 +19,7 @@ Put the SPT folder in `/opt/spt`, as in the examples. The server then runs as it
 
 If your system has no `sudo` or your user may not use it, sign in as root with `su -` and leave out `sudo` in all commands.
 
-Below `/home/<name>` the server runs as the user `<name>`, anywhere else the script creates the user `sptauth` for it. `SPT_Runtime` and `BepInEx` then belong to this user. The server sees nothing else of `/home`. It asks whether other computers may connect.
+Below `/home/<name>` the server runs as the user `<name>`, anywhere else the script creates the user `sptauth` for it. `SPT_Runtime` and `BepInEx` then belong to this user. The server normally sees nothing else of `/home`. It asks whether other computers may connect.
 
 With `--yes --open` it runs without questions, `--port 6970` sets the port, `--uninstall` removes service and command. SPT, profiles and backups stay.
 
@@ -58,7 +58,9 @@ Profiles, accounts, passwords and profile history are taken over. They replace t
 
 1. `sudo sptauth network open`, then `sudo sptauth restart`.
 2. Open the port (default TCP 6969) in the firewall of the machine, e.g. `sudo ufw allow 6969/tcp`, for a home connection also in the router, for a rented server in its control panel.
-3. Players enter the address of the server in the SPT AUTH launcher. Existing profiles need a code once: `sudo sptauth setupcode <name>`.
+3. Invite every new player: `sudo sptauth invite <address>:6969 <note>` prints one line of text that the player pastes into "Add server" in the SPT AUTH launcher (1.11.0 or later). Send it only to that player; it works once and for 72 hours. For an existing profile: `sudo sptauth invite <address>:6969 --profile <name>`.
+
+`sudo sptauth invites` lists the invitations, `revokeinvite <#number>` revokes one (put the number in quotes, e.g. `'#3'`). New installations require an invitation for every new profile. After an update registration stays open until you enter `sudo sptauth requireinvite on`.
 
 Keep the password protection on when the server can be reached from the internet.
 
@@ -66,6 +68,7 @@ Keep the password protection on when the server can be reached from the internet
 
 ## Good to know
 
+- **Security notices:** Lockouts after failed attempts, new accounts, reset passwords and sign-ins from new addresses appear as "Security notice" in `sudo sptauth logs`. `sudo sptauth security` lists the latest ones, `sudo sptauth authstatus` shows protection and registration.
 - **Protection not effective:** A single server mod that does not fit can make SPT switch off all mods, including the password protection. The service checks this at every start. If the protection is switched on but not active, it stops the server again. `sudo sptauth diagnose` names the reason.
 - **Crashes:** The server restarts after 5 seconds, at most three times in 10 minutes.
 - **Daily restart:** Players get a message 10 minutes and 1 minute before. On SPT 5.0 it waits up to 30 minutes for running raids.

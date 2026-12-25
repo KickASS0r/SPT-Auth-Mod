@@ -16,6 +16,47 @@ internal static class Http
         return ip is { IsIPv4MappedToIPv6: true } ? ip.MapToIPv4() : ip;
     }
 
+    // X-Original-For is left by the server after it applied X-Forwarded-For
+    private static readonly string[] ProxyHeaders = ["X-Forwarded-For", "X-Forwarded-Host", "X-Real-IP", "Forwarded", "X-Original-For", "Via"];
+
+    /// <summary>The request names no proxy. Behind a proxy on this machine everybody has its address.</summary>
+    public static bool IsDirect(HttpContext context) => !ProxyHeaders.Any(context.Request.Headers.ContainsKey);
+
+    /// <summary>The connection comes from this machine, from a proxy on it as well.</summary>
+    public static bool IsLocal(HttpContext context)
+    {
+        var ip = ClientIp(context);
+        var local = context.Connection.LocalIpAddress;
+        local = local is { IsIPv4MappedToIPv6: true } ? local.MapToIPv4() : local;
+        return ip is not null && (IPAddress.IsLoopback(ip) || ip.Equals(local));
+    }
+
+    /// <summary>
+    /// The address belongs to the caller, not to a proxy: there is none, or one the server trusts, whose X-Forwarded-For
+    /// SPT has put in place of the connection's address. The headers alone do not show that, a visitor can send them too.
+    /// A rest in X-Forwarded-For means one more proxy in between.
+    /// </summary>
+    public static bool IsCallersAddress(HttpContext context) => IsDirect(context)
+        || (context.Items[PeerKey] is IPAddress peer && !peer.Equals(ClientIp(context)) && !IsLocal(context)
+            && !context.Request.Headers.ContainsKey("X-Forwarded-For"));
+
+    private static readonly object PeerKey = new();
+
+    /// <summary>Keeps the address of the connection; call it before SPT applies X-Forwarded-For.</summary>
+    public static void RememberPeer(HttpContext context) => context.Items[PeerKey] = ClientIp(context);
+
+    /// <summary>
+    /// A program on the server machine itself, not a web page: browsers send "Origin" with every POST, and a page the
+    /// owner happens to visit must not count as the owner.
+    /// </summary>
+    public static bool IsOwnMachine(HttpContext context, IPAddress ip)
+    {
+        var local = context.Connection.LocalIpAddress;
+        local = local is { IsIPv4MappedToIPv6: true } ? local.MapToIPv4() : local;
+        return (IPAddress.IsLoopback(ip) || ip.Equals(local)) && IsDirect(context)
+            && !context.Request.Headers.ContainsKey("Origin") && !context.Request.Headers.ContainsKey("Sec-Fetch-Site");
+    }
+
     /// <summary>Address for counting attempts: an IPv6 host can pick any address of its /64 network, so the network counts.</summary>
     public static string RateKey(IPAddress ip)
     {

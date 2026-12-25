@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using SptAuth.Shared;
 using SptAuth.Sync;
 
 namespace SptAuth.Host;
@@ -176,6 +177,9 @@ public partial class MainWindow
         SyncIgnoreBox.Text = string.Join(Environment.NewLine, config.Ignore);
         var folders = SyncRules.SyncFolders(config.Paths);
         SyncInfo.Text = Text.F("syncInfo", GameRoot, string.Join(", ", folders));
+        var rejected = SyncRules.RejectedFolders(config.Paths);
+        SyncWarningBox.IsVisible = rejected.Count > 0;
+        SyncWarningText.Text = rejected.Count > 0 ? Text.F("syncRejected", ShortList(rejected), string.Join(", ", SyncRules.AllowedRoots)) : "";
         bool modThere = Directory.Exists(Path.Combine(ServerModsFolder, "SptAuth.Server"));
         bool gameThere = Directory.Exists(Path.Combine(GameRoot, "BepInEx"));
         SyncSaveButton.IsEnabled = modThere;
@@ -386,4 +390,8 @@ public partial class MainWindow
         }
         return (plan.Download.Count, plan.DownloadBytes, plan.Remove.Count);
     }
+
+    /// <summary>Free text of a file, made safe to show: one line, no control characters, not longer than the window.</summary>
+    private static string ShortList(List<string> entries) =>
+        string.Join(", ", entries.Take(8).Select(e => ConsoleChannel.Clean(e.Length > 60 ? e[..60] + "…" : e))) + (entries.Count > 8 ? " …" : "");
 }

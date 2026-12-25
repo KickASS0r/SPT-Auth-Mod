@@ -26,6 +26,9 @@ public sealed class Settings
     /// <summary>Starts the game once after the launcher was opened, after a short countdown that any click or key stops.</summary>
     public bool PlayOnOpen { get; set; }
 
+    /// <summary>Looks for a newer SPT AUTH on GitHub once after the start. Off by default: no contact without asking.</summary>
+    public bool CheckUpdates { get; set; }
+
     /// <summary>Крестик прячет лаунчер в трей вместо закрытия (сервер продолжает работать).</summary>
     /// Off on Linux: not every desktop has a tray, the window would be gone.
     public bool CloseToTray { get; set; } = OperatingSystem.IsWindows();

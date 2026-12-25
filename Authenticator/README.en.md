@@ -18,10 +18,13 @@ Server mod that gives SPT a real password sign-in. Without the password there is
   - Requests without a valid token are counted per IP (30).
 - **Existing profiles** get a one-time setup code when the server starts. The owner uses it to set the first password, so nobody can take over someone else's profile just by being first.
 - **Forgot password.** "Forgot password?" in the launcher creates a one-time setup code that only the server operator sees (`setup-codes.txt` and the server log). The player gets the code from the operator and sets a new password with it; all old sessions end. The old password keeps working until then, so a request by someone else locks nobody out. The answer is the same for every name, and requests are throttled per IP (3 per 15 minutes).
+- **Invitations** (from 1.11.0). New players create their profile with a one-time invitation from the operator, see "Invitations".
+- **Security notices** (from 1.11.0). SPT AUTH Host reports lockouts, new accounts, reset passwords and sign-ins from new addresses.
+- **SIC default account** (from 1.11.0). A starting password of the web console works on the server PC only, whatever the user is called.
 - **Dangerous actions** (remove profile, wipe, change password) also require the current password.
 
 ## Requirements
-- SPT server 5.0 (mod range `~5.0.0-0`, tested with `5.0.0`) or 4.1 from 4.1.6 (mod range `~4.1.6`, tested with `4.1.6-RELEASE` and Fika 2.4.2).
+- SPT server 5.0 (mod range `~5.0.0-0`, tested with `5.0.0`) or 4.1 from 4.1.7 (mod range `~4.1.7`, tested with `4.1.7-RELEASE` and Fika 2.4.2).
 - Since 1.7.0 the mod is part of the **SPT AUTH Host** package (`SPT.Auth.Host-<version>.zip` or `-SPT4.1.zip`) and has its version. There is no package of its own any more.
 
   No separate .NET install needed; the mod runs inside the server process.
@@ -45,6 +48,11 @@ The file is created on first start. SPT AUTH Host switches `Enabled` too (settin
 |---|---|---|
 | `Enabled` | `true` | `false` turns the mod off completely; the server behaves as without the mod. |
 | `AllowRegistration` | `true` | Allow creating new profiles from the launcher |
+| `RequireInvitation` | `true` | Since 1.11.0: new profiles only with an invitation. The server PC itself needs none. If an older `config.json` lacks the entry, registration stays open until you switch it (host, SIC or `requireinvite on`). |
+| `InvitationHours` | `72` | Since 1.11.0: validity of new invitations (1 to 720), can be changed when creating one |
+| `ProtectSicDefaultUser` | `true` | Since 1.11.0: no SIC user can sign in from another computer with a starting password (the shipped one and the one in `http.json`) until it is changed. So do not write your own password into `http.json` as well. `http.json` is not modified. Also applies with `Enabled: false`. |
+| `SecurityNotices.Enabled` | `true` | Since 1.11.0: security notices to SPT AUTH Host, on Linux to the service log. The audit log in the SIC keeps running either way. |
+| `SecurityNotices.NewAddress` | `true` | Since 1.11.0: also report when a player signs in from a new address. Changing IP addresses make this more frequent. |
 | `AllowPasswordReset` | `true` | Allow "forgot password" (the code goes to the operator) |
 | `BindSessionToIp` | `true` | Token only valid from the sign-in IP |
 | `SessionIdleMinutes` | `240` | Expiry without activity. An open launcher keeps the session alive up to `SessionMaxHours` |
@@ -80,12 +88,13 @@ The mod adds its own page to the server's SIC web console (link on the SIC start
   - *Force offline* (only shown while the player counts as online or in a raid): last resort when a player is certainly gone but stays online. After a warning all sessions end, and rollbacks and approved uploads are possible at once. A running raid and everything not saved yet is lost. Service tokens stay valid: a headless client that still runs counts as online again with its next request. Console: `forceoffline <profile>`.
   - *Block / Unblock*: a blocked account cannot sign in, redeem a code or request a password reset; its sessions end at once.
 - **Sessions:** profile, address, sign-in time, last request. Tokens are never shown.
+- **Invitations** (from 1.11.0): create, list and revoke them, and decide whether new players need one.
 - **Service tokens** (from 0.3.0): fixed tokens for clients without a player, e.g. a Fika headless client. Choose account, name and allowed IP addresses (1 to 8, required). The token is shown once and stored only as a hash. It has no time limit but is valid only from the listed addresses and only for game requests and WebSockets, never for the account API (sign-in, password, wipe, remove). Use it where the client expects its session id (`-token=`, cookie `PHPSESSID`). *Revoke* ends it at once; blocking the account revokes all its service tokens.
 - **Profile history** (from 0.5.0): the mod stores a copy whenever a profile file changes (only when the content is new, Brotli-compressed, about 8 KB instead of 60 KB). Pick the tab and a profile: list with time, reason (saved by the server, stored by hand, before a rollback), level, items and roubles. *Store a copy now* stores a copy at once. *Roll back* puts a copy back after confirmation: the mod first stores the current state (reason "before a rollback", so every rollback can be undone), writes the file and reloads the profile in the server. Blocked while the player is online or in a raid. Retention: the newest `KeepLast` copies plus the last copy of each day for `KeepDailyDays` days.
 - **Profile uploads** (from 1.10.0): see "Taking a profile along".
 - **Audit log:** the newest 150 events (sign-ins, failures, lockouts, admin actions with the SIC user). Passwords, codes and tokens never appear in it.
 
-The page is protected exactly as well as the SIC itself. By default the SIC lets visitors from the server machine in without a password (`http.json`: `webAuthenticationConfig.requireCredentialsOnLocalhost: false`); other machines need an SIC sign-in with administrator rights. Change the SIC default account before any access from outside.
+The page is protected exactly as well as the SIC itself. By default the SIC lets visitors from the server machine in without a password (`http.json`: `webAuthenticationConfig.requireCredentialsOnLocalhost: false`); other machines need an SIC sign-in with administrator rights. Change the SIC default account before any access from outside. From 1.11.0 the mod accepts this account with its starting password on the server PC only; open the SIC there and change the password, then the setting in `http.json` applies again without a restart.
 
 With SPT AUTH Host or the server mod `SptAuth.Server` 1.3.0 or later, the profile history is also available as console commands: `history <profile> [all]`, `snapshot <profile|all>`, `rollback <profile> <copy>`.
 
@@ -93,7 +102,21 @@ From 0.6.0 the account actions of the SIC page are console commands too: `accoun
 
 From 0.7.0 service tokens on the console: `servicetoken <profile> <ip[,ip]> [name] [--json]` (new token, reply line starts with `@secret`, never in the server log; an older token of the same profile with the same name is revoked), `servicetokens [--json]` (list without the token value), `revoketokens <profile>`. SPT AUTH Host 1.3.0 uses them to set up Fika headless clients with one click (token for 127.0.0.1 only, name "SPT AUTH Host", written straight into `HeadlessConfig.json`).
 
+From 1.11.0 invitations and notices: `invite <address> [--profile <profile>] [--hours N] [--nopin] [note]` (reply line starts with `@secret`, never in the log), `invites`, `revokeinvite <#number>`, `requireinvite <on|off>`, `security [--since <number>]` (security notices from the audit log), `authstatus` (protection, registration, state of the SIC account). `invite`, `invites`, `security` and `authstatus` accept `--json`.
+
 Texts: English, German when the server runs in German.
+
+## Invitations (from 1.11.0)
+An invitation is one line of text that starts with `SPTAUTH1:`. It holds the server name, the address, the fingerprint of the server certificate, a one-time code and the expiry date. The player pastes it into "Add server" in the SPT AUTH launcher (1.11.0 or later) and then has to neither type the address nor compare the certificate.
+
+- **Create one:** in SPT AUTH Host under "Players", "Invite…", in the SIC on the tab "Invitations", or with `invite`. Enter the address the player uses to reach your server, for example the one in the VPN.
+- **Existing profile:** `invite <address> --profile <profile>` wraps a new setup code in an invitation. The player sets the password with it; an older setup code stops working. Such an invitation is not in the list and cannot be revoked with `revokeinvite`; a new setup code replaces it.
+- **Who needs one:** new installations require an invitation for every new profile. After an update from an older version registration stays open until you switch it. Existing players sign in as before.
+- **Send it directly:** whoever has the text can redeem the invitation. Send it only to the player, not to a public channel. It is shown once and not stored.
+- **Your own reverse proxy with its own certificate:** create the invitation without the fingerprint (untick the box in the host or use `--nopin`), otherwise the launcher aborts.
+- **Proxy or TCP tunnel** (for example playit or ngrok): if such a program on the server PC passes connections on without a header like `X-Forwarded-For`, every visitor looks like the server PC itself. The invitation rule then has no effect, and neither has any other rule for the server PC. The SIC is then open without a password as well: first set your own password there, then set `requireCredentialsOnLocalhost` to `true` in `http.json`. Both are needed, because the starting password keeps working for such visitors. Use a VPN such as WireGuard instead, or set `AllowRegistration` to `false` and bring new players in with `importprofile`.
+- **Older launchers** can sign in to a server that requires invitations but cannot create a new profile.
+- **Going back to 1.10.3 or older:** those versions do not know the invitation rule, so registration is open again.
 
 ## Taking a profile along (from 1.10.0)
 Players download their profile in the SPT AUTH launcher, play on their own server and upload it again. This only works for their own, signed-in profile.
@@ -154,7 +177,7 @@ MIT, see `LICENSE-SPT-AUTH.txt` in the SPT folder. Bundled libraries (Microsoft.
 ## Limits
 - The connection to the server uses HTTPS, but the game does not verify the certificate. Someone who can read traffic on the same network could capture a token. For access over the internet, put a VPN such as WireGuard in front and do not expose the port directly.
 - Several players behind the same IP share the per-IP throttling.
-- The server's SIC web console has its own sign-in; the mod does not change it. Change the default `spt`/`spt` account before any access from outside.
+- The server's SIC web console has its own sign-in. The mod only restricts starting passwords to the server PC (`ProtectSicDefaultUser`). If sign-in is switched off altogether in `http.json`, it only warns. It cannot detect a weak password you chose yourself.
 
 ## Launcher API (`/authenticator/v1`, JSON)
 | Method and path | Body | Response |
@@ -162,7 +185,7 @@ MIT, see `LICENSE-SPT-AUTH.txt` in the SPT folder. Bundled libraries (Microsoft.
 | `POST /login` | `{username, password}` | `{ok, token, username, profileId, idleMinutes, maxHours}` |
 | `POST /setup` | `{username, setupCode, newPassword}` | same as login; for an existing password (reset) all other sessions end |
 | `POST /forgot` | `{username}` | always `{ok}`; code only for the operator |
-| `POST /register` | `{username, password, edition}` | same as login |
+| `POST /register` | `{username, password, edition, invitation}` | same as login; `invitation` is the code from the invitation. Errors `invitation_required` (code missing) and `invitation_invalid` (wrong, expired, used or revoked) |
 | `GET /session` | – | session data or 401 |
 | `POST /presence` | `{open}` | launcher is open (every 30 s, shown as "online") or closes (the game of this session then counts as closed too) |
 | `GET /profile` | – | your own profile file; 403 `transfer_disabled` when the function is off |

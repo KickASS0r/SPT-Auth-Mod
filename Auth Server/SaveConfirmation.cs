@@ -22,9 +22,9 @@ public sealed record Metadata : IModMetadata
 #endif
     public string Name {get;init;}="SptAuthServer";
     public string Author {get;init;}="KickASS0r";
-    public SemanticVersioning.Version Version {get;init;}=new("1.10.3",false);
+    public SemanticVersioning.Version Version {get;init;}=new("1.12.0",false);
 #if SPT41
-    public SemanticVersioning.Range SptVersion {get;init;}=new("~4.1.6",false);
+    public SemanticVersioning.Range SptVersion {get;init;}=new("~4.1.7",false);
 #else
     public SemanticVersioning.Range SptVersion {get;init;}=new("~5.0.0-0",false);
 #endif

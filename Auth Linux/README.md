@@ -7,11 +7,11 @@ Betreibt den SPT-Server auf einem Linux-Rechner ohne Bildschirm: als Dienst, der
 - Linux x86_64 mit systemd, z. B. Ubuntu, Debian, Fedora, openSUSE oder Arch.
 - Der Ordner `SPT_Runtime` einer SPT-Installation. Er enthält den Linux-Server von SPT schon (`SPT.Server.Linux`).
 - ASP.NET Core Runtime 10 (mindestens 10.0.16) und ICU. Fehlen sie, bietet das Installationsskript an, sie zu holen.
-- Das passende Paket: `SPT.Auth.Linux-<Version>.zip` für SPT 5.0, mit der Endung `-SPT4.1` für SPT 4.1 ab 4.1.6.
+- Das passende Paket: `SPT.Auth.Linux-<Version>.zip` für SPT 5.0, mit der Endung `-SPT4.1` für SPT 4.1 ab 4.1.7.
 
 ## Installation
 
-Leg den SPT-Ordner nach `/opt/spt`, wie in den Beispielen. Dort läuft der Server als eigener Benutzer `sptauth`, und eine Lücke in einem Mod betrifft nur ihn. Unter `/home/<Name>` geht es auch, der Server läuft dann aber als `<Name>` und teilt sich die Rechte mit allem, was diesem Benutzer gehört, auch mit dem Installationsskript, das du später als root startest.
+Leg den SPT-Ordner nach `/opt/spt`, wie in den Beispielen. Dort läuft der Server als eigener Benutzer `sptauth`, und eine Lücke in einem Mod betrifft im Normalfall nur ihn. Unter `/home/<Name>` geht es auch, der Server läuft dann aber als `<Name>` und teilt sich die Rechte mit allem, was diesem Benutzer gehört, auch mit dem Installationsskript, das du später als root startest.
 
 1. Den Server unter Windows beenden und `SPT_Runtime` nach `/opt/spt/SPT_Runtime` kopieren. Für eine neue Installation stattdessen das Archiv von der [Release-Seite von SPT](https://github.com/SP-Tushonka/build/releases) nach `/opt/spt` entpacken. Sollen Mitspieler deine Client-Mods über den Mod-Abgleich bekommen, kopiere auch `BepInEx` nach `/opt/spt/BepInEx`. Das Spiel selbst wird nicht gebraucht.
 2. Das Paket nach `/opt/spt` entpacken: `sudo unzip -o SPT.Auth.Linux-<Version>.zip -d /opt/spt`
@@ -19,7 +19,7 @@ Leg den SPT-Ordner nach `/opt/spt`, wie in den Beispielen. Dort läuft der Serve
 
 Kennt dein System `sudo` nicht oder darf dein Benutzer es nicht verwenden, melde dich mit `su -` als root an und lass `sudo` in allen Befehlen weg.
 
-Unter `/home/<Name>` läuft der Server als Benutzer `<Name>`, an jedem anderen Ort legt das Skript dafür den Benutzer `sptauth` an. `SPT_Runtime` und `BepInEx` gehören danach diesem Benutzer. Vom übrigen Inhalt von `/home` sieht der Server nichts. Es fragt, ob andere Rechner zugreifen dürfen.
+Unter `/home/<Name>` läuft der Server als Benutzer `<Name>`, an jedem anderen Ort legt das Skript dafür den Benutzer `sptauth` an. `SPT_Runtime` und `BepInEx` gehören danach diesem Benutzer. Vom übrigen Inhalt von `/home` sieht der Server im Normalfall nichts. Es fragt, ob andere Rechner zugreifen dürfen.
 
 Mit `--yes --open` läuft es ohne Fragen, `--port 6970` setzt den Port, `--uninstall` entfernt Dienst und Befehl. SPT, Profile und Sicherungen bleiben dabei erhalten.
 
@@ -58,7 +58,9 @@ Eine Profildatei übernimmst du selbst mit `sudo sptauth importprofile /opt/spt/
 
 1. `sudo sptauth network open`, dann `sudo sptauth restart`.
 2. Den Port (Standard TCP 6969) in der Firewall des Rechners öffnen, z. B. `sudo ufw allow 6969/tcp`, bei einem Heimanschluss auch im Router, bei einem gemieteten Server in dessen Verwaltung.
-3. Die Spieler tragen die Adresse des Servers im Launcher SPT AUTH ein. Vorhandene Profile brauchen einmalig einen Code: `sudo sptauth setupcode <Name>`.
+3. Jeden neuen Spieler einladen: `sudo sptauth invite <Adresse>:6969 <Notiz>` gibt eine Zeile Text aus, die der Spieler im Launcher SPT AUTH (ab 1.11.0) unter „Server hinzufügen“ einfügt. Schick sie nur ihm direkt, sie gilt einmal und 72 Stunden. Für ein vorhandenes Profil: `sudo sptauth invite <Adresse>:6969 --profile <Name>`.
+
+`sudo sptauth invites` zeigt die Einladungen, `revokeinvite <#nummer>` widerruft eine (die Nummer in Anführungszeichen setzen, z. B. `'#3'`). Neue Installationen verlangen für jedes neue Profil eine Einladung. Nach einem Update bleibt die Registrierung offen, bis du `sudo sptauth requireinvite on` eingibst.
 
 Lass den Passwortschutz an, wenn der Server aus dem Internet erreichbar ist.
 
@@ -66,6 +68,7 @@ Lass den Passwortschutz an, wenn der Server aus dem Internet erreichbar ist.
 
 ## Gut zu wissen
 
+- **Sicherheitsmeldungen:** Sperren nach Fehlversuchen, neue Konten, zurückgesetzte Passwörter und Anmeldungen von neuen Adressen stehen als „Security notice“ in `sudo sptauth logs`. `sudo sptauth security` listet die letzten auf, `sudo sptauth authstatus` zeigt Schutz und Registrierung.
 - **Schutz nicht wirksam:** Ein einziger unpassender Server-Mod kann dazu führen, dass SPT alle Mods abschaltet, auch den Passwortschutz. Der Dienst prüft das bei jedem Start. Ist der Schutz eingeschaltet, aber nicht aktiv, beendet er den Server wieder. `sudo sptauth diagnose` nennt den Grund.
 - **Abstürze:** Der Server startet nach 5 Sekunden neu, höchstens dreimal in 10 Minuten.
 - **Täglicher Neustart:** Spieler bekommen 10 Minuten und 1 Minute vorher eine Nachricht. Unter SPT 5.0 wartet er bis zu 30 Minuten auf laufende Raids.

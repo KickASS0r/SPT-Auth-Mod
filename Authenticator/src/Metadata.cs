@@ -10,9 +10,9 @@ public sealed record Metadata : IModMetadata, IModBlazorMetadata
     public string ModGuid { get; init; } = "com.kickass0r.authenticator";
     public string Name { get; init; } = "Authenticator";
     public string Author { get; init; } = "KickASS0r";
-    public SemanticVersioning.Version Version { get; init; } = new("1.10.3", false);
+    public SemanticVersioning.Version Version { get; init; } = new("1.12.0", false);
 #if SPT41
-    public SemanticVersioning.Range SptVersion { get; init; } = new("~4.1.6", false);
+    public SemanticVersioning.Range SptVersion { get; init; } = new("~4.1.7", false);
 #else
     // the server reports a prerelease version (5.0.0-BLEEDINGEDGEMODS), which ~5.0.0 would not match
     public SemanticVersioning.Range SptVersion { get; init; } = new("~5.0.0-0", false);

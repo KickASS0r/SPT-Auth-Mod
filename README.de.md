@@ -2,7 +2,7 @@
 
 English version: [README.md](README.md)
 
-**Passwort-Anmeldung für deinen SPT-Server, eine Steuerzentrale für den Betreiber und ein Launcher für alle Mitspieler.** Für SPT 5.0 und SPT 4.1 (ab 4.1.6) unter Windows x64, läuft mit Fika. Server und Launcher gibt es auch für Linux.
+**Passwort-Anmeldung für deinen SPT-Server, eine Steuerzentrale für den Betreiber und ein Launcher für alle Mitspieler.** Für SPT 5.0 und SPT 4.1 (ab 4.1.7) unter Windows x64, läuft mit Fika. Server und Launcher gibt es auch für Linux.
 
 SPT kennt von Haus aus keine Passwörter: Wer deinen Server erreicht, kann jedes Profil öffnen. SPT AUTH schließt diese Lücke und nimmt dir die tägliche Arbeit rund um einen gemeinsamen Server ab.
 
@@ -12,16 +12,18 @@ SPT kennt von Haus aus keine Passwörter: Wer deinen Server erreicht, kann jedes
 
 | Du ... | Paket | The Forge | Download |
 |---|---|---|---|
-| betreibst den Server | **SPT AUTH Host** | [Mod-Seite](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.10.3/SPT.Auth.Host-1.10.3.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.10.3/SPT.Auth.Host-1.10.3-SPT4.1.zip) |
-| betreibst ihn unter Linux | **SPT AUTH für Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.10.3/SPT.Auth.Linux-1.10.3.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.10.3/SPT.Auth.Linux-1.10.3-SPT4.1.zip) |
-| spielst darauf | **SPT AUTH Launcher** | [Mod-Seite](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.3/SPT.Auth.Launcher-1.10.3.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.3/SPT.Auth.Launcher-1.10.3-SPT4.1.zip) |
-| spielst darauf unter Linux | **SPT AUTH Launcher für Linux** (experimentell) | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.3/SPT.Auth.Launcher-Linux-1.10.3.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.10.3/SPT.Auth.Launcher-Linux-1.10.3-SPT4.1.zip) |
+| betreibst den Server | **SPT AUTH Host** | [Mod-Seite](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.12.0/SPT.Auth.Host-1.12.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.12.0/SPT.Auth.Host-1.12.0-SPT4.1.zip) |
+| betreibst ihn unter Linux | **SPT AUTH für Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.12.0/SPT.Auth.Linux-1.12.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.12.0/SPT.Auth.Linux-1.12.0-SPT4.1.zip) |
+| spielst darauf | **SPT AUTH Launcher** | [Mod-Seite](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.12.0/SPT.Auth.Launcher-1.12.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.12.0/SPT.Auth.Launcher-1.12.0-SPT4.1.zip) |
+| spielst darauf unter Linux | **SPT AUTH Launcher für Linux** (experimentell) | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.12.0/SPT.Auth.Launcher-Linux-1.12.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.12.0/SPT.Auth.Launcher-Linux-1.12.0-SPT4.1.zip) |
 
 Beides auf einem PC? Dann nimm beide Pakete. Achte auf deine SPT-Version: Ein Server-Mod für die falsche Version führt dazu, dass SPT alle Server-Mods abschaltet. Host und Launcher sollten dieselbe Version haben. Weitere Versionen: [Releases](https://github.com/KickASS0r/SPT-Auth-Mod/releases).
 
 ## Funktionen
 
 - **Passwortschutz:** Konten mit gehashten Passwörtern, einmalige Einrichtungscodes, Sitzungstoken statt Profil-ID, Sperre nach Fehlversuchen. Freiwillig, der Host fragt beim ersten Start.
+- **Einladungen:** Eine Zeile Text bringt einen neuen Spieler auf deinen Server, mit Adresse, Zertifikat und einmaligem Code. Ohne Einladung kann bei neuen Installationen niemand ein Profil anlegen.
+- **Sicherheitsmeldungen:** Der Host meldet Sperren, neue Konten, zurückgesetzte Passwörter und Anmeldungen von neuen Adressen. Das Startpasswort der Web-Konsole gilt nur auf dem Server-PC.
 - **Server steuern:** Live-Konsole mit Befehlen, Start, Beenden und Neustart mit Speichern, Spieler-Ansicht, täglicher Neustart, Leistungsmonitor.
 - **Mod-Abgleich:** Mitspieler bekommen die Client-Mods des Servers vor dem Spielstart, mit Dateiliste, Fortschritt und SHA-256-Prüfung.
 - **Profil mitnehmen:** Spieler laden ihr Profil herunter, spielen auf dem eigenen Server weiter und laden es wieder hoch. Der Serverbesitzer gibt Uploads frei und kann die Funktion ausschalten.
@@ -29,6 +31,7 @@ Beides auf einem PC? Dann nimm beide Pakete. Achte auf deine SPT-Version: Ein Se
 - **Sicherheitsnetz:** Profilverlauf mit Zurücksetzen, Komplettsicherungen mit Wiederherstellen, Mod-Diagnose.
 - **Fika-Headless-Clients:** anlegen, einrichten, starten und überwachen.
 - **Status-Tools:** Tools wie Fika Hub dürfen auf dem Server-PC Spieler, Raids und Fika-Version ohne Anmeldung lesen, sonst nichts.
+- **Updates:** Host und Launcher (Windows) installieren neue Versionen auf Wunsch selbst. Heruntergeladen wird erst nach deiner Bestätigung, angenommen werden nur Pakete mit der Signatur von SPT AUTH, und die bisherigen Dateien bleiben als Sicherung liegen.
 - **Linux-Server:** läuft als Systemdienst ohne Bildschirm, mit dem Befehl `sptauth` für Konsole, Sicherungen, täglichen Neustart und den Umzug von Windows.
 - **Linux-Launcher (experimentell):** startet das Spiel über `umu-run` (Proton) und übernimmt Prefix, Proton und Startoptionen aus dem SPT-Launcher. Probleme bitte als Issue melden.
 - **Sprachen:** Englisch, Deutsch, Russisch und Chinesisch.
@@ -37,9 +40,9 @@ Beides auf einem PC? Dann nimm beide Pakete. Achte auf deine SPT-Version: Ein Se
 
 1. **Betreiber:** Server beenden, Host-ZIP in den SPT-Ordner entpacken (der Ordner mit `SPT_Runtime`) und `SPT_Runtime\SPT.Auth.Host.exe` starten.
    Unter Linux nimm stattdessen das Linux-Paket und folge seiner [Anleitung](Auth%20Linux/README.md).
-2. **Mitspieler:** Launcher-ZIP in den SPT-Ordner entpacken, `SPT_Runtime\SPT.Auth.Launcher.exe` starten und die Serveradresse hinzufügen.
+2. **Mitspieler:** Launcher-ZIP in den SPT-Ordner entpacken, `SPT_Runtime\SPT.Auth.Launcher.exe` starten und unter „Server hinzufügen“ die Einladung des Betreibers einfügen (oder die Serveradresse eintragen).
    Unter Linux nimm den Linux-Launcher, starte `SPT_Runtime/SPT.Auth.Launcher.Linux` und folge seiner [Anleitung](Auth%20Launcher/README-release-linux.txt).
-3. Mit Passwortschutz meldet sich jeder beim ersten Mal mit dem Einrichtungscode des Betreibers an. Der offizielle SPT-Launcher kann sich an so einem Server nicht anmelden.
+3. Mit Passwortschutz lädst du neue Spieler im Host unter „Spieler“ ein. Besitzer vorhandener Profile melden sich beim ersten Mal mit einem Einrichtungscode an. Der offizielle SPT-Launcher kann sich an so einem Server nicht anmelden.
 
 Einstellungen, Netzwerkzugriffe und Deinstallation stehen in der Anleitung des jeweiligen Teils:
 
@@ -108,7 +111,7 @@ Alle Ansichten:
 - Windows x64 und die .NET 10 x64 Runtime.
 - Für das Linux-Paket des Servers: Linux x86_64 mit systemd. Headless-Clients brauchen weiter Windows.
 - Für den Linux-Launcher: Linux x86_64 mit grafischer Oberfläche und umu-launcher. .NET ist enthalten.
-- SPT 5.0 oder SPT 4.1 ab 4.1.6, das Spiel einmal mit dem offiziellen SPT-Launcher vorbereitet.
+- SPT 5.0 oder SPT 4.1 ab 4.1.7, das Spiel einmal mit dem offiziellen SPT-Launcher vorbereitet.
 
 ## Bauen
 

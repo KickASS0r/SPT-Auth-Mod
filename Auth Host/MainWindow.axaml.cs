@@ -101,6 +101,7 @@ public partial class MainWindow : Window
         Opened += (_, _) =>
         {
             WatchShowRequests();
+            ReportUpdate();
             CheckSetup();
             RecoverRestore();
             _ = AfterOpen();
@@ -131,7 +132,7 @@ public partial class MainWindow : Window
             if (e.Key == Key.Escape && ModalBackdrop.IsVisible)
             {
                 if (ConfirmPanel.IsVisible) Answer(false);
-                else if (SecretPanel.IsVisible) CloseDialog();
+                else if (SecretPanel.IsVisible || InvitePanel.IsVisible) CloseDialog();
                 else HideModal();
                 e.Handled = true;
             }
@@ -161,7 +162,7 @@ public partial class MainWindow : Window
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
         // a restore in the middle of its swap must end first, a backup is only a file that is deleted again
-        if (_restoring) { e.Cancel = true; return; }
+        if (_restoring || _updating) { e.Cancel = true; return; }
         if (_closeAllowed || !_server.Running)
         {
             if (_backupRun is not { } run) return;
@@ -302,9 +303,10 @@ public partial class MainWindow : Window
     {
         var exe = _settings.ServerExePath;
         UpdateHeadlessButton();
-        if (!File.Exists(exe)) Notice(Text.F("errNoServer", exe));
+        if (_server.Running && _runNotice != null) Notice(_runNotice);
+        else if (!File.Exists(exe)) Notice(Text.F("errNoServer", exe));
         else if (!ServerProcess.HasConsoleMod(exe)) Notice(Text.T("noMod"));
-        else Notice(null);
+        else Notice(_server.Running ? null : OldServerWarning());
         if (_state is State.Stopped or State.Foreign or State.Crashed)
         {
             _foreignPid = File.Exists(exe) ? ServerProcess.FindForeign(exe, _server.ProcessId) : null;
@@ -322,6 +324,11 @@ public partial class MainWindow : Window
     private void StartServer()
     {
         if (_server.Running || _busy) return;
+        if (Services.SelfUpdate.Unfinished(RuntimeFolder))
+        {
+            HostLine(Text.F("updUnfinished", Path.Combine(GameRoot, Services.SelfUpdate.Folder, "backup")), LineKind.Error);
+            return;
+        }
         CheckSetup();
         if (_state == State.Foreign)
         {
@@ -333,6 +340,7 @@ public partial class MainWindow : Window
             _userStop = _modsOff = _startFailed = false;
             _server.Start(_settings.ServerExePath);
             HostLine("SPT AUTH Host: " + _settings.ServerExePath, LineKind.Host);
+            BeginRun();
             // without the console mod nothing reports "ready": count the server as running at once
             SetState(ServerProcess.HasConsoleMod(_settings.ServerExePath) ? State.Starting : State.Running);
         }
@@ -437,6 +445,7 @@ public partial class MainWindow : Window
     private void SetState(State state)
     {
         _state = state;
+        if (state != State.Running) ForgetAccess();
         var (text, colour) = state switch
         {
             State.Starting => (Text.T("stStarting"), "#C69026"),
@@ -458,7 +467,7 @@ public partial class MainWindow : Window
         SicButton.IsEnabled = state is State.Running or State.Foreign;
         SendButton.IsEnabled = CommandBox.IsEnabled = running && !_modsOff && (state is State.Starting or State.Running);
         PlayersButton.IsEnabled = running && state == State.Running && !_modsOff;
-        if (!PlayersButton.IsEnabled && PlayersPanel.IsVisible && !ConfirmPanel.IsVisible) HideModal();
+        if (!PlayersButton.IsEnabled && (PlayersPanel.IsVisible && !ConfirmPanel.IsVisible || InvitePanel.IsVisible)) HideModal();
         UpdateTray(text);
         Tick();
     }
@@ -469,6 +478,8 @@ public partial class MainWindow : Window
         PollPlayers();
         _headlessDetail = _server.Running ? HeadlessTick() : "";
         UpdateDetail();
+        _ = CheckNotReady();
+        _ = CheckProtection();
         if (_server.Running) CheckSchedule();
         else
         {
@@ -639,9 +650,11 @@ public partial class MainWindow : Window
         if (ready && _state == State.Starting)
         {
             SetState(State.Running);
+            ClearNotReady();
             if (_server.OutdatedMod) Dispatcher.UIThread.Post(() => HostLine(Text.T("oldServerMod"), LineKind.Warning));
             _ = CheckServerMods();
             _ = StartHeadlessWithServer();
+            _ = CatchUpNotices();
         }
         // after this method: both write to the console themselves
         if (off) Dispatcher.UIThread.Post(() => _ = CheckAllModsOff());
@@ -687,12 +700,12 @@ public partial class MainWindow : Window
 
     // ---------- modal ----------
 
-    private Control[] Panels => [ConfirmPanel, SecretPanel, ModsPanel, SettingsPanel, PlayersPanel, HeadlessPanel, SyncPanel, BackupPanel];
+    private Control[] Panels => [ConfirmPanel, SecretPanel, InvitePanel, ModsPanel, SettingsPanel, PlayersPanel, HeadlessPanel, SyncPanel, BackupPanel];
 
     /// <summary>The panel under a dialog (confirmation, secret); it comes back when the dialog closes.</summary>
     private Control? _underDialog;
 
-    private bool DialogOpen => ConfirmPanel.IsVisible || SecretPanel.IsVisible;
+    private bool DialogOpen => ConfirmPanel.IsVisible || SecretPanel.IsVisible || InvitePanel.IsVisible;
 
     private void ShowPanel(Control panel)
     {
@@ -764,9 +777,9 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Desktop message (crash, restart, update), when switched on.</summary>
-    private void Notify(string title, string text, bool problem)
+    private void Notify(string title, string text, bool problem, Action? open = null)
     {
-        if (_settings.Notifications) Toast.Show(title, text, problem, ShowFromTray);
+        if (_settings.Notifications) Toast.Show(title, text, problem, open ?? ShowFromTray);
     }
 
     private void ShowSettings()

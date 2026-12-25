@@ -38,7 +38,8 @@ if ($Linux) {
     # self-contained: players do not have to install .NET
     dotnet publish $project -c Release -r linux-x64 --self-contained true -o $destination
 } else {
-    dotnet publish $project -c Release -o $destination
+    # "false" on the command line wins over an environment variable left from a test
+    dotnet publish $project -c Release -p:SptAuthUpdateTest=false -o $destination
 }
 
 if ($LASTEXITCODE) {

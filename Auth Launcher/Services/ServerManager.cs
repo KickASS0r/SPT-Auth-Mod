@@ -105,6 +105,8 @@ public sealed partial class ServerManager
     private void Start(string serverExe, IProgress<string> progress)
     {
         Release();
+        if (SelfUpdate.Unfinished(Path.GetDirectoryName(serverExe)!))
+            throw new IOException(Loc.Message("An SPT AUTH update is not finished, the server does not start. Close SPT AUTH and open it again. The previous files are in SptAuth-update\\backup. If that does not help: close SPT AUTH, copy the contents of its newest subfolder over the game folder and only then delete SptAuth-update\\journal.json."));
         LinuxGame.MakeExecutable(serverExe);
         lock (_tail) _tail.Clear();
         _log = new StreamWriter(Settings.ServerLogPath, append: false, Encoding.UTF8) { AutoFlush = true };

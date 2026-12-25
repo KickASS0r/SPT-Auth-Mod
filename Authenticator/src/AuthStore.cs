@@ -95,6 +95,15 @@ public sealed class AuthStore
                     allowed_ips TEXT NOT NULL,
                     created_utc TEXT NOT NULL,
                     last_used_utc TEXT NULL);
+                CREATE TABLE IF NOT EXISTS invitations(
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code_hash TEXT NOT NULL UNIQUE,
+                    note TEXT NULL,
+                    created_utc TEXT NOT NULL,
+                    expires_utc TEXT NOT NULL,
+                    used_utc TEXT NULL,
+                    profile_id TEXT NULL,
+                    revoked_utc TEXT NULL);
                 CREATE INDEX IF NOT EXISTS ix_sessions_profile ON sessions(profile_id);
                 CREATE INDEX IF NOT EXISTS ix_codes_profile ON setup_codes(profile_id);
                 CREATE INDEX IF NOT EXISTS ix_audit_profile ON audit(profile_id, event);
@@ -201,14 +210,15 @@ public sealed class AuthStore
         }
     }
 
-    /// <summary>Addresses this account has signed in from successfully.</summary>
+    /// <summary>Addresses this account has signed in from successfully since its password was last changed: who used the old one is a stranger now.</summary>
     public List<string> SignInAddresses(string profileId)
     {
         lock (_lock)
         {
             using var cmd = Command(Db, """
                 SELECT DISTINCT ip FROM audit WHERE profile_id = $id AND ip IS NOT NULL
-                    AND event IN ('login', 'register', 'password_setup', 'password_reset')
+                    AND event IN ('login', 'register', 'password_setup', 'password_reset', 'password_changed')
+                    AND id >= COALESCE((SELECT MAX(id) FROM audit WHERE profile_id = $id AND event IN ('password_reset', 'password_changed')), 0)
                 """, ("$id", profileId));
             using var reader = cmd.ExecuteReader();
             var result = new List<string>();
@@ -409,15 +419,117 @@ public sealed class AuthStore
         }
     }
 
-    // ---------- audit ----------
+    // ---------- invitations ----------
 
-    public void Audit(string eventName, string? profileId, string? username, string? ip, string? detail = null)
+    public long AddInvitation(string codeHash, string? note, DateTime expiresUtc)
     {
         lock (_lock)
         {
-            Execute(Db, "INSERT INTO audit(time_utc, event, profile_id, username, ip, detail) VALUES($t, $e, $id, $u, $ip, $d)",
+            using var cmd = Command(Db, "INSERT INTO invitations(code_hash, note, created_utc, expires_utc) VALUES($h, $n, $now, $exp) RETURNING id",
+                ("$h", codeHash), ("$n", (object?)note ?? DBNull.Value), ("$now", Now()), ("$exp", Format(expiresUtc)));
+            return (long)cmd.ExecuteScalar()!;
+        }
+    }
+
+    /// <summary>Newest first.</summary>
+    public List<StoredInvitation> GetInvitations(int limit)
+    {
+        lock (_lock)
+        {
+            using var cmd = Command(Db, "SELECT id, note, created_utc, expires_utc, used_utc, profile_id, revoked_utc FROM invitations ORDER BY id DESC LIMIT $n", ("$n", limit));
+            using var reader = cmd.ExecuteReader();
+            var result = new List<StoredInvitation>();
+            while (reader.Read())
+            {
+                result.Add(new StoredInvitation(reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetString(1), Parse(reader.GetString(2)), Parse(reader.GetString(3)),
+                    reader.IsDBNull(4) ? null : Parse(reader.GetString(4)), reader.IsDBNull(5) ? null : reader.GetString(5), reader.IsDBNull(6) ? null : Parse(reader.GetString(6))));
+            }
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Takes an open invitation in one step, so of two requests with the same code only one gets it. Null when it is
+    /// unknown, expired, used or revoked. Times are stored in one fixed format, so they compare as text.
+    /// </summary>
+    public long? ReserveInvitation(string codeHash)
+    {
+        lock (_lock)
+        {
+            using var cmd = Command(Db, """
+                UPDATE invitations SET used_utc = $now
+                WHERE code_hash = $h AND used_utc IS NULL AND revoked_utc IS NULL AND expires_utc > $now RETURNING id
+                """, ("$h", codeHash), ("$now", Now()));
+            return cmd.ExecuteScalar() as long?;
+        }
+    }
+
+    /// <summary>The registration failed: the invitation works again (unless it was revoked meanwhile).</summary>
+    public void ReleaseInvitation(long id)
+    {
+        lock (_lock)
+        {
+            Execute(Db, "UPDATE invitations SET used_utc = NULL WHERE id = $id AND profile_id IS NULL", ("$id", id));
+        }
+    }
+
+    public void SetInvitationProfile(long id, string profileId)
+    {
+        lock (_lock)
+        {
+            Execute(Db, "UPDATE invitations SET profile_id = $p WHERE id = $id", ("$p", profileId), ("$id", id));
+        }
+    }
+
+    public bool RevokeInvitation(long id)
+    {
+        lock (_lock)
+        {
+            using var cmd = Command(Db, "UPDATE invitations SET revoked_utc = $now WHERE id = $id AND profile_id IS NULL AND revoked_utc IS NULL", ("$now", Now()), ("$id", id));
+            return cmd.ExecuteNonQuery() == 1;
+        }
+    }
+
+    // ---------- audit ----------
+
+    /// <summary>The number of the new entry.</summary>
+    public long Audit(string eventName, string? profileId, string? username, string? ip, string? detail = null)
+    {
+        lock (_lock)
+        {
+            using var cmd = Command(Db, "INSERT INTO audit(time_utc, event, profile_id, username, ip, detail) VALUES($t, $e, $id, $u, $ip, $d) RETURNING id",
                 ("$t", Now()), ("$e", eventName), ("$id", (object?)profileId ?? DBNull.Value), ("$u", (object?)username ?? DBNull.Value),
                 ("$ip", (object?)ip ?? DBNull.Value), ("$d", (object?)detail ?? DBNull.Value));
+            return (long)cmd.ExecuteScalar()!;
+        }
+    }
+
+    public long LastAuditId()
+    {
+        lock (_lock)
+        {
+            using var cmd = Command(Db, "SELECT COALESCE(MAX(id), 0) FROM audit");
+            return (long)cmd.ExecuteScalar()!;
+        }
+    }
+
+    /// <summary>The newest entries of these kinds, oldest first. A name without an account is left out, and so are password resets for one: anybody can cause those.</summary>
+    public List<SecurityNotice> GetNotices(string[] events, int limit)
+    {
+        lock (_lock)
+        {
+            var parameters = events.Select((e, i) => ("$e" + i, (object)e)).Append(("$n", limit)).ToArray();
+            using var cmd = Command(Db, $"SELECT id, event, profile_id, username, ip, time_utc, detail FROM audit WHERE event IN ({string.Join(", ", events.Select((_, i) => "$e" + i))}) AND NOT (event = 'reset_requested' AND profile_id IS NULL) ORDER BY id DESC LIMIT $n", parameters);
+            using var reader = cmd.ExecuteReader();
+            var result = new List<SecurityNotice>();
+            while (reader.Read())
+            {
+                string? profileId = reader.IsDBNull(2) ? null : reader.GetString(2);
+                result.Add(new SecurityNotice(reader.GetInt64(0), reader.GetString(1), profileId, profileId is null || reader.IsDBNull(3) ? null : reader.GetString(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4), Parse(reader.GetString(5)), reader.IsDBNull(6) ? null : reader.GetString(6)));
+            }
+            result.Reverse();
+            return result;
         }
     }
 

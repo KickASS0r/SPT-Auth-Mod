@@ -15,6 +15,25 @@ public sealed class AuthOptions
     /// <summary>New players may create a profile with a password themselves</summary>
     public bool AllowRegistration { get; set; } = true;
 
+    /// <summary>
+    /// Registration needs a one-time invitation from the server owner; a launcher on the server machine itself does not.
+    /// On for new installations. A config.json from before 1.11.0 has no such entry and keeps the open registration.
+    /// </summary>
+    public bool RequireInvitation { get; set; } = true;
+
+    /// <summary>Invitations stay valid this long unless the owner picks another time</summary>
+    public int InvitationHours { get; set; } = 72;
+
+    public const int MaxInvitationHours = 720;
+
+    /// <summary>
+    /// A starting password of the web console (SIC), the one every server ships with, is accepted on this machine only (in memory, http.json is not touched). Works also with Enabled = false.
+    /// </summary>
+    public bool ProtectSicDefaultUser { get; set; } = true;
+
+    /// <summary>Messages in SPT AUTH Host about lockouts, new accounts, password resets and new addresses.</summary>
+    public SecurityNoticeOptions SecurityNotices { get; set; } = new();
+
     /// <summary>"Forgot password" in the launcher creates a setup code for the server operator</summary>
     public bool AllowPasswordReset { get; set; } = true;
 
@@ -79,6 +98,8 @@ public sealed class AuthOptions
         SessionIdleMinutes = Math.Clamp(SessionIdleMinutes, 5, 7 * 24 * 60);
         SessionMaxHours = Math.Clamp(SessionMaxHours, 1, 30 * 24);
         SetupCodeHours = Math.Clamp(SetupCodeHours, 1, 30 * 24);
+        InvitationHours = Math.Clamp(InvitationHours, 1, MaxInvitationHours);
+        SecurityNotices ??= new SecurityNoticeOptions();
         MinPasswordLength = Math.Clamp(MinPasswordLength, 8, 128);
         MaxFailedLoginsPerIp = Math.Clamp(MaxFailedLoginsPerIp, 1, 1000);
         MaxFailedLoginsPerUser = Math.Clamp(MaxFailedLoginsPerUser, 1, 1000);
@@ -154,6 +175,14 @@ public sealed class ProfileUploadOptions
     public void Clamp() => MaxMegabytes = Math.Clamp(MaxMegabytes, 1, 28);
 }
 
+public sealed class SecurityNoticeOptions
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>A player signed in from an address the account never used before</summary>
+    public bool NewAddress { get; set; } = true;
+}
+
 [Injectable(InjectionType.Singleton)]
 public sealed class AuthSettings
 {
@@ -167,6 +196,9 @@ public sealed class AuthSettings
 
     public AuthPaths Paths { get; }
     public AuthOptions Options { get; }
+
+    /// <summary>config.json is older than invitations and nobody has decided yet: registration stays open.</summary>
+    public bool InvitationUndecided { get; private set; }
 
     private AuthOptions Load(ISptLogger<AuthSettings> logger)
     {
@@ -182,8 +214,16 @@ public sealed class AuthSettings
             string text = File.ReadAllText(Paths.Config);
             var loaded = JsonSerializer.Deserialize<AuthOptions>(text, JsonOptions) ?? defaults;
             loaded.Clamp();
+            var names = Names(text);
             // SPT AUTH Host writes only "Enabled" on the first start: add the other settings so they can be edited
-            if (OnlyEnabled(text)) File.WriteAllText(Paths.Config, JsonSerializer.Serialize(loaded, JsonOptions));
+            bool fresh = names.Count == 0 || names is [nameof(AuthOptions.Enabled)];
+            if (!fresh && !names.Contains(nameof(AuthOptions.RequireInvitation), StringComparer.OrdinalIgnoreCase))
+            {
+                // an update must not lock out players on a server that was open
+                loaded.RequireInvitation = false;
+                InvitationUndecided = true;
+            }
+            if (fresh) File.WriteAllText(Paths.Config, JsonSerializer.Serialize(loaded, JsonOptions));
             return loaded;
         }
         catch (JsonException ex)
@@ -197,6 +237,37 @@ public sealed class AuthSettings
     /// <summary>Changes the upload switches now and in config.json (all other values stay). Returns the problem, or null.</summary>
     public string? SaveUpload(bool? enabled, bool? requireApproval)
     {
+        string? problem = Save(root =>
+        {
+            if (root[nameof(AuthOptions.ProfileUpload)] is not JsonObject upload)
+            {
+                root[nameof(AuthOptions.ProfileUpload)] = upload = JsonSerializer.SerializeToNode(Options.ProfileUpload, JsonOptions)!.AsObject();
+            }
+            upload[nameof(ProfileUploadOptions.Enabled)] = enabled ?? Options.ProfileUpload.Enabled;
+            upload[nameof(ProfileUploadOptions.RequireApproval)] = requireApproval ?? Options.ProfileUpload.RequireApproval;
+        });
+        if (problem is null)
+        {
+            Options.ProfileUpload.Enabled = enabled ?? Options.ProfileUpload.Enabled;
+            Options.ProfileUpload.RequireApproval = requireApproval ?? Options.ProfileUpload.RequireApproval;
+        }
+        return problem;
+    }
+
+    /// <summary>Switches the invitation rule now and in config.json. Returns the problem, or null.</summary>
+    public string? SaveRequireInvitation(bool on)
+    {
+        string? problem = Save(root => root[nameof(AuthOptions.RequireInvitation)] = on);
+        if (problem is null)
+        {
+            Options.RequireInvitation = on;
+            InvitationUndecided = false;
+        }
+        return problem;
+    }
+
+    private string? Save(Action<JsonObject> change)
+    {
         try
         {
             var root = (File.Exists(Paths.Config)
@@ -206,30 +277,23 @@ public sealed class AuthSettings
             {
                 return "not a JSON object";
             }
-            if (root[nameof(AuthOptions.ProfileUpload)] is not JsonObject upload)
-            {
-                root[nameof(AuthOptions.ProfileUpload)] = upload = JsonSerializer.SerializeToNode(Options.ProfileUpload, JsonOptions)!.AsObject();
-            }
-            upload[nameof(ProfileUploadOptions.Enabled)] = enabled ?? Options.ProfileUpload.Enabled;
-            upload[nameof(ProfileUploadOptions.RequireApproval)] = requireApproval ?? Options.ProfileUpload.RequireApproval;
+            change(root);
             string temporary = Paths.Config + ".tmp";
             File.WriteAllText(temporary, root.ToJsonString(JsonOptions));
             File.Move(temporary, Paths.Config, true);
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
         {
+            // ArgumentException: a name stands twice in the file
             return ex.Message;
         }
-        Options.ProfileUpload.Enabled = enabled ?? Options.ProfileUpload.Enabled;
-        Options.ProfileUpload.RequireApproval = requireApproval ?? Options.ProfileUpload.RequireApproval;
         return null;
     }
 
-    private static bool OnlyEnabled(string text)
+    private static List<string> Names(string text)
     {
         using var document = JsonDocument.Parse(text, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-        var names = document.RootElement.EnumerateObject().Select(p => p.Name).ToList();
-        return names is [nameof(AuthOptions.Enabled)];
+        return document.RootElement.ValueKind == JsonValueKind.Object ? document.RootElement.EnumerateObject().Select(p => p.Name).ToList() : [];
     }
 }
 

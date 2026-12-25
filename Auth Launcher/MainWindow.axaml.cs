@@ -95,6 +95,7 @@ public partial class MainWindow : Window
         SetupServers();
         SetupMods();
         SetupModSync();
+        SetupUpdates();
         RailBack.SizeChanged+=(_,_)=>PositionWarnings();
         PositionWarnings();
         if(!preview)SingleInstance.Listen(() => Avalonia.Threading.Dispatcher.UIThread.Post(ShowFromTray));
@@ -122,7 +123,7 @@ public partial class MainWindow : Window
         // Do not label a later click handler exception as a graphics startup failure.
         Opened += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Program.MarkStartedOk, Avalonia.Threading.DispatcherPriority.Background);
         bool initialized=false;
-        Opened += async (_, _) => { if(!initialized){initialized=true;await InitAsync();await PlayOnOpenAsync();} };
+        Opened += async (_, _) => { if(!initialized){initialized=true;var notice=UpdateNotice();await InitAsync();if(notice!=null)SetStatus(notice);await PlayOnOpenAsync();if(_settings.CheckUpdates)await CheckUpdatesAsync(manual:false);} };
         Closing += OnWindowClosing;
     }
 
@@ -200,6 +201,7 @@ public partial class MainWindow : Window
             if(AnimateEntry && LoadingPanel.IsVisible && IsVisible && WindowState!=WindowState.Minimized && Stage.Opacity>.05)
                 await Fade(LoadingPanel,0,()=>LoadingPanel.IsVisible && IsVisible,155,()=>AnimateEntry);
             _ready = true;
+            InvitedServerReached(_api.Address);
             SetServerState(ServerState.Online);
             if (_profiles.Count == 0) ShowEntryPanel();
             else ShowMain();
@@ -210,9 +212,10 @@ public partial class MainWindow : Window
             if(_api?.PendingFingerprint is {} digest)
             {
                 var addr=_api.Address;
+                if(RefuseInvitedServer(addr) is {} refused){ShowError(refused);return;}
                 bool changed=_settings.TrustedServers.ContainsKey(addr);
                 if(await Confirm(changed?R("Сертификат изменился","Certificate changed"):R("Проверка сервера","Verify server"),
-                    addr+"\nSHA-256\n"+string.Join(" ",digest.Chunk(8).Select(x=>new string(x)))+"\n\n"+
+                    addr+"\nSHA-256\n"+Spaced(digest)+"\n\n"+
                     R("Сверь отпечаток с владельцем сервера перед подключением.","Check this fingerprint with the host before connecting."),
                     R("Доверять","Trust"),changed?addr:null,true))
                 {
@@ -612,6 +615,9 @@ public partial class MainWindow : Window
         CreateRemember.IsChecked=CreateDefault.IsChecked=false;
         CreateRemember.IsEnabled=false;
         CreateError.IsVisible = false;
+        CreateInvite.Watermark=R("Код приглашения","Invitation code");
+        CreateInvite.Text=_authServer && InvitationFor(_settings.CurrentAddress) is {Username:null} invite?invite.Code:"";
+        CreateInvite.IsVisible=CreateInvite.Text!="";
         EditionBox.ItemsSource = _editions.Keys.ToList();
         EditionBox.SelectedItem = _editions.Keys.FirstOrDefault(k => k.Contains("Standard")) ?? _editions.Keys.FirstOrDefault();
 
@@ -728,6 +734,8 @@ public partial class MainWindow : Window
         PlayOnOpenBox.IsChecked = _settings.PlayOnOpen;
         ExitAfterGameBox.IsChecked = _settings.ExitAfterGame;
         CloseToTrayBox.IsChecked = _settings.CloseToTray;
+        CheckUpdatesBox.IsChecked = _settings.CheckUpdates;
+        UpdateState.IsVisible = false;
         HideConsoleBox.IsChecked = _settings.HideBepInExConsole;
         ShowLinuxOptions();
         ShowForgeCardBox.IsChecked = _settings.ShowForgeCard;
@@ -780,6 +788,7 @@ public partial class MainWindow : Window
         _settings.PlayOnOpen = PlayOnOpenBox.IsChecked == true;
         _settings.ExitAfterGame = ExitAfterGameBox.IsChecked == true;
         _settings.CloseToTray = CloseToTrayBox.IsChecked == true;
+        _settings.CheckUpdates = CheckUpdatesBox.IsChecked == true;
         _settings.HideBepInExConsole = HideConsoleBox.IsChecked == true;
         SaveLinuxOptions();
         _settings.ShowForgeCard = ShowForgeCardBox.IsChecked == true;

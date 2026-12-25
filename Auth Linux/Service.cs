@@ -122,7 +122,7 @@ public sealed class Service
     /// </summary>
     private async Task Guard(Server server)
     {
-        bool expected = Protection.Installed(_config.Runtime) && Protection.Read(_config.Runtime).Enabled;
+        bool expected = Protection.Wanted(_config.Runtime);
         using var http = new HttpClient(new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true }) { Timeout = TimeSpan.FromSeconds(5) };
         while (server.Running && !_shutdown.IsCancellationRequested)
         {

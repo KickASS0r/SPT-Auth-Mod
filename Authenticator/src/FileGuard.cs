@@ -101,6 +101,7 @@ public sealed class FileGuard(AuthSettings settings) : IStartupFilter
         {
             app.Use(async (context, nextMiddleware) =>
             {
+                Http.RememberPeer(context);
                 if (settings.Options.BlockSecretFileDownloads)
                 {
                     _fragments ??= SecretFiles.Fragments(settings.Paths);

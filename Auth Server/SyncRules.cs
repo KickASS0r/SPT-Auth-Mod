@@ -166,6 +166,10 @@ public static class SyncRules
         return list;
     }
 
+    /// <summary>Entries of "Paths" that are never synced because they lie outside the allowed folders.</summary>
+    public static List<string> RejectedFolders(IEnumerable<string> folders) =>
+        folders.Where(f => !string.IsNullOrWhiteSpace(f) && SyncFolder(f) is null).ToList();
+
     /// <summary>path equals folder or lies below it (case-insensitive, '/' separators).</summary>
     public static bool Under(string path, string folder) =>
         path.Equals(folder, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);

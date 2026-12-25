@@ -33,6 +33,7 @@ public partial class MainWindow
 
     private void WirePlayers()
     {
+        WireAccess();
         PlayersButton.Click += async (_, _) => await ShowPlayers();
         ClosePlayersButton.Click += (_, _) => HideModal();
         PlayersRefreshButton.Click += async (_, _) => await LoadPlayers();
@@ -48,7 +49,7 @@ public partial class MainWindow
 
     private void LocalizePlayers()
     {
-        PlayersButton.Content = Text.T("players");
+        LocalizeAccess();
         PlayersTitle.Text = Text.T("players");
         PlayersSearchBox.Watermark = Text.T("search");
         PlayersRefreshButton.Content = Text.T("refresh");
@@ -92,6 +93,18 @@ public partial class MainWindow
                     using var document = JsonDocument.Parse(rest[(space + 1)..]);
                     var user = Str(document.RootElement, "user");
                     Dispatcher.UIThread.Post(() => OnUploadWaiting(user));
+                }
+                catch (JsonException) { }
+                return true;
+            }
+            // unsolicited: lockout, new account, password reset, sign-in from a new address
+            if (space > 0 && rest[..space] == "security")
+            {
+                try
+                {
+                    using var document = JsonDocument.Parse(rest[(space + 1)..]);
+                    var e = document.RootElement.Clone();
+                    Dispatcher.UIThread.Post(() => OnSecurity(e));
                 }
                 catch (JsonException) { }
                 return true;
@@ -180,6 +193,8 @@ public partial class MainWindow
         if (DialogOpen) return;
         PlayersSearchBox.Text = "";
         PlayersEmptyText.Text = "";
+        if (_unseen > 0) _selected = null;
+        _markNewAfter = long.MaxValue;
         ShowPanel(PlayersPanel);
         await LoadPlayers();
     }
@@ -200,13 +215,13 @@ public partial class MainWindow
         finally { _playersPolling = false; }
     }
 
-    private async Task LoadPlayers(bool quiet = false)
+    private async Task LoadPlayers(bool quiet = false, bool redraw = false)
     {
         int epoch = ++_playersEpoch;
         if (quiet)
         {
             var before = Shown();
-            if (!await FetchPlayers(epoch) || epoch != _playersEpoch || DialogOpen || _nextReply != null || Shown() == before) return;
+            if (!await FetchPlayers(epoch) || epoch != _playersEpoch || !redraw && (DialogOpen || _nextReply != null) || Shown() == before) return;
             // only a changed view is drawn again; a message being typed and the last answer stay
             string draft = _messageBox.Text ?? "", answer = _detailStatus.Text ?? "";
             int caret = _messageBox.CaretIndex;
@@ -246,7 +261,7 @@ public partial class MainWindow
     /// <summary>Everything the view shows, to tell whether it changed.</summary>
     private string Shown() => string.Join("\n", _players.Select(p => p.ToString()))
         + string.Join("\n", _accounts.OrderBy(a => a.Key).Select(a => a.Key + a.Value))
-        + string.Join("\n", _uploads.OrderBy(u => u.Key).Select(u => u.Value.GetRawText()));
+        + string.Join("\n", _uploads.OrderBy(u => u.Key).Select(u => u.Value.GetRawText())) + ShownAccess();
 
     /// <summary>Players, accounts and uploads from the server; false when it did not answer or a newer request took over.</summary>
     private async Task<bool> FetchPlayers(int epoch)
@@ -268,6 +283,8 @@ public partial class MainWindow
                     a.TryGetProperty("playing", out var g) && g.ValueKind is JsonValueKind.True or JsonValueKind.False ? g.GetBoolean() : null);
         }
         var uploads = await FetchUploads();
+        if (epoch != _playersEpoch) return false;
+        await FetchAccess();
         if (epoch != _playersEpoch) return false;
         (_players, _accounts, _uploads) = (players, known, uploads);
         return true;
@@ -295,6 +312,7 @@ public partial class MainWindow
     private void RenderPlayers()
     {
         PlayersListPanel.Children.Clear();
+        if (_access != null) PlayersListPanel.Children.Add(AccessRow());
         var search = PlayersSearchBox.Text?.Trim() ?? "";
         var shown = _players.Where(p => search.Length == 0
             || p.Nickname.Contains(search, StringComparison.OrdinalIgnoreCase)
@@ -357,6 +375,11 @@ public partial class MainWindow
         var player = _players.FirstOrDefault(p => p.Id == _selected);
         if (player is null)
         {
+            if (_access != null)
+            {
+                RenderAccess();
+                return;
+            }
             PlayerDetail.Children.Add(new TextBlock { Text = Text.T("playersPick"), Foreground = AppTheme.Brush("Muted"), FontSize = 14, TextWrapping = TextWrapping.Wrap });
             return;
         }
@@ -439,7 +462,16 @@ public partial class MainWindow
                     _detailStatus.Text = await Ask($"{(account.Blocked ? "unblock" : "block")} {player.Id}") ?? Text.T("playersNoAnswer");
                     await LoadPlayers();
                 };
-                PlayerDetail.Children.Add(new WrapPanel { Children = { Spaced(code), Spaced(logout), Spaced(block) } });
+                var actions = new WrapPanel { Children = { Spaced(code), Spaced(logout), Spaced(block) } };
+                if (_access is { Enabled: true })
+                {
+                    // the setup code together with address and certificate of the server, as one line of text
+                    var invite = SideButton(Text.T("inButton"));
+                    invite.IsEnabled = !account.Blocked;
+                    invite.Click += (_, _) => ShowInvite(player);
+                    actions.Children.Insert(1, Spaced(invite));
+                }
+                PlayerDetail.Children.Add(actions);
             }
 
             // history
@@ -556,6 +588,7 @@ public partial class MainWindow
     private void ShowSecret(string text)
     {
         SecretText.Text = text;
+        SecretTitle.Text = Text.T("secretTitle");
         SecretHint.Text = Text.T("secretHint");
         OpenDialog(SecretPanel);
         SecretClose.Focus();

@@ -9,7 +9,7 @@ Dieses Paket ist für Spieler. Für einen SPT-Server unter Linux ohne Bildschirm
 VORAUSSETZUNGEN
 
 - Linux x86_64 mit grafischer Oberfläche (X11, unter Wayland mit XWayland), fontconfig und ICU.
-- SPT 5.0 oder SPT 4.1 (ab 4.1.6), einmal mit dem SPT-Launcher (SPT.Launcher.Linux) vorbereitet und gestartet.
+- SPT 5.0 oder SPT 4.1 (ab 4.1.7), einmal mit dem SPT-Launcher (SPT.Launcher.Linux) vorbereitet und gestartet.
 - umu-launcher (Befehl umu-run) aus der Paketverwaltung deiner Distribution.
 - Nur wenn du den Server auf demselben PC laufen lässt: ASP.NET Core Runtime 10.
 - Nur für "Passwort merken": secret-tool (Paket libsecret, bei Debian und Ubuntu libsecret-tools) und ein
@@ -28,6 +28,12 @@ Einstellungen unter "Spielstart (Proton)". Ohne Angabe nimmt der Launcher ~/.loc
 neueste GE-Proton, das umu-run selbst lädt. Der erste Start eines neuen Prefix dauert einige Minuten.
 Startet das Spiel nicht, steht der Grund in SptAuth-game.log neben dem Launcher.
 
+MIT EINLADUNG VERBINDEN
+
+Die Zeile vom Serverbesitzer (beginnt mit SPTAUTH1:) unter "Server
+hinzufügen" einfügen. Adresse, Zertifikat und Code sind dann eingetragen. Nimm nur Einladungen an, die direkt vom
+Besitzer kommen; sie gelten einmal und laufen ab.
+
 PASSWORT MERKEN
 
 Mit dem Haken im Anmeldefenster liegt dein Server-Passwort im Schlüsselbund deiner Oberfläche und der Launcher
@@ -45,7 +51,7 @@ This package is for players. To run an SPT server on Linux without a screen take
 REQUIREMENTS
 
 - Linux x86_64 with a desktop (X11, or Wayland with XWayland), fontconfig and ICU.
-- SPT 5.0 or SPT 4.1 (4.1.6 or later), prepared and started once with the SPT launcher (SPT.Launcher.Linux).
+- SPT 5.0 or SPT 4.1 (4.1.7 or later), prepared and started once with the SPT launcher (SPT.Launcher.Linux).
 - umu-launcher (command umu-run) from the package manager of your distribution.
 - Only if the server runs on the same PC: ASP.NET Core Runtime 10.
 - Only for "Remember password": secret-tool (package libsecret, on Debian and Ubuntu libsecret-tools) and a keyring
@@ -63,6 +69,12 @@ SPT AUTH takes the Wine prefix, Proton and launch options from the SPT launcher.
 under "Game start (Proton)". With nothing set the launcher uses ~/.local/share/spt-auth/prefix and the newest
 GE-Proton, which umu-run downloads itself. The first start of a new prefix takes a few minutes.
 If the game does not start, SptAuth-game.log next to the launcher holds the reason.
+
+JOINING WITH AN INVITATION
+
+Paste the line from the server owner (it starts with SPTAUTH1:)
+into "Add server". Address, certificate and code are then filled in. Accept only invitations that come directly from
+the owner; they work once and expire.
 
 REMEMBER PASSWORD
 

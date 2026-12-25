@@ -190,6 +190,7 @@ public static class Tool
         var (ip, port, admin) = Network.Read(config.Runtime);
         Console.WriteLine($"Address:    {ip}:{port}{(ip == "0.0.0.0" ? " (open for other computers)" : "")}");
         if (ip != "127.0.0.1" && admin) Console.WriteLine("WARNING:    the web console accepts the well-known default account from other computers. Fix: sptauth network open");
+        if (Network.ConsoleOpen(config.Runtime)) Console.WriteLine("WARNING:    " + ConsoleOpenWarning);
         if (config.BackupTime.Length > 0) Console.WriteLine($"Backup:     daily at {config.BackupTime}, {config.BackupFolder}");
         if (info[0].Contains(" running,", StringComparison.Ordinal) && await Ask(config, "command status") is { } server) Show(server);
         return 0;
@@ -235,6 +236,8 @@ public static class Tool
         return 0;
     }
 
+    private const string ConsoleOpenWarning = "the web console is open to everybody who reaches this server: sign-in is switched off in http.json (webAuthenticationConfig.enabled).";
+
     private static int NetworkCommand(Config config, string[] args)
     {
         var (ip, port, _) = Network.Read(config.Runtime);
@@ -249,6 +252,7 @@ public static class Tool
         if (Network.FikaPending(config.Runtime)) throw new UserError("Fika has not created its settings yet. Start the server once, then try again.");
         if (open && !(Protection.Installed(config.Runtime) && Protection.Read(config.Runtime).Enabled))
             Console.WriteLine("WARNING: without the password protection everybody who reaches this address can use every profile (sptauth protect on).");
+        if (open && Network.ConsoleOpen(config.Runtime)) Console.WriteLine("WARNING: " + ConsoleOpenWarning);
         Network.Write(config.Runtime, open, port);
         Console.WriteLine(open
             ? $"Open on port {port} after the next restart (sudo sptauth restart). Allow TCP {port} in the firewall, e.g.: sudo ufw allow {port}/tcp\n"
@@ -315,6 +319,7 @@ public static class Tool
         Parts(parts);
         if (backup.Manifest.SptVersion != current) Console.WriteLine(Text.F("bakOtherSpt", backup.Manifest.SptVersion, current));
         Console.WriteLine($"Restore {parts} from {backup.Manifest.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}? They are replaced completely; the current state is backed up first. The server stops for this.");
+        if (parts.Contains("mods", StringComparison.Ordinal)) Console.WriteLine("Accounts and passwords return to that day, and so do blocks, invitations, codes and service tokens you have revoked since.");
         return Confirmed(config, file, parts);
     }
 
@@ -343,6 +348,7 @@ public static class Tool
             .Distinct().Where(m => !Directory.Exists(Path.Combine(here, m))).Order().ToList();
         if (missing.Count > 0) Console.WriteLine($"Note: these server mods are in the backup but not on this server: {string.Join(", ", missing)}. If profiles contain items of them, install them first.");
         Console.WriteLine("All profiles and accounts on this server are replaced; the current state is backed up first. Mods and settings stay. The server stops for this.");
+        if (accounts) Console.WriteLine("Blocks, invitations, codes and service tokens revoked since then are valid again.");
         return Confirmed(config, file, accounts ? "profiles,accounts" : "profiles");
     }
 

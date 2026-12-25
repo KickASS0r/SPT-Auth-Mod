@@ -125,7 +125,7 @@ public partial class MainWindow
         BlurLabel.Text=R("Размытие фона","Background blur");
         SizeLabel.Text=R("Размер логотипа","Logo size");
         LogoLabel.Text=R("Логотип","Logo");
-        LogoBox.ItemsSource=new[]{"SPT · Escape from Tarkov",R("Свой логотип","Custom logo"),R("Скрыть","Hidden")};
+        LogoBox.ItemsSource=new[]{"SPT",R("Свой логотип","Custom logo"),R("Скрыть","Hidden")};
         LogoBox.SelectedIndex=Math.Max(0,Array.IndexOf(Logos,_settings.LogoStyle));
         ToolTip.SetTip(ChooseButton,R("Из файла…","Browse…"));
         ResetFilters.Content=R("Сбросить эффекты фона","Reset background effects");

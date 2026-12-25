@@ -186,7 +186,8 @@ public partial class MainWindow
     /// <summary>One backup; the server may keep running (it saves first). Null when it failed or was cancelled.</summary>
     private async Task<BackupInfo?> RunBackup(string kind, BackupParts parts)
     {
-        if (_backupRun != null || _restoring && kind != Backup.BeforeRestore) return null;
+        // an update replaces server mods right now, a copy would mix old and new files
+        if (_backupRun != null || _updating || _restoring && kind != Backup.BeforeRestore) return null;
         using var run = _backupRun = new CancellationTokenSource();
         UpdateBackupButtons();
         BackupProgress.Value = 0;
@@ -238,7 +239,7 @@ public partial class MainWindow
     /// <summary>Called every second. A time missed while the PC was off is made up for when the host runs again.</summary>
     private void CheckBackupSchedule()
     {
-        if (!_settings.BackupDaily || BackupBusy || _restarting || _state is State.Starting or State.Stopping || DateTime.Now < _backupRetryAt
+        if (!_settings.BackupDaily || BackupBusy || _updating || _restarting || _state is State.Starting or State.Stopping || DateTime.Now < _backupRetryAt
             || DateTime.Now - _openedAt < TimeSpan.FromSeconds(30) || !TryParseTime(_settings.BackupTime, out var time)) return;
         var due = DateTime.Today + time;
         if (due > DateTime.Now) due = due.AddDays(-1);
@@ -305,6 +306,9 @@ public partial class MainWindow
                 AppTheme.Apply(_settings.EffectiveTheme);
                 Localize();
             }
+            // an older config.json may leave the registration open again: ask again
+            _settings.InvitationHintShown = false;
+            _settings.Save();
             var done = Text.F("bakRestored", m.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss"), Path.GetFileName(safety.File));
             HostLine(done, LineKind.Host);
             BackupStatus.Text = done;

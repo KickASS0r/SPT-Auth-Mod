@@ -2,7 +2,7 @@
 
 Deutsche Fassung: [README.md](README.md)
 
-Alternative launcher for Windows x64, Linux x86_64 and SPT 5.0 or SPT 4.1 (4.1.6 or later) with support for the server mod **Authenticator** (real password sign-in, game start with a session token instead of the profile ID).
+Alternative launcher for Windows x64, Linux x86_64 and SPT 5.0 or SPT 4.1 (4.1.7 or later) with support for the server mod **Authenticator** (real password sign-in, game start with a session token instead of the profile ID).
 
 ![SPT AUTH Launcher](showcase/launcher-01-main.png)
 
@@ -28,15 +28,15 @@ The GitHub tile on the home page (settings → cards) leads to SPT AUTH itself: 
 
 ## Requirements
 - Windows x64.
-- SPT 5.0 or SPT 4.1 (4.1.6 or later) with a prepared game client. The launcher detects the line from the client plugin (`SPTushonka.Core.dll` or `spt/spt-core.dll`).
+- SPT 5.0 or SPT 4.1 (4.1.7 or later) with a prepared game client. The launcher detects the line from the client plugin (`SPTushonka.Core.dll` or `spt/spt-core.dll`).
 - .NET 10 x64 runtime, 10.0.16 or later (the launcher is not self-contained).
 - Servers with password sign-in must run the **Authenticator** mod; without it SPT AUTH signs in like the official launcher.
-- The bundled server mod `SptAuth.Server` comes per line: `SPT.Auth.Launcher-<version>.zip` for server 5.0 (`~5.0.0-0`), `SPT.Auth.Launcher-<version>-SPT4.1.zip` for server 4.1 (`~4.1.6`). The exe is the same in both.
+- The bundled server mod `SptAuth.Server` comes per line: `SPT.Auth.Launcher-<version>.zip` for server 5.0 (`~5.0.0-0`), `SPT.Auth.Launcher-<version>-SPT4.1.zip` for server 4.1 (`~4.1.7`). The exe is the same in both.
 - To build: .NET SDK 10 (tested with 10.0.405) and an SPT installation of the target line.
 
 ## Installation
 
-Requirements: SPT 5.0 or SPT 4.1 (4.1.6 or later) with a prepared game client and the .NET 10 x64 runtime. The ZIP must match the server line (`-SPT4.1` for 4.1).
+Requirements: SPT 5.0 or SPT 4.1 (4.1.7 or later) with a prepared game client and the .NET 10 x64 runtime. The ZIP must match the server line (`-SPT4.1` for 4.1).
 
 1. Extract the `SPT_Runtime` folder from the ZIP into the SPT game folder and merge it with the existing `SPT_Runtime` (keep the folder structure including `user/mods`).
 2. Start `SPT_Runtime\SPT.Auth.Launcher.exe`.
@@ -52,6 +52,15 @@ SPT.Auth.Launcher-<version>.zip
             └── SptAuth.Server/
                 └── SptAuth.Server.dll
 ```
+
+### Joining with an invitation
+
+If the server owner sent you an invitation (one line that starts with `SPTAUTH1:`), paste it at the top of "Add server". SPT AUTH shows the server name, address and expiry date and asks before it connects. Address, certificate and code are then filled in, you only choose a username and password.
+
+- Accept an invitation only if it comes directly from the server owner. It works once and expires.
+- If the server's certificate does not match the invitation, the launcher stops before it sends anything. Ask the owner for a new one.
+- The code is not stored. If you close the launcher before creating the profile, paste the invitation again.
+- If a server asks for an invitation and you have none, ask its owner. Needs a server with Authenticator 1.11.0 or later.
 
 ### Switching from SPT Echo
 
@@ -104,6 +113,20 @@ The other server needs Authenticator 1.10.0 or later. If something is not possib
 - This only works with the profile that came from this server. A profile created separately at home has another number, even with the same name.
 - If the owner has switched the function off, both menu entries are missing.
 
+### Updates
+
+Settings, "Check now": SPT AUTH looks on GitHub for a new version for your SPT and shows version, size and changes.
+It downloads only after "Update now". If you like, it also looks at startup.
+
+- Only files signed with the key of SPT AUTH are installed. Versions without a valid signature are only named as a
+  warning. The game and SPT AUTH Host must be closed; SPT AUTH stops the server of the launcher by itself.
+- An update replaces only files of SPT AUTH. Profiles, passwords, settings and other mods stay.
+- Launcher and host are updated together when both are in the same SPT folder.
+- The previous files are then in SptAuth-update/backup in the game folder (the last 3 states). Each state holds only
+  the files the update replaced. To go back: close the programs and the server, then copy the contents of the
+  subfolders over the game folder, one after the other from the newest to the wanted one.
+- If an update is cut off, SPT AUTH restores the old version by itself, at the next start at the latest.
+
 ### Network access
 
 SPT AUTH collects no data and has no telemetry. It only connects to:
@@ -113,6 +136,9 @@ SPT AUTH collects no data and has no telemetry. It only connects to:
   You see the files beforehand and can cancel.
 - api.ipify.org: only after a click on "Get public IP" in the window for friends. The service sees your
   public IP address, nothing else is sent.
+- GitHub (api.github.com, github.com and its download servers): only after a click on "Check now" in the settings
+  or when you switch on the check at startup (off by default). An update is downloaded only after "Update now".
+  GitHub then sees your IP address and the name and version of the program.
 
 Links to The Forge, GitHub and the Fika wiki open your browser, only when you click them.
 

@@ -33,6 +33,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\Auth Server\ConsoleChannel.cs" Link="Shared\ConsoleChannel.cs" />
+    <Compile Include="..\..\Auth Server\InviteText.cs" Link="Shared\InviteText.cs" />
   </ItemGroup>
   <Target Name="CheckMetadataVersion" BeforeTargets="CoreCompile">
     <PropertyGroup>

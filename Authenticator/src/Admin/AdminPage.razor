@@ -16,6 +16,7 @@
     .auth-tag-off { background: #2a0f12; color: #fca5a5; }
     .auth-tag-ok { background: #0c2416; color: #86efac; }
     .auth-code { font-size: 22px; letter-spacing: 2px; user-select: all; margin: 6px 0; }
+    .auth-invite { overflow-wrap: anywhere; user-select: all; margin: 6px 0; }
     .auth-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
     .auth-confirm span { flex: 1 1 280px; }
     .auth-note { margin-top: 4px; }
@@ -43,6 +44,16 @@
                 <div class="sic-alert" role="alert">@T("disabled-alert")</div>
             }
 
+            @if (_view.SicLocked)
+            {
+                <div class="sic-alert" role="alert">@T("sic-locked")</div>
+            }
+
+            @if (_view.SicProblem is { } problem)
+            {
+                <div class="sic-alert" role="alert">@T("sic-" + problem)</div>
+            }
+
             <section class="sic-grid sic-grid-4">
                 <div class="sic-card">
                     <div class="sic-stat-label">@T("stat-accounts")</div>
@@ -61,7 +72,7 @@
                 </div>
                 <div class="sic-card">
                     <div class="sic-stat-label">@T("stat-rules")</div>
-                    <div class="sic-stat-note">@T("rule-register"): <strong>@T(_view.AllowRegistration ? "on" : "off")</strong></div>
+                    <div class="sic-stat-note">@T("rule-register"): <strong>@T(!_view.AllowRegistration ? "off" : _view.RequireInvitation ? "rule-invitation" : "rule-open")</strong></div>
                     <div class="sic-stat-note">@T("rule-reset"): <strong>@T(_view.AllowPasswordReset ? "on" : "off")</strong></div>
                 </div>
             </section>
@@ -96,13 +107,23 @@
                 </div>
             }
 
+            @if (_invited is { } invited)
+            {
+                <div class="sic-alert sic-alert-info" role="status">
+                    <strong>@(invited.Username is { } guest ? F("invite-title-user", guest) : F("invite-title", invited.Id ?? 0))</strong>
+                    <div class="auth-invite sic-mono">@invited.Text</div>
+                    <div>@F("invite-shown", invited.Address, Time(invited.ExpiresUtc))</div>
+                    <button type="button" class="sic-btn sic-btn-small auth-note" @onclick="() => _invited = null">@T("code-hide")</button>
+                </div>
+            }
+
             @if (_pending is { } pending)
             {
                 <div class="sic-alert" role="alertdialog">
                     <div class="auth-confirm">
                         <span>@(pending.Action == PendingAction.Rollback
                             ? F("confirm-rollback", pending.Username, pending.Copy, pending.Detail ?? "")
-                            : F(pending.Action switch { PendingAction.Block => "confirm-block", PendingAction.Revoke => "confirm-revoke", PendingAction.ForceOffline => "confirm-force", PendingAction.RevokeToken => "confirm-revoke-token", PendingAction.Approve => "confirm-approve", PendingAction.Reject => "confirm-reject", PendingAction.ApprovalOff => "confirm-approval-off", _ => "confirm-code" }, pending.Username))</span>
+                            : F(pending.Action switch { PendingAction.Block => "confirm-block", PendingAction.Revoke => "confirm-revoke", PendingAction.ForceOffline => "confirm-force", PendingAction.RevokeToken => "confirm-revoke-token", PendingAction.Approve => "confirm-approve", PendingAction.Reject => "confirm-reject", PendingAction.ApprovalOff => "confirm-approval-off", PendingAction.RevokeInvite => "confirm-revoke-invite", PendingAction.InviteOff => "confirm-invite-off", _ => "confirm-code" }, pending.Username))</span>
                         <button type="button" class="sic-btn sic-btn-small sic-btn-primary" @onclick="Confirm">@T("yes")</button>
                         <button type="button" class="sic-btn sic-btn-small" @onclick="() => _pending = null">@T("cancel")</button>
                     </div>
@@ -116,6 +137,7 @@
 
             <nav class="sic-tabs" role="tablist">
                 <button type="button" role="tab" aria-selected="@(_tab == Tab.Accounts)" class="@TabClass(Tab.Accounts)" @onclick="() => _tab = Tab.Accounts">@T("tab-accounts") (@_view.Accounts.Count)</button>
+                <button type="button" role="tab" aria-selected="@(_tab == Tab.Invites)" class="@TabClass(Tab.Invites)" @onclick="() => _tab = Tab.Invites">@T("tab-invites") (@_view.Invitations.Count(i => i.State == "open"))</button>
                 <button type="button" role="tab" aria-selected="@(_tab == Tab.Sessions)" class="@TabClass(Tab.Sessions)" @onclick="() => _tab = Tab.Sessions">@T("tab-sessions") (@_view.Sessions.Count)</button>
                 <button type="button" role="tab" aria-selected="@(_tab == Tab.Services)" class="@TabClass(Tab.Services)" @onclick="() => _tab = Tab.Services">@T("tab-services") (@_view.ServiceTokens.Count)</button>
                 <button type="button" role="tab" aria-selected="@(_tab == Tab.History)" class="@TabClass(Tab.History)" @onclick="OpenHistory">@T("tab-history")</button>
@@ -197,6 +219,79 @@
                             </div>
                         }
                         <p class="sic-faint">@T("remove-note")</p>
+                        break;
+
+                    case Tab.Invites:
+                        <p class="sic-muted">@T("invites-lead")</p>
+                        <div class="auth-confirm">
+                            <label><input type="checkbox" checked="@_view.RequireInvitation" disabled="@(!_view.AllowRegistration)" @onchange="e => SwitchInvitation(e.Value is true)" @key="_switchEpoch" /> @T("invites-required")</label>
+                        </div>
+                        <p class="sic-faint">@T(!_view.AllowRegistration ? "invites-note-closed" : _view.RequireInvitation ? "invites-note-on" : "invites-note-off")</p>
+                        <div class="auth-confirm">
+                            <label>@T("invite-address") <input class="sic-input" maxlength="260" @bind="_inviteAddress" placeholder="192.168.1.20:6969" /></label>
+                            <label>@T("invite-for")
+                                <select class="sic-input" @bind="_inviteProfile">
+                                    <option value="">@T("invite-new-player")</option>
+                                    @foreach (var account in _view.Accounts.Where(a => !a.Disabled))
+                                    {
+                                        <option value="@account.ProfileId">@account.Username</option>
+                                    }
+                                </select>
+                            </label>
+                            <label>@T("invite-hours") <input class="sic-input" type="number" min="1" max="@AuthOptions.MaxInvitationHours" @bind="_inviteHours" /></label>
+                            <label>@T("invite-note") <input class="sic-input" maxlength="@Invitations.MaxNote" @bind="_inviteNote" /></label>
+                            <label><input type="checkbox" @bind="_invitePin" /> @T("invite-pin")</label>
+                            <button type="button" class="sic-btn sic-btn-small sic-btn-primary" disabled="@(!_view.Enabled)" @onclick="CreateInvitation">@T("invite-create")</button>
+                        </div>
+                        <p class="sic-faint">@T("invite-address-note")</p>
+                        @if (_view.Invitations.Count == 0)
+                        {
+                            <p class="sic-muted">@T("none")</p>
+                        }
+                        else
+                        {
+                            <div class="auth-table-wrap">
+                                <table class="sic-table">
+                                    <thead>
+                                        <tr>
+                                            <th>#</th>
+                                            <th>@T("invite-note")</th>
+                                            <th>@T("col-state")</th>
+                                            <th>@T("col-created")</th>
+                                            <th>@T("col-until")</th>
+                                            <th>@T("col-actions")</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var invite in _view.Invitations)
+                                        {
+                                            <tr>
+                                                <td class="sic-mono">#@invite.Id</td>
+                                                <td>@invite.Note</td>
+                                                <td>
+                                                    <span class="@(invite.State == "open" ? "sic-tag auth-tag-ok" : invite.State == "used" ? "sic-tag" : "sic-tag auth-tag-off")">@T("inv-" + invite.State)</span>
+                                                    @if (invite.ProfileId is { } usedBy)
+                                                    {
+                                                        <div class="sic-faint">@NameOf(usedBy)</div>
+                                                    }
+                                                </td>
+                                                <td class="sic-muted">@Time(invite.CreatedUtc)</td>
+                                                <td class="sic-muted">@Time(invite.ExpiresUtc)</td>
+                                                <td>
+                                                    @if (invite.State == "open")
+                                                    {
+                                                        <div class="auth-actions">
+                                                            <button type="button" class="sic-btn sic-btn-small sic-btn-danger-outline" @onclick="() => AskRevokeInvite(invite)">@T("act-revoke-token")</button>
+                                                        </div>
+                                                    }
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                        <p class="sic-faint">@T("invites-note")</p>
                         break;
 
                     case Tab.Sessions:
@@ -478,9 +573,9 @@
 </div>
 
 @code {
-    private enum Tab { Accounts, Sessions, Services, History, Uploads, Audit }
-    private enum PendingAction { Code, Revoke, ForceOffline, Block, RevokeToken, Rollback, Approve, Reject, ApprovalOff }
-    // for RevokeToken: ProfileId holds the token hash, Username the token's display name; for Rollback: Copy and its time in Detail; for Approve and Reject: Copy is the upload
+    private enum Tab { Accounts, Invites, Sessions, Services, History, Uploads, Audit }
+    private enum PendingAction { Code, Revoke, ForceOffline, Block, RevokeToken, Rollback, Approve, Reject, ApprovalOff, RevokeInvite, InviteOff }
+    // for RevokeToken: ProfileId holds the token hash, Username the token's display name; for Rollback: Copy and its time in Detail; for Approve and Reject: Copy is the upload; for RevokeInvite: Copy is the invitation
     private sealed record Pending(PendingAction Action, string ProfileId, string Username, long Copy = 0, string? Detail = null);
     private sealed record IssuedCode(string Username, string Code, DateTime ExpiresUtc);
     private sealed record IssuedService(string Username, string Label, string Token, string Ips);
@@ -493,6 +588,12 @@
     private Pending? _pending;
     private IssuedCode? _issued;
     private IssuedService? _issuedService;
+    private IssuedInvitation? _invited;
+    private string _inviteAddress = string.Empty;
+    private string _inviteProfile = string.Empty;
+    private string _inviteNote = string.Empty;
+    private int _inviteHours;
+    private bool _invitePin = true;
     private string _serviceProfile = string.Empty;
     private string _serviceLabel = string.Empty;
     private string _serviceIps = "127.0.0.1";
@@ -519,6 +620,7 @@
             _admin = state.User.Identity?.Name ?? "?";
         }
         _view = Admin.Load();
+        _inviteHours = Admin.DefaultInvitationHours;
         _uploads = Uploads.List();
         _ = WatchUploads();
     }
@@ -585,6 +687,43 @@
         }
         _pending = null;
         _message = Uploads.SetOptions(null, true, "SIC: " + _admin) is null ? null : T("uploads-config");
+        _view = Admin.Load();
+    }
+
+    private void SwitchInvitation(bool on)
+    {
+        _message = null;
+        _switchEpoch++; // the box shows the real state until the question is answered
+        if (!on)
+        {
+            _pending = new Pending(PendingAction.InviteOff, string.Empty, string.Empty);
+            return;
+        }
+        _pending = null;
+        _message = Admin.RequireInvitation(true, _admin) is null ? null : T("uploads-config");
+        _view = Admin.Load();
+    }
+
+    private void AskRevokeInvite(StoredInvitation invite)
+    {
+        _message = null;
+        _pending = new Pending(PendingAction.RevokeInvite, string.Empty, $"#{invite.Id}{(invite.Note is { } note ? $" ({note})" : "")}", invite.Id);
+    }
+
+    private void CreateInvitation()
+    {
+        _pending = null;
+        _message = null;
+        var (issued, error) = Admin.Invite(_inviteAddress, _inviteProfile.Length == 0 ? null : _inviteProfile, _inviteHours, _invitePin, _inviteNote, _admin);
+        _invited = issued;
+        if (issued is null)
+        {
+            _message = T("ierr-" + error);
+        }
+        else
+        {
+            _inviteNote = _inviteProfile = string.Empty;
+        }
         _view = Admin.Load();
     }
 
@@ -667,6 +806,17 @@
             case PendingAction.ApprovalOff:
                 _message = Uploads.SetOptions(null, false, "SIC: " + _admin) is null ? null : T("uploads-config");
                 _switchEpoch++;
+                break;
+            case PendingAction.InviteOff:
+                _message = Admin.RequireInvitation(false, _admin) is null ? null : T("uploads-config");
+                _switchEpoch++;
+                break;
+            case PendingAction.RevokeInvite:
+                _message = Admin.RevokeInvitation(pending.Copy, _admin) ? F("done-revoke-invite", pending.Username) : T("failed");
+                if (_invited?.Id == pending.Copy)
+                {
+                    _invited = null;
+                }
                 break;
             case PendingAction.Code:
                 var issued = Admin.IssueSetupCode(pending.ProfileId, _admin);

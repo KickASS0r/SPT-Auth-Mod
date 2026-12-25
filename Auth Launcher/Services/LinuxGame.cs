@@ -114,7 +114,7 @@ public static class LinuxGame
             process=new Process{StartInfo=start,EnableRaisingEvents=true};
             process.OutputDataReceived+=Line;process.ErrorDataReceived+=Line;
             process.Exited+=(_,_)=>{lock(log)log.Dispose();};
-            if(!process.Start())throw new InvalidOperationException(Loc.Message("Cannot start EFT."));
+            if(!process.Start())throw new InvalidOperationException(Loc.Message("Cannot start the game."));
             process.BeginOutputReadLine();process.BeginErrorReadLine();
             return process;
         }

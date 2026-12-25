@@ -11,12 +11,21 @@ internal static class Program
     /// <summary>Set when a second start asks this window to come to the front.</summary>
     public static EventWaitHandle? ShowRequest { get; private set; }
 
+    /// <summary>This is the first run of a version the updater just installed.</summary>
+    public static bool Updated { get; private set; }
+
     [STAThread]
     public static void Main(string[] args)
     {
+        Updated = Services.SelfUpdate.IsAfterUpdate(args);
         // one host per folder: two hosts would fight over the same server
         var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(HostSettings.BaseDir.ToLowerInvariant())))[..16];
-        _mutex = new Mutex(true, @"Local\SPT.Auth.Host." + id, out var first);
+        bool first = Services.SelfUpdate.Acquire(args, () =>
+        {
+            _mutex?.Dispose();
+            _mutex = new Mutex(true, @"Local\SPT.Auth.Host." + id, out var created);
+            return created;
+        });
         if (!first)
         {
             if (OperatingSystem.IsWindows())

@@ -20,6 +20,8 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <DebugType>embedded</DebugType>
     <AvaloniaTelemetryEnabled>false</AvaloniaTelemetryEnabled>
+    <!-- only for tests of the updater: own release server and key from environment variables -->
+    <DefineConstants Condition="'$(SptAuthUpdateTest)' == 'true'">$(DefineConstants);SPTAUTH_UPDATE_TEST</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -33,6 +35,8 @@
     <Compile Include="..\Auth Launcher\Theme.cs" Link="Shared\Theme.cs" />
     <!-- same mod scan as the launcher's mods page -->
     <Compile Include="..\Auth Launcher\Services\HostLink.cs" Link="Shared\HostLink.cs" />
+    <!-- updates from the GitHub releases, same code as in the launcher -->
+    <Compile Include="..\Auth Launcher\Services\SelfUpdate.cs" Link="Shared\SelfUpdate.cs" />
     <Compile Include="..\Auth Launcher\Services\ModScanner.cs" Link="Shared\ModScanner.cs" />
     <!-- marks the lines of the mods, so that log text cannot pass for them -->
     <Compile Include="..\Auth Server\ConsoleChannel.cs" Link="Shared\ConsoleChannel.cs" />

@@ -19,6 +19,13 @@ public static class Protection
     public static bool Undecided(string runtime) =>
         Installed(runtime) && !File.Exists(Config(runtime)) && !File.Exists(Path.Combine(Folder(runtime), "data", "authenticator.db"));
 
+    /// <summary>
+    /// True when a running server has to answer with the password protection. A missing Authenticator.dll next to existing accounts
+    /// counts too, for example after a virus scanner took it away. Removing the mod means deleting its folder, then nothing is expected.
+    /// </summary>
+    public static bool Wanted(string runtime) =>
+        (Installed(runtime) || File.Exists(Path.Combine(Folder(runtime), "data", "authenticator.db"))) && Read(runtime).Enabled;
+
     /// <summary>What the mod will do at the next start; Broken: the mod ignores the file and keeps the protection on.</summary>
     public static (bool Enabled, bool Broken) Read(string runtime)
     {

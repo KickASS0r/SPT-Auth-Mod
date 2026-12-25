@@ -150,7 +150,12 @@ public partial class MainWindow
     void ShowEntryPanel()
     {
         // while connecting the launcher is locked; PromptPending opens the sign-in afterwards
-        if(_authServer && !SignedIn){if(!Locked)_=SignInAsync();}
+        if(_authServer && !SignedIn)
+        {
+            // an invitation for a new player leads straight to the new profile
+            if(InvitationFor(_settings.CurrentAddress) is {Username:null})ShowCreatePanel();
+            else if(!Locked)_=SignInAsync();
+        }
         else ShowCreatePanel();
     }
 
@@ -201,8 +206,15 @@ public partial class MainWindow
         AuthRemember.IsEnabled=PasswordStore.Supported;
         AuthRemember.IsChecked=_passwords.UserFor(_settings.CurrentAddress)!=null;
         if(!change && _authNotice is {} notice){AuthError.Text=notice;AuthError.IsVisible=true;_authNotice=null;}
+        if(!change && InvitationFor(_settings.CurrentAddress) is {Username:{} invited} invite)
+        {
+            AuthUser.Text=invited;
+            AuthSetupToggle.IsChecked=true;
+            AuthCode.Text=invite.Code;
+        }
         UpdateAuthFields();
         ShowModal(ServerLoginPanel);
+        if(AuthSetupToggle.IsChecked==true){AuthNewPassword.Focus();return _authReply.Task;}
         _=FillSavedPasswordAsync();
         (change||AuthUser.Text!=""?AuthPassword:AuthUser).Focus();
         return _authReply.Task;
@@ -290,17 +302,30 @@ public partial class MainWindow
         if(!_authChange && user==""){Error(R("Введи логин","Enter your login"));return;}
         if((setup||_authChange) && next!=(AuthRepeat.Text??"")){Error(R("Новые пароли не совпадают","The new passwords do not match"));return;}
         if(setup && string.IsNullOrWhiteSpace(AuthCode.Text)){Error(R("Введи код настройки","Enter the setup code"));return;}
+        string code="";
+        if(setup)
+        {
+            if(!TakeCode(AuthCode.Text,_api.Address,out code,out var invited,out var problem)){Error(problem!);return;}
+            if(LooksLikeInvitation(AuthCode.Text) && !user.Equals(invited,StringComparison.OrdinalIgnoreCase))
+            {
+                Error(invited==null
+                    ?R("Это приглашение для нового игрока. Нажми «Новый профиль».","This invitation is for a new player. Use \"New profile\".")
+                    :R("Это приглашение для логина","This invitation is for login")+": "+invited);
+                return;
+            }
+        }
         if(!setup && password==""){Error(R("Введи пароль","Enter your password"));return;}
         _authBusy=true;ServerLoginPanel.IsEnabled=false;
         try
         {
             var reply=_authChange ? await _api.AuthPasswordAsync(password,next)
-                : setup ? await _api.AuthSetupAsync(user,AuthCode.Text!.Trim(),next)
+                : setup ? await _api.AuthSetupAsync(user,code,next)
                 : await _api.AuthLoginAsync(user,password);
             if(!reply.Ok){Error(AuthMessage(reply));return;}
             if(!_authChange)
             {
                 RememberSession();
+                if(setup && InvitationFor(_api.Address) is {Username:not null})_invitation=null;
                 _settings.LastProfiles[_settings.CurrentAddress]=reply.Username??user;
                 _settings.Save();
                 _noAutoSignIn.Remove(_api.Address);
@@ -362,13 +387,26 @@ public partial class MainWindow
     async Task CreateServerProfileAsync(string username,string password,string edition,bool pin,bool remember)
     {
         if(_api==null)return;
+        if(!TakeCode(CreateInvite.Text,_api.Address,out var invitation,out var invited,out var problem)){ShowCreateError(problem!);return;}
+        if(invited!=null)
+        {
+            ShowCreateError(R("Это приглашение для существующего логина. Войди с ним как с кодом настройки","This invitation is for an existing login. Sign in with it as a setup code")+": "+invited);
+            return;
+        }
         _editing=true;
         CreatePanel.IsEnabled=false;
         UpdatePlayButton();
         try
         {
-            var reply=await _api.AuthRegisterAsync(username,password,edition);
-            if(!reply.Ok){ShowCreateError(AuthMessage(reply));return;}
+            var reply=await _api.AuthRegisterAsync(username,password,edition,invitation==""?null:invitation);
+            if(!reply.Ok)
+            {
+                if(reply.Error is "invitation_required" or "invitation_invalid")CreateInvite.IsVisible=true;
+                ShowCreateError(AuthMessage(reply));
+                return;
+            }
+            if(InvitationFor(_api.Address) is {Username:null})_invitation=null;
+            CreateInvite.Text="";
             CreatePassword.Text="";
             RememberSession();
             _noAutoSignIn.Remove(_api.Address);
@@ -408,6 +446,8 @@ public partial class MainWindow
         "password_too_long"=>R("Пароль слишком длинный","Password too long"),
         "password_equals_username"=>R("Пароль не должен совпадать с логином","Password must differ from the login"),
         "registration_closed"=>R("Регистрация на сервере закрыта","Registration is closed on this server"),
+        "invitation_required"=>R("Для нового профиля на этом сервере нужно приглашение. Попроси его у владельца сервера и вставь выше.","This server needs an invitation for a new profile. Ask the server owner for one and paste it above."),
+        "invitation_invalid"=>R("Приглашение недействительно: истекло, отозвано или уже использовано. Попроси у владельца сервера новое.","The invitation is not valid: expired, revoked or already used. Ask the server owner for a new one."),
         "register_failed"=>Loc.T("errProfileExists"),
         "username_reserved"=>R("Этот логин зарезервирован, выбери другой.","This login is reserved, please choose another one."),
         "not_logged_in"=>R("Сессия истекла. Войди снова.","Session expired. Sign in again."),

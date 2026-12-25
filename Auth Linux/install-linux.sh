@@ -116,6 +116,12 @@ if [ -z "$DOTNET" ]; then
 fi
 echo ".NET: $DOTNET"
 echo "The server runs as user $ACCOUNT from $ROOT"
+if [ "$ACCOUNT" != sptauth ]; then
+    echo
+    echo "WARNING: below /home the server shares the rights of the user $ACCOUNT. A hole in a server mod then reaches"
+    echo "everything of this user, also this script that you start as root. Safer: put the SPT folder into /opt/spt."
+    echo
+fi
 
 # the service stops first: nothing it runs may change files while root works with them
 UPDATE=0

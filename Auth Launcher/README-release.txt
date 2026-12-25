@@ -15,7 +15,7 @@ Das Archiv nicht direkt in SPT_Runtime entpacken.
 VORAUSSETZUNGEN
 
 - Windows x64.
-- SPT 5.0 oder SPT 4.1 (ab 4.1.6) mit vorbereitetem Spielclient. Der Launcher erkennt die
+- SPT 5.0 oder SPT 4.1 (ab 4.1.7) mit vorbereitetem Spielclient. Der Launcher erkennt die
   Version selbst; der mitgelieferte Server-Mod (user/mods/SptAuth.Server) gehört zu diesem Paket:
   SPT.Auth.Launcher-<Version>.zip für 5.0, SPT.Auth.Launcher-<Version>-SPT4.1.zip für 4.1.
 - .NET 10 x64 Runtime, mindestens 10.0.16.
@@ -33,6 +33,10 @@ Server mit dem Mod "Authenticator" verlangen ein Passwort; das Spiel startet dan
 Mit "Passwort merken" im Anmeldefenster meldet sich der Launcher künftig selbst an. Das Passwort liegt für dein
 Windows-Konto verschlüsselt in SptAuth.passwords.json; Haken entfernen löscht es sofort.
 
+Einladung (Server mit Authenticator ab 1.11.0): Die Zeile vom Serverbesitzer (beginnt mit SPTAUTH1:) unter "Server
+hinzufügen" einfügen. Adresse, Zertifikat und Code sind dann eingetragen. Nimm nur Einladungen an, die direkt vom
+Besitzer kommen; sie gelten einmal und laufen ab.
+
 Profil mitnehmen (Server mit Authenticator ab 1.10.0): Bei "Lokal" Rechtsklick auf dein Profil, "Zu Server
 übertragen…" oder "Von Server holen…", Server wählen und anmelden. Oder: Server unten rechts wählen, anmelden, dann oben rechts auf deinen
 Namen klicken: "Profil herunterladen…" und später "Profil hochladen…". Der Launcher legt die Datei selbst in dein SPT und
@@ -44,6 +48,19 @@ des Servers (BepInEx/plugins, BepInEx/patchers) mit Fortschrittsanzeige, prüft 
 legt entfernte Dateien in SptAuth-sync/backup im Spielordner ab. Ersetzt NarcoNet.
 Mods sind Programme und laufen mit deinen Rechten: Gleiche nur mit Servern ab, deren Besitzer du vertraust.
 
+UPDATES
+
+Einstellungen, "Jetzt prüfen": SPT AUTH sucht auf GitHub nach einer neuen Version für dein SPT und zeigt Version,
+Größe und Änderungen. Erst nach "Jetzt aktualisieren" lädt es sie. Auf Wunsch sucht es auch beim Start.
+- Installiert wird nur, was mit dem Schlüssel von SPT AUTH signiert ist. Versionen ohne gültige Signatur nennt SPT AUTH nur
+  als Warnung. Spiel und SPT AUTH Host müssen beendet sein, den Server des Launchers beendet SPT AUTH selbst.
+- Ein Update ersetzt nur Dateien von SPT AUTH. Profile, Passwörter, Einstellungen und andere Mods bleiben.
+- Launcher und Host werden zusammen aktualisiert, wenn beide im selben SPT-Ordner liegen.
+- Die bisherigen Dateien liegen danach in SptAuth-update/backup im Spielordner (die letzten 3 Stände). Jeder Stand
+  enthält nur die Dateien, die das Update ersetzt hat. Zurück: Programme und Server beenden und den Inhalt der
+  Unterordner über den Spielordner kopieren, vom neuesten bis zum gewünschten der Reihe nach.
+- Bricht ein Update ab, stellt SPT AUTH die alte Version selbst wieder her, spätestens beim nächsten Start.
+
 INTERNETZUGRIFFE
 
 SPT AUTH sammelt keine Daten und hat keine Telemetrie. Verbindungen gibt es nur hierhin:
@@ -52,6 +69,9 @@ SPT AUTH sammelt keine Daten und hat keine Telemetrie. Verbindungen gibt es nur 
   Welche Dateien kommen, siehst du vorher und kannst abbrechen.
 - api.ipify.org: nur nach Klick auf "Öffentliche IP abrufen" im Fenster für Freunde. Der Dienst sieht dabei deine
   öffentliche IP-Adresse, sonst wird nichts gesendet.
+- GitHub (api.github.com, github.com und dessen Download-Server): nur nach Klick auf "Jetzt prüfen" in den
+  Einstellungen oder wenn du die Suche beim Start einschaltest (ab Werk aus). Geladen wird ein Update erst nach
+  "Jetzt aktualisieren". GitHub sieht dabei deine IP-Adresse sowie Name und Version des Programms.
 Links zur Forge, zu GitHub und zum Fika-Wiki öffnen nur nach Klick deinen Browser.
 
 DEINSTALLATION
@@ -82,7 +102,7 @@ Do not extract the archive directly into SPT_Runtime.
 REQUIREMENTS
 
 - Windows x64.
-- SPT 5.0 or SPT 4.1 (4.1.6 or later) with a prepared game client. The launcher detects the
+- SPT 5.0 or SPT 4.1 (4.1.7 or later) with a prepared game client. The launcher detects the
   version itself; the bundled server mod (user/mods/SptAuth.Server) belongs to this package:
   SPT.Auth.Launcher-<version>.zip for 5.0, SPT.Auth.Launcher-<version>-SPT4.1.zip for 4.1.
 - .NET 10 x64 runtime, 10.0.16 or later.
@@ -100,6 +120,10 @@ Servers running the "Authenticator" mod require a password; the game then starts
 With "Remember password" in the sign-in window the launcher signs in by itself from then on. The password is kept in
 SptAuth.passwords.json, encrypted for your Windows account; unticking the box deletes it at once.
 
+Invitation (server with Authenticator 1.11.0 or later): paste the line from the server owner (it starts with SPTAUTH1:)
+into "Add server". Address, certificate and code are then filled in. Accept only invitations that come directly from
+the owner; they work once and expire.
+
 Taking your profile along (server with Authenticator 1.10.0 or later): on "Local" right-click your profile, "Send to
 server…" or "Fetch from server…", choose the server and sign in. Or: choose the server at the bottom right, sign in, then
 click your name at the top right: "Download profile…" and later "Upload profile…". The launcher puts the file into your SPT
@@ -111,6 +135,19 @@ server's client mods (BepInEx/plugins, BepInEx/patchers) with a progress window,
 SHA-256 and keeps removed files in SptAuth-sync/backup in the game folder. Replaces NarcoNet.
 Mods are programs and run with your rights: only sync with servers whose owner you trust.
 
+UPDATES
+
+Settings, "Check now": SPT AUTH looks on GitHub for a new version for your SPT and shows version, size and changes.
+It downloads only after "Update now". If you like, it also looks at startup.
+- Only files signed with the key of SPT AUTH are installed. Versions without a valid signature are only named as a
+  warning. The game and SPT AUTH Host must be closed; SPT AUTH stops the server of the launcher by itself.
+- An update replaces only files of SPT AUTH. Profiles, passwords, settings and other mods stay.
+- Launcher and host are updated together when both are in the same SPT folder.
+- The previous files are then in SptAuth-update/backup in the game folder (the last 3 states). Each state holds only
+  the files the update replaced. To go back: close the programs and the server, then copy the contents of the
+  subfolders over the game folder, one after the other from the newest to the wanted one.
+- If an update is cut off, SPT AUTH restores the old version by itself, at the next start at the latest.
+
 NETWORK ACCESS
 
 SPT AUTH collects no data and has no telemetry. It only connects to:
@@ -119,6 +156,9 @@ SPT AUTH collects no data and has no telemetry. It only connects to:
   You see the files beforehand and can cancel.
 - api.ipify.org: only after a click on "Get public IP" in the window for friends. The service sees your
   public IP address, nothing else is sent.
+- GitHub (api.github.com, github.com and its download servers): only after a click on "Check now" in the settings
+  or when you switch on the check at startup (off by default). An update is downloaded only after "Update now".
+  GitHub then sees your IP address and the name and version of the program.
 Links to The Forge, GitHub and the Fika wiki open your browser, only when you click them.
 
 UNINSTALL

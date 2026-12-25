@@ -27,7 +27,7 @@ public sealed class AuthGate(
     Sessions sessions,
     Throttle throttle,
     AuthApi api,
-    AuthStore store,
+    SecurityNotices notices,
     ProfileActivityService activity,
     PlayerActivity players,
     ISptLogger<AuthGate> logger
@@ -166,7 +166,9 @@ public sealed class AuthGate(
             return;
         }
         if ((ServiceHostAnonymous.Contains(path) || IsBundleFile(path))
-            && sessions.IsServiceHost(ip))
+            && sessions.IsServiceHost(ip)
+            // behind a proxy everybody has its address, which may also be the one of a headless client
+            && Http.IsCallersAddress(context))
         {
             await spt.HandleAsync(MongoId.Empty(), context, cancellationToken);
             return;
@@ -191,7 +193,7 @@ public sealed class AuthGate(
         logger.Warning($"[Authenticator] Rejected (no valid sign-in): {Http.ForLog(path)} from {ip}");
         if (throttle.Fail(tokenKey, settings.Options.MaxInvalidTokensPerIp))
         {
-            store.Audit("lockout", null, null, ip.ToString(), "invalid_tokens");
+            notices.Report("lockout", null, null, ip.ToString(), "invalid_tokens");
             logger.Warning($"[Authenticator] Too many requests without a valid sign-in from {ip}, locked for {settings.Options.LockoutMinutes} min");
         }
         await Http.ErrorAsync(context, StatusCodes.Status401Unauthorized, "not_logged_in");
@@ -205,11 +207,9 @@ public sealed class AuthGate(
 
     private bool IsTrustedTool(HttpContext context, string path, IPAddress ip)
     {
-        var headers = context.Request.Headers;
         return settings.Options.AnonymousRoutes.Contains(path.TrimEnd('/'), StringComparer.OrdinalIgnoreCase)
             && settings.Options.AnonymousRouteAddresses.Contains(ip.ToString(), StringComparer.OrdinalIgnoreCase)
-            && !headers.ContainsKey("X-Forwarded-For") && !headers.ContainsKey("X-Real-IP") && !headers.ContainsKey("Forwarded")
-            && !headers.ContainsKey("X-Original-For"); // left by the server after it applied X-Forwarded-For
+            && Http.IsDirect(context);
     }
 
     private async Task ForwardAsync(HttpContext context, SessionState session, string token, CancellationToken cancellationToken)

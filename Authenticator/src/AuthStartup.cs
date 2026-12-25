@@ -56,6 +56,10 @@ public sealed class AuthStartup(AuthSettings settings, AuthStore store, Sessions
         int withPassword = accounts.Count(a => a.PasswordHash is not null);
         string headlessNote = headless.Count > 0 ? $", {headless.Count} headless (service token only)" : string.Empty;
         logger.Success($"[Authenticator] Active: {accounts.Count} profiles, {withPassword} with password, {pending.Count} waiting for setup{headlessNote}.");
+        if (settings.InvitationUndecided && settings.Options.AllowRegistration)
+        {
+            logger.Warning("[Authenticator] Everybody who reaches this server can create a profile. New since 1.11.0: \"requireinvite on\" lets new players in with an invitation only, \"requireinvite off\" keeps it open and ends this notice.");
+        }
         return Task.CompletedTask;
     }
 }

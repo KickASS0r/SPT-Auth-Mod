@@ -184,14 +184,136 @@ public partial class MainWindow
     {
         if (_modsOff) return;
         var url = SicUrl(RuntimeFolder, out _);
-        if (url != null && Diagnosis.IsListening(new Uri(url).Port))
+        // an unknown owner counts as this server: then the line is not trusted by itself
+        if (url != null && _server.ProcessId is { } pid && Diagnosis.IsListening(new Uri(url).Port) && PortOwner.Is(new Uri(url).Port, pid) != false)
         {
-            bool wanted = Protection.Installed(RuntimeFolder) && Protection.Read(RuntimeFolder).Enabled;
+            bool wanted = Protection.Wanted(RuntimeFolder);
             var started = _server.StartedAt;
             if (wanted ? await ProtectionAnswers(url) : await ReadyInTime()) return;
             if (_modsOff || !_server.Running || _server.StartedAt != started) return;
         }
         OnAllModsOff();
+    }
+
+    private DateTime? _listeningSince;
+    private DateTime _notReadyWarned, _protectionChecked;
+    private bool _protectionWanted;
+    private string? _runNotice, _startNotice;
+    private bool _notReadyShown;
+
+    /// <summary>What the installed files tell before a start: the server is too old for the mods of SPT AUTH. Only a warning.</summary>
+    private string? OldServerWarning()
+    {
+        var mods = Diagnosis.NeedNewerSpt(RuntimeFolder);
+        if (mods.Count == 0) return null;
+        var names = string.Join(", ", mods.Select(m => m.Mod));
+        var (needed, installed) = (mods.Max(m => m.Needed)!, mods[0].Installed);
+        bool otherLine = (needed.Major, needed.Minor) != (installed.Major, installed.Minor);
+        var text = Text.F(otherLine ? "sptOtherLine" : "sptTooOld", names, needed.ToString(3), installed.ToString(3));
+        if (mods.Any(m => m.Mod == "SptAuth.Server")) text += " " + Text.T("noConsole");
+        if (mods.Any(m => m.Mod == "Authenticator") && Protection.Read(RuntimeFolder).Enabled) text += " " + Text.T("protectionOff");
+        return text;
+    }
+
+    /// <summary>Remembers what the start found: the notice stays while this server runs, whatever happens to the files.</summary>
+    private void BeginRun()
+    {
+        _listeningSince = null;
+        _protectionWanted = Protection.Wanted(RuntimeFolder);
+        _runNotice = _startNotice = OldServerWarning();
+        _notReadyShown = false;
+        if (_runNotice != null) HostLine(_runNotice, LineKind.Warning);
+    }
+
+    private void RunNotice(string text)
+    {
+        _runNotice = text;
+        Notice(text);
+    }
+
+    /// <summary>
+    /// The server never reported ready: SptAuth.Server was not loaded, or another program holds the port. Only a warning,
+    /// the server goes on. Called every second.
+    /// </summary>
+    private async Task CheckNotReady()
+    {
+        if (_state != State.Starting || !_server.Running || _startFailed) { _listeningSince = null; return; }
+        var started = _server.StartedAt;
+        if (_notReadyWarned == started || _server.ProcessId is not { } pid) return;
+        var url = SicUrl(RuntimeFolder, out _);
+        if (url == null) return;
+        int port = new Uri(url).Port;
+        bool? own = PortOwner.Is(port, pid);
+        if (own == null && !Diagnosis.IsListening(port)) { _listeningSince = null; return; }
+        _listeningSince ??= DateTime.Now;
+        if (DateTime.Now - _listeningSince < Diagnosis.StartFailureGrace) return;
+        _notReadyWarned = started;
+        if (own == false)
+        {
+            // whoever answers there is not this server, so nothing can be said about its mods
+            var taken = Text.F("portTaken", port);
+            HostLine(taken, LineKind.Warning);
+            _notReadyShown = true;
+            RunNotice(taken);
+            Notify(Text.T("portTakenTitle"), taken, problem: true);
+            return;
+        }
+        // the exact reason is already on screen when the server is too old
+        var text = _runNotice ?? Text.T("notReady");
+        if (_protectionWanted && !text.Contains(Text.T("protectionOff"), StringComparison.Ordinal) && await ProtectionMissing(url))
+            text += " " + Text.T("protectionOff");
+        if (_state != State.Starting || !_server.Running || _server.StartedAt != started) return;
+        if (text != _runNotice) HostLine(text, LineKind.Warning);
+        _notReadyShown = true;
+        RunNotice(text);
+        Notify(Text.T("notReadyTitle"), text, problem: true);
+        _ = CheckServerMods();
+    }
+
+    /// <summary>The server reported ready after all: a "not ready" notice is outdated, what the start itself found stays.</summary>
+    private void ClearNotReady()
+    {
+        if (!_notReadyShown) return;
+        _notReadyShown = false;
+        _runNotice = _startNotice;
+        CheckSetup();
+    }
+
+    /// <summary>
+    /// "Ready" only says that SptAuth.Server was loaded. SPT skips a mod that it cannot load and goes on, so the running server
+    /// is asked once per start whether the Authenticator answers. Called every second.
+    /// </summary>
+    private async Task CheckProtection()
+    {
+        if (_state != State.Running || !_protectionWanted || _modsOff || _server.ProcessId is not { } pid) return;
+        var started = _server.StartedAt;
+        if (_protectionChecked == started) return;
+        var url = SicUrl(RuntimeFolder, out _);
+        if (url == null) return;
+        // ready comes shortly before the server listens; if Windows does not tell the owner, any listener is asked
+        int port = new Uri(url).Port;
+        if (!(PortOwner.Is(port, pid) ?? Diagnosis.IsListening(port))) return;
+        _protectionChecked = started;
+        if (!await ProtectionMissing(url)) return;
+        if (_state != State.Running || _modsOff || !_server.Running || _server.StartedAt != started) return;
+        var text = Text.T("authMissing") + " " + Text.T("protectionOff");
+        if (_runNotice == null || !_runNotice.Contains(Text.T("protectionOff"), StringComparison.Ordinal))
+        {
+            HostLine(text, LineKind.Error);
+            RunNotice(text);
+        }
+        Notify(Text.T("authMissingTitle"), text, problem: true);
+    }
+
+    /// <summary>True when the Authenticator does not answer several times in a row: a busy server is not an open one.</summary>
+    private static async Task<bool> ProtectionMissing(string url)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            if (await ProtectionAnswers(url)) return false;
+            if (attempt == 2) return true;
+            await Task.Delay(TimeSpan.FromSeconds(2));
+        }
     }
 
     private async Task<bool> ReadyInTime()
@@ -220,7 +342,7 @@ public partial class MainWindow
         if (_modsOff) return;
         _modsOff = true;
         _ = CheckServerMods();
-        if (Protection.Installed(RuntimeFolder) && Protection.Read(RuntimeFolder).Enabled)
+        if (Protection.Wanted(RuntimeFolder))
         {
             _userStop = true;
             _server.Kill();
@@ -231,7 +353,7 @@ public partial class MainWindow
         }
         SetState(State.Running);
         HostLine(Text.T("dgAllOff"), LineKind.Error);
-        Notice(Text.T("dgAllOff"));
+        RunNotice(Text.T("dgAllOff"));
         Notify(Text.T("dgAllOffTitle"), Text.T("dgAllOff"), problem: true);
     }
 
@@ -261,7 +383,8 @@ public partial class MainWindow
             var runtime = RuntimeFolder;
             var headless = HeadlessFolders();
             var summary = Summary(runtime);
-            var file = await Task.Run(() => SupportPackage.Create(runtime, headless.Select(h => h.Folder), summary, AllReports(runtime, headless)));
+            var (address, notes) = (_settings.InviteAddress, _noteTexts.ToList());
+            var file = await Task.Run(() => SupportPackage.Create(runtime, headless.Select(h => h.Folder), summary, AllReports(runtime, headless), address, notes));
             HostLine(Text.F("dgPackageDone", file), LineKind.Host);
             ModCopyStatus.Text = Text.F("dgPackageDone", Path.GetFileName(file));
             if (OperatingSystem.IsWindows()) Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{file}\""))?.Dispose();

@@ -33,6 +33,9 @@ public static class Network
         return (JsonSerializer.Deserialize<string>(Value("ip"))!, int.Parse(Value("port")), Flag("enableDefaultUser") && Flag("allowDefaultUserFromAnyIp"));
     }
 
+    /// <summary>Sign-in to the web console is switched off: everybody who reaches the server is its administrator.</summary>
+    public static bool ConsoleOpen(string runtime) => Find(File.ReadAllBytes(SptFile(runtime))).TryGetValue("webAuthenticationConfig/enabled", out var v) && v.Raw == "false";
+
     public static void Write(string runtime, bool open, int port)
     {
         var ip = open ? "\"0.0.0.0\"" : "\"127.0.0.1\"";

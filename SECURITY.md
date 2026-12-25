@@ -17,7 +17,8 @@ Once a fix is released, the release notes describe the problem. You are credited
 - It checks who may use a profile on your SPT server. It does not turn SPT into a service that is safe on the open internet. Put a VPN such as WireGuard in front of it.
 - The game itself does not verify the server certificate.
 - Mod sync hands out the mods the server owner chose. Mods are programs. Only sync with servers whose owner you trust.
-- The SPT web console (SIC) has its own sign-in. Change its default account before you open the server to others.
+- The SPT web console (SIC) has its own sign-in. While its default account still has the starting password, SPT AUTH accepts it on the server PC only. Change it before you open the server to others.
+- An invitation is a secret. Whoever has the text can redeem it once. Send it only to the player it is meant for.
 
 ## Deutsch
 

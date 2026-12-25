@@ -27,6 +27,7 @@ public sealed class ServerProcess
 
     /// <summary>Reply lines with secrets (setup codes); see Authenticator AccountConsoleCommandProvider.</summary>
     public const string SecretPrefix = "[Console] @secret ";
+    private const string InvitesPrefix = "[Console] @json invites ";
 
     /// <summary>Machine-readable reply lines: "[Console] @json &lt;kind&gt; &lt;json&gt;".</summary>
     public const string JsonPrefix = "[Console] @json ";
@@ -75,7 +76,7 @@ public sealed class ServerProcess
             var dll = Path.Combine(Path.GetDirectoryName(serverExe)!, "user", "mods", "SptAuth.Server", "SptAuth.Server.dll");
             return File.Exists(dll) && AssemblyName.GetAssemblyName(dll).Version < new Version(1, 10, 2);
         }
-        catch (Exception ex) when (ex is IOException or BadImageFormatException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or BadImageFormatException or UnauthorizedAccessException or OverflowException)
         {
             return false;
         }
@@ -172,7 +173,8 @@ public sealed class ServerProcess
         else if (OutdatedMod && stripped.StartsWith(ConsoleChannel.Prefix + "Server ready", StringComparison.Ordinal)) clean = stripped;
         else if (clean != stripped) data = " " + data;
         // a setup code from the Authenticator: shown once in the window, never written to the log file
-        Write(clean.StartsWith(SecretPrefix, StringComparison.Ordinal) ? SecretPrefix + "(hidden)" : clean);
+        // invitations: their notes often name people
+        Write(clean.StartsWith(SecretPrefix, StringComparison.Ordinal) ? SecretPrefix + "(hidden)" : clean.StartsWith(InvitesPrefix, StringComparison.Ordinal) ? InvitesPrefix + "(hidden)" : clean);
         try { Line?.Invoke(data, error); }
         catch { /* a broken listener must not end the reader */ }
     }
@@ -201,7 +203,8 @@ public sealed class ServerProcess
         try
         {
             lock (input) input.WriteLine(command);
-            Write("> " + command);
+            // address and note of an invitation
+            Write("> " + (command.TrimStart().StartsWith("invite ", StringComparison.OrdinalIgnoreCase) ? "invite (hidden)" : command));
             return true;
         }
         catch (IOException)

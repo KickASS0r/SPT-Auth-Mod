@@ -16,11 +16,13 @@ public static class SupportPackage
 {
     private const int Half = 1024 * 1024;
 
-    public static string Create(string runtime, IEnumerable<string> headlessFolders, string summary, IEnumerable<HealthReport> reports)
+    public static string Create(string runtime, IEnumerable<string> headlessFolders, string summary, IEnumerable<HealthReport> reports, string? inviteAddress = null, IEnumerable<string>? notes = null)
     {
         var root = Backup.RootOf(runtime);
         var headless = headlessFolders.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var redactor = Redactor.For(runtime, headless);
+        if (inviteAddress is not null) redactor.Know(inviteAddress.LastIndexOf(':') is > 0 and var colon ? inviteAddress[..colon] : inviteAddress, "<server-address>");
+        foreach (var note in notes ?? []) redactor.Know(note, "<note>");
         var file = Path.Combine(runtime, $"SptAuth-support_{DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture)}.zip");
         try
         {
@@ -107,7 +109,12 @@ public sealed partial class Redactor
             {
                 n++;
                 redactor.Know(Path.GetFileNameWithoutExtension(file), $"<profile-{n}>");
-                foreach (var name in Names(file)) redactor.Know(name, $"<player-{n}>");
+                foreach (var name in Names(file))
+                {
+                    redactor.Know(name, $"<player-{n}>");
+                    // the way it stands in lines that hold JSON
+                    if (JsonEncodedText.Encode(name).ToString() is var escaped && escaped != name) redactor.Know(escaped, $"<player-{n}>");
+                }
             }
         foreach (var folder in headlessFolders)
             if (Headless.Inspect(folder).ProfileId is { } token) redactor.Know(token, "<headless-token>");
@@ -156,6 +163,14 @@ public sealed partial class Redactor
     [GeneratedRegex(@"eyJ[\w-]{8,}\.[\w-]+\.[\w-]+")]
     private static partial Regex Jwt();
 
+    // an invitation holds the address of the server and a one-time code
+    [GeneratedRegex(@"SPTAUTH\d*:[A-Za-z0-9+/=_-]+")]
+    private static partial Regex Invitation();
+
+    // the list that the console command "invites" prints
+    [GeneratedRegex(@"(#\d+  \w+ +until [^\r\n]*?  note "")[^\r\n]*")]
+    private static partial Regex InvitationNote();
+
     // same alphabet and shape as SetupCodes in the Authenticator
     [GeneratedRegex(@"\b[A-HJ-NP-Z2-9]{4}(?:-[A-HJ-NP-Z2-9]{4}){2,}\b")]
     private static partial Regex SetupCode();
@@ -185,6 +200,8 @@ public sealed partial class Redactor
         text = UserFolder().Replace(text, "$1<windows-user>");
         text = Authorization().Replace(text, "$1<removed>");
         text = Labelled().Replace(text, "$1<removed>");
+        text = Invitation().Replace(text, "<invitation>");
+        text = InvitationNote().Replace(text, "$1<note>\"");
         text = Jwt().Replace(text, "<removed>");
         foreach (var (pattern, replacement) in _known) text = pattern.Replace(text, replacement);
         text = SetupCode().Replace(text, "<setup-code>");

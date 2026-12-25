@@ -131,7 +131,8 @@ public sealed class SptApi : IDisposable
     public Task<AuthReply> AuthSetupAsync(string username, string setupCode, string newPassword) => AuthAsync(HttpMethod.Post, "setup", new { username, setupCode, newPassword });
     /// <summary>Asks the server for a setup code; the code goes to the server operator, never to this launcher.</summary>
     public Task<AuthReply> AuthForgotAsync(string username) => AuthAsync(HttpMethod.Post, "forgot", new { username });
-    public Task<AuthReply> AuthRegisterAsync(string username, string password, string edition) => AuthAsync(HttpMethod.Post, "register", new { username, password, edition });
+    public Task<AuthReply> AuthRegisterAsync(string username, string password, string edition, string? invitation = null) => AuthAsync(HttpMethod.Post, "register",
+        invitation is null ? new { username, password, edition } : new { username, password, edition, invitation });
     public Task<AuthReply> AuthPasswordAsync(string currentPassword, string newPassword) => AuthAsync(HttpMethod.Post, "password", new { currentPassword, newPassword });
     public Task<AuthReply> AuthRemoveAsync(string password) => AuthAsync(HttpMethod.Post, "remove", new { password });
     public Task<AuthReply> AuthWipeAsync(string password, string edition) => AuthAsync(HttpMethod.Post, "wipe", new { password, edition });

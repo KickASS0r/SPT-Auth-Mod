@@ -14,14 +14,14 @@ public static class ModSyncService
 {
     public static string Folder(string gamePath) => Path.Combine(gamePath, "SptAuth-sync");
 
-    public static SyncPlan Plan(SyncManifest manifest, string gamePath)
+    public static SyncPlan Plan(SyncManifest manifest, string gamePath, CancellationToken cancel = default)
     {
         var cache = new HashCache();
         string file = Path.Combine(Folder(gamePath), "hashes.json");
         cache.Load(file);
-        var plan = SyncRules.Plan(manifest, gamePath, cache);
-        cache.Save(file);
-        return plan;
+        // also after a cancel: what was read already need not be read again
+        try { return SyncRules.Plan(manifest, gamePath, cache, cancel); }
+        finally { cache.Save(file); }
     }
 
     public static async Task ApplyAsync(SptApi api, string gamePath, SyncManifest manifest, SyncPlan plan, bool removeFiles,

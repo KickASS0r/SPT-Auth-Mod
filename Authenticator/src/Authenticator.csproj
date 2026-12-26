@@ -17,6 +17,10 @@
   <PropertyGroup Condition="'$(SptTarget)' == '4.1'">
     <DefineConstants>$(DefineConstants);SPT41</DefineConstants>
   </PropertyGroup>
+  <!-- only tools/modinstalltest.py: a Forge on this machine instead of the real one -->
+  <PropertyGroup Condition="'$(SptAuthUpdateTest)' == 'true'">
+    <DefineConstants>$(DefineConstants);SPTAUTH_UPDATE_TEST</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />
@@ -34,6 +38,13 @@
   <ItemGroup>
     <Compile Include="..\..\Auth Server\ConsoleChannel.cs" Link="Shared\ConsoleChannel.cs" />
     <Compile Include="..\..\Auth Server\InviteText.cs" Link="Shared\InviteText.cs" />
+    <Compile Include="..\..\Auth Server\ModInstall.cs" Link="Shared\ModInstall.cs" />
+    <!-- the same look at the installed mods as in launcher and host -->
+    <Compile Include="..\..\Auth Launcher\Services\ModScanner.cs" Link="Shared\ModScanner.cs" />
+    <Compile Include="..\..\Auth Launcher\Services\ServerModInfo.cs" Link="Shared\ServerModInfo.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(SptAuthUpdateTest)' == 'true'">
+    <Compile Include="..\tools\TestInstall.cs" />
   </ItemGroup>
   <Target Name="CheckMetadataVersion" BeforeTargets="CoreCompile">
     <PropertyGroup>

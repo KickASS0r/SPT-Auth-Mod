@@ -27,6 +27,11 @@ public sealed class ModSync(SaveServer saves, IServiceProvider services) : IOnLo
     private readonly object _lock = new();
     private SyncConfig _config = SyncConfig.Default();
     private DateTime _configTime;
+    /// <summary>State of sync.json whose error was already named, so that not every request repeats it.</summary>
+    private DateTime? _errorTold;
+    private bool _rulesRead;
+    /// <summary>For each client kind what was missing in its last list.</summary>
+    private readonly Dictionary<string, List<string>> _skippedTold = [];
     private readonly Dictionary<string, (SyncManifest Manifest, DateTime Built, Dictionary<string, SyncFile> Files)> _manifests = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Transfer> _transfers = new();
     private Func<HttpContext, string?>? _access;
@@ -54,8 +59,8 @@ public sealed class ModSync(SaveServer saves, IServiceProvider services) : IOnLo
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine(Prefix + "Mod sync: sync.json unreadable, sync is off: " + ex.Message);
             _config = new SyncConfig { Enabled = false };
+            Unreadable(ex);
         }
         if (!Available) Console.WriteLine(Prefix + "Mod sync: no BepInEx folder next to SPT_Runtime, nothing to hand out.");
         else if (_config.Enabled)
@@ -72,9 +77,18 @@ public sealed class ModSync(SaveServer saves, IServiceProvider services) : IOnLo
         if (!File.Exists(ConfigFile)) return;
         var time = File.GetLastWriteTimeUtc(ConfigFile);
         if (time == _configTime) return;
-        var config = SyncConfig.Load(ConfigFile);
+        SyncConfig config;
+        try { config = SyncConfig.Load(ConfigFile); }
+        catch (JsonException)
+        {
+            // the same content fails again: wait until the file changes. A locked file is tried again.
+            _configTime = time;
+            throw;
+        }
         lock (_lock)
         {
+            _rulesRead = true;
+            _errorTold = null;
             _config = config;
             _configTime = time;
             _manifests.Clear();
@@ -91,10 +105,35 @@ public sealed class ModSync(SaveServer saves, IServiceProvider services) : IOnLo
             try { ReloadIfChanged(); }
             catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
             {
-                Console.Error.WriteLine(Prefix + "Mod sync: sync.json unreadable, keeping the previous rules: " + ex.Message);
+                Unreadable(ex);
             }
             return _config;
         }
+    }
+
+    private void Unreadable(Exception ex)
+    {
+        var time = File.GetLastWriteTimeUtc(ConfigFile);
+        lock (_lock)
+        {
+            if (_errorTold == time) return;
+            _errorTold = time;
+        }
+        Console.Error.WriteLine(Prefix + ConsoleChannel.Clean($"Mod sync: sync.json unreadable, {(_rulesRead ? "keeping the previous rules" : "sync is off until the file is corrected")}: {ex.Message}"));
+    }
+
+    /// <summary>Once for each entry: what clients do not get although it is here.</summary>
+    private void TellSkipped(string profile, List<string> skipped)
+    {
+        List<string> fresh;
+        lock (_lock)
+        {
+            fresh = skipped.Where(s => !_skippedTold.Values.Any(told => told.Contains(s))).ToList();
+            // readable again: named anew if it happens once more
+            _skippedTold[profile] = skipped;
+        }
+        if (fresh.Count > 0)
+            Console.WriteLine(Prefix + ConsoleChannel.Clean($"Mod sync warning: not handed out, clients keep what they have (locked, no rights or an unusable name): {string.Join(", ", fresh.Take(5))}{(fresh.Count > 5 ? $" and {fresh.Count - 5} more" : "")}"));
     }
 
     /// <summary>Manifest for one client kind; rebuilt when older than 15 s (unchanged files come from the hash cache).</summary>
@@ -106,6 +145,7 @@ public sealed class ModSync(SaveServer saves, IServiceProvider services) : IOnLo
             if (_manifests.TryGetValue(profile, out var known) && DateTime.UtcNow - known.Built < TimeSpan.FromSeconds(15)) return known.Manifest;
         }
         var manifest = SyncRules.BuildManifest(GameRoot, config, profile, _hashes);
+        TellSkipped(profile, manifest.Skipped);
         // Linux can hold two names that differ only in case; clients on Windows cannot, so the first one counts
         manifest.Files = manifest.Files.DistinctBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
         var files = manifest.Files.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);

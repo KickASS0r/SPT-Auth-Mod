@@ -11,7 +11,7 @@ namespace SptAuth.Linux;
 public sealed partial class Server
 {
     public const string Prefix = ConsoleChannel.Prefix;
-    private const string Secret = Prefix + "@secret ", Sync = Prefix + "@json sync ", Upload = Prefix + "@json upload ", Security = Prefix + "@json security ";
+    private const string Secret = Prefix + "@secret ", Sync = Prefix + "@json sync ", Upload = Prefix + "@json upload ", Security = Prefix + "@json security ", Install = Prefix + ModInstall.Message;
 
     // colours, and sequences that set the title or write to the clipboard of a terminal
     [GeneratedRegex(@"\x1B\[[0-9;?]*[ -/]*[@-~]|\x1B[\]PX^_][^\x07\x1B]*(?:\x07|\x1B\\)?")]
@@ -41,6 +41,9 @@ public sealed partial class Server
     public bool Ready { get; private set; }
     /// <summary>One bad mod made the server start without any mod.</summary>
     public bool ModsOff { get; private set; }
+    private volatile bool _installWanted;
+    /// <summary>Mods chosen in the SIC are checked and wait for a restart.</summary>
+    public bool InstallWanted { get => _installWanted; set => _installWanted = value; }
     private long _failedAt; // Environment.TickCount64, 0 = no sign of it
     /// <summary>
     /// The start ended with an exception; the server then waits for a key press that never comes. One line in the log is no
@@ -54,6 +57,9 @@ public sealed partial class Server
     public bool Running => !_process.HasExited;
     public int ExitCode => _process.ExitCode;
     public Task Exited { get; }
+    private volatile bool _stopAsked, _saved;
+    /// <summary>It was stopped by <see cref="Stop"/>, but never said that all profiles are saved.</summary>
+    public bool StoppedUnsaved => _stopAsked && !_saved;
 
     /// <param name="line">Every output line without colours; secrets are already hidden.</param>
     public Server(string exe, Action<string> line)
@@ -71,6 +77,7 @@ public sealed partial class Server
             },
         };
         _process.StartInfo.Environment[ConsoleChannel.Variable] = _key;
+        _process.StartInfo.Environment[ModInstall.Variable] = "1";
         _process.OutputDataReceived += (_, e) => OnLine(e.Data);
         _process.ErrorDataReceived += (_, e) => OnLine(e.Data);
         if (!_process.Start()) throw new IOException("The server could not be started.");
@@ -104,6 +111,7 @@ public sealed partial class Server
                 }
                 if (text.StartsWith(Prefix + "Server ready", StringComparison.Ordinal)) Ready = _started = true;
                 else if (text.StartsWith(Sync, StringComparison.Ordinal) || text.StartsWith(Upload, StringComparison.Ordinal)) return; // progress for the window of SPT AUTH Host
+                else if (text.StartsWith(Install, StringComparison.Ordinal)) { InstallWanted = true; return; }
                 else if (text.StartsWith(Security, StringComparison.Ordinal))
                 {
                     // comes at any time, also in the middle of an answer: into the log of the service, not into the answer
@@ -122,7 +130,7 @@ public sealed partial class Server
     private bool Listening()
     {
         try { return Diagnosis.IsListening(Network.Read(_runtime).Port); }
-        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or KeyNotFoundException or FormatException or UnauthorizedAccessException) { return true; }
+        catch (Exception) { return true; } // unreadable settings of any kind must not end the thread that reads the output
     }
 
     public const string SecretMark = "@secret ";
@@ -175,11 +183,14 @@ public sealed partial class Server
     /// </summary>
     public async Task<bool> Stop(bool force)
     {
+        // one that is still starting has nothing to save
+        if (Ready || ModsOff) _stopAsked = true;
         if (Ready && !ModsOff)
         {
             try
             {
                 var reply = await Run("stop");
+                if (reply.Any(l => l.StartsWith("All profiles saved", StringComparison.Ordinal))) _saved = true;
                 if (reply.Any(l => l.StartsWith("Save failed", StringComparison.Ordinal)))
                 {
                     if (!force) return false;

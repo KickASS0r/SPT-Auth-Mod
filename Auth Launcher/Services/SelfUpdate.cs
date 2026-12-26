@@ -41,7 +41,9 @@ public sealed class UpdateException(UpdateProblem problem, string detail = "", E
 }
 
 /// <summary>
-/// Updates SPT AUTH from the releases on GitHub, shared by the launcher and the host (Windows only). Nothing here asks
+/// Updates SPT AUTH from the releases on GitHub, shared by the launcher and the host on Windows, the launcher for Linux (see
+/// <see cref="FindLinuxLauncher"/>) and the command "sptauth" of the Linux server (see <see cref="FindLinux"/>, it uses
+/// this only for the check and for the server mods). Nothing here asks
 /// or runs on its own: the window checks, shows what it found and calls <see cref="DownloadAsync"/> and
 /// <see cref="Install"/> only after a click.
 ///
@@ -53,7 +55,7 @@ public static class SelfUpdate
 {
     public const string Repository = "KickASS0r/SPT-Auth-Mod";
     public const string Folder = "SptAuth-update";
-    private const string Host = "SPT.Auth.Host.exe", Launcher = "SPT.Auth.Launcher.exe";
+    private const string Host = "SPT.Auth.Host.exe", Launcher = "SPT.Auth.Launcher.exe", LinuxLauncher = "SPT.Auth.Launcher.Linux", LinuxProgram = "sptauth-linux/SPT.Auth.Linux";
     private const string Staged = ".sptauth-new", Undone = ".sptauth-undone";
     private const long MaxArchive = 100L << 20, MaxUnpacked = 400L << 20;
     private const int KeepBackups = 3;
@@ -87,19 +89,24 @@ public static class SelfUpdate
     /// <summary>The SPT installation around the running program.</summary>
     public sealed record Place(string Root, string Runtime, string Line, Version Spt, IReadOnlyList<Part> Parts)
     {
-        public string Work => Path.Combine(Root, Folder);
+        /// <summary>The Linux server: only its mods are replaced here, by the user the server runs as.</summary>
+        public bool Linux { get; init; }
+        /// <summary>The launcher for Linux: is the game running? Wine processes cannot be found by their name.</summary>
+        public Func<bool>? GameRuns { get; init; }
+        internal bool IsLinuxLauncher => Parts.Any(p => p.Exe == LinuxLauncher);
+        /// <summary>
+        /// The server mods stay together: next to the Authenticator they came with a package for servers, which updates
+        /// both. The package of the launcher for Linux leaves them alone then, so a running server does not matter either.
+        /// </summary>
+        internal bool KeepsServerMods => IsLinuxLauncher && Directory.Exists(Path.Combine(Runtime, "user", "mods", "Authenticator"));
+        public string Work => Linux ? Path.Combine(Runtime, "user", Folder) : Path.Combine(Root, Folder);
     }
 
     public static Place Find(string runtime)
     {
         runtime = Path.TrimEndingDirectorySeparator(Path.GetFullPath(runtime));
-        var core = Path.Combine(runtime, "SPTarkov.Server.Core.dll");
-        if (!OperatingSystem.IsWindows() || Path.GetDirectoryName(runtime) is not { } root || !File.Exists(core) ||
-            !Path.GetFileName(runtime).Equals("SPT_Runtime", StringComparison.OrdinalIgnoreCase))
-            throw new UpdateException(UpdateProblem.Place, runtime);
-        var text = Regex.Match(FileVersionInfo.GetVersionInfo(core).ProductVersion ?? "", @"^\d+\.\d+\.\d+").Value;
-        if (!Version.TryParse(text, out var spt) || spt.ToString(2) is not ("4.1" or "5.0"))
-            throw new UpdateException(UpdateProblem.Place, "SPT " + text);
+        if (!OperatingSystem.IsWindows()) throw new UpdateException(UpdateProblem.Place, runtime);
+        var (root, spt) = Server(runtime);
         var parts = new List<Part>();
         foreach (var (name, exe, tag, archive) in new[]
                  {
@@ -114,6 +121,52 @@ public static class SelfUpdate
         return new Place(root, runtime, spt.ToString(2), spt, parts);
     }
 
+    /// <summary>The Linux server. Its program lies outside of the SPT folder, so the caller names the version.</summary>
+    public static Place FindLinux(string runtime, Version version)
+    {
+        runtime = Path.TrimEndingDirectorySeparator(Path.GetFullPath(runtime));
+        var (root, spt) = Server(runtime);
+        return new Place(root, runtime, spt.ToString(2), spt, [new Part("SPT AUTH for Linux", LinuxProgram, "auth-linux-v", "SPT.Auth.Linux-", Short(version))]) { Linux = true };
+    }
+
+    private static (DateTime, long) _launcherFile;
+
+    private static (DateTime, long) LauncherFile(string runtime) =>
+        new FileInfo(Path.Combine(runtime, LinuxLauncher)) is { Exists: true } file ? (file.LastWriteTimeUtc, file.Length) : default;
+
+    /// <summary>
+    /// First thing in the launcher for Linux. Its file does not tell its version, so the running program names its own,
+    /// and that only counts while its file is still the same. The path of the program is asked for here, because Linux
+    /// adds "(deleted)" to it once the file was replaced; .NET keeps the first answer.
+    /// </summary>
+    public static void RememberLauncher(string runtime)
+    {
+        _ = Environment.ProcessPath;
+        _launcherFile = LauncherFile(runtime);
+    }
+
+    /// <summary>The launcher for Linux.</summary>
+    public static Place FindLinuxLauncher(string runtime, Version version, Func<bool> gameRuns)
+    {
+        runtime = Path.TrimEndingDirectorySeparator(Path.GetFullPath(runtime));
+        var (root, spt) = Server(runtime);
+        var file = LauncherFile(runtime);
+        if (file == default) throw new UpdateException(UpdateProblem.Place, runtime);
+        if (file != _launcherFile) throw new UpdateException(UpdateProblem.Changed);
+        return new Place(root, runtime, spt.ToString(2), spt, [new Part("SPT AUTH Launcher", LinuxLauncher, "spt-auth-launcher-v", "SPT.Auth.Launcher-Linux-", Short(version))]) { GameRuns = gameRuns };
+    }
+
+    private static (string Root, Version Spt) Server(string runtime)
+    {
+        var core = Path.Combine(runtime, "SPTarkov.Server.Core.dll");
+        if (Path.GetDirectoryName(runtime) is not { } root || !File.Exists(core) || !Path.GetFileName(runtime).Equals("SPT_Runtime", StringComparison.OrdinalIgnoreCase))
+            throw new UpdateException(UpdateProblem.Place, runtime);
+        var text = Regex.Match(FileVersionInfo.GetVersionInfo(core).ProductVersion ?? "", @"^\d+\.\d+\.\d+").Value;
+        if (!Version.TryParse(text, out var spt) || spt.ToString(2) is not ("4.1" or "5.0"))
+            throw new UpdateException(UpdateProblem.Place, "SPT " + text);
+        return (root, spt);
+    }
+
     private static Version Short(Version v) => new(v.Major, v.Minor, Math.Max(v.Build, 0));
 
     // ---------- looking for a new version ----------
@@ -124,7 +177,12 @@ public static class SelfUpdate
     }
 
     /// <summary>What the signature covers.</summary>
-    public sealed record Signed(string File, long Size, string Sha256, Version MinSpt);
+    public sealed record Signed(string File, long Size, string Sha256, Version MinSpt)
+    {
+        /// <summary>The whole signed note, to check the archive again somewhere else.</summary>
+        public byte[] Note { get; init; } = [];
+        public bool Fits(byte[] archive) => archive.LongLength == Size && Convert.ToHexString(SHA256.HashData(archive)).ToLowerInvariant() == Sha256;
+    }
 
     /// <summary>A newer version of an installed part, its signature is valid.</summary>
     public sealed record Offer(Part Part, Release Release, Signed Signed)
@@ -172,14 +230,17 @@ public static class SelfUpdate
     /// <summary>
     /// The newest version with a valid signature for every installed part that is older, so launcher and host never part.
     /// Releases without a valid signature are only named: every version since the first updater is signed, so a missing
-    /// signature is as suspicious as a wrong one. Downloads no archive.
+    /// signature is as suspicious as a wrong one. Downloads no archive. When the newest version needs a newer SPT, it is only
+    /// named, together with the newest one that this SPT can run. Is there none, the package of the installed host is offered
+    /// if the server mods are older than the host.
     /// </summary>
     public static async Task<(List<Offer> Offers, List<string> Unsigned)> CheckAsync(Place place, List<(string Prefix, Release Release)> releases, CancellationToken cancel = default)
     {
         var unsigned = new List<string>();
         Release? Of(Part part, Version version) => releases.Where(r => r.Prefix == part.TagPrefix && r.Release.Version == version && r.Release.Files.ContainsKey(ArchiveName(part, version, place.Line)))
             .Select(r => r.Release).FirstOrDefault();
-        var versions = releases.Select(r => r.Release.Version).Distinct().Where(v => place.Parts.Any(p => p.Version < v && Of(p, v) != null)).OrderDescending().Take(5);
+        var found = new List<Offer>();
+        var versions = releases.Select(r => r.Release.Version).Distinct().Where(v => place.Parts.Any(p => p.Version < v && Of(p, v) != null)).OrderDescending().Take(20);
         foreach (var version in versions)
         {
             var offers = new List<Offer>();
@@ -199,9 +260,22 @@ public static class SelfUpdate
                     whole = false;
                 }
             }
-            if (whole) return (offers, unsigned);
+            if (!whole) continue;
+            if (offers.Any(o => !o.NeedsNewerSpt(place))) return ([.. found, .. offers], unsigned);
+            if (found.Count == 0) found = offers;
         }
-        return ([], unsigned);
+        // nothing newer to install, but older server mods (see OlderMods): the package of the installed host brings the right ones
+        if (place.Parts.FirstOrDefault(p => p.Exe == Host) is { } host && OlderMods(place.Runtime, host.Version).Count > 0 && Of(host, host.Version) is { } own)
+        {
+            var archive = ArchiveName(host, host.Version, place.Line);
+            try
+            {
+                if (!own.Files.ContainsKey(archive + ".update")) throw new UpdateException(UpdateProblem.Signature, archive);
+                found.Add(new Offer(host, own, Verify(await FetchAsync(own.Tag, archive + ".update", 4096, null, cancel), archive)));
+            }
+            catch (UpdateException ex) when (ex.Problem == UpdateProblem.Signature) { unsigned.Add(own.Tag); }
+        }
+        return (found, unsigned);
     }
 
     private static string ArchiveName(Part part, Version version, string line) => $"{part.Archive}{version}{(line == "4.1" ? "-SPT4.1" : "")}.zip";
@@ -226,7 +300,7 @@ public static class SelfUpdate
             throw new UpdateException(UpdateProblem.Signature, archive, ex);
         }
         if (m.Groups[2].Value != archive) throw new UpdateException(UpdateProblem.Signature, archive);
-        return new Signed(archive, long.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture), m.Groups[4].Value, Version.Parse(m.Groups[5].Value));
+        return new Signed(archive, long.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture), m.Groups[4].Value, Version.Parse(m.Groups[5].Value)) { Note = data };
     }
 
     /// <summary>
@@ -255,8 +329,7 @@ public static class SelfUpdate
         var signed = offer.Signed;
         if (signed.Size > MaxArchive) throw new UpdateException(UpdateProblem.Package, signed.File);
         var data = await FetchAsync(offer.Release.Tag, signed.File, signed.Size, progress, cancel);
-        if (data.LongLength != signed.Size || Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant() != signed.Sha256)
-            throw new UpdateException(UpdateProblem.Signature, signed.File);
+        if (!signed.Fits(data)) throw new UpdateException(UpdateProblem.Signature, signed.File);
         return data;
     }
 
@@ -296,9 +369,10 @@ public static class SelfUpdate
     {
         var root = place.Root + (Path.EndsInDirectorySeparator(place.Root) ? "" : Path.DirectorySeparatorChar);
         var found = new List<string>();
-        foreach (var name in new[] { "SPT.Server", "EscapeFromTarkov", "SPT.Auth.Launcher", "SPT.Auth.Host" })
+        string[] programs = place.Linux ? ["SPT.Server.Linux"] : place.IsLinuxLauncher ? ["SPT.Server.Linux", LinuxLauncher] : ["SPT.Server", "EscapeFromTarkov", "SPT.Auth.Launcher", "SPT.Auth.Host"];
+        foreach (var name in programs)
         {
-            if (ignoreServer && name == "SPT.Server") continue;
+            if ((ignoreServer || place.KeepsServerMods) && name.StartsWith("SPT.Server", StringComparison.Ordinal)) continue;
             foreach (var process in Process.GetProcessesByName(name))
                 using (process)
                 {
@@ -307,14 +381,24 @@ public static class SelfUpdate
                     try { file = process.MainModule?.FileName; }
                     catch (InvalidOperationException) { continue; } // has ended
                     catch (System.ComponentModel.Win32Exception) { } // started as administrator: assume it is ours
-                    if (file is null || file.StartsWith(root, StringComparison.OrdinalIgnoreCase)) found.Add(name + ".exe");
+                    if (file is null && OperatingSystem.IsLinux()) file = CommandPath(process.Id);
+                    if (file is null || file.StartsWith(root, StringComparison.OrdinalIgnoreCase)) found.Add(place.Linux || place.IsLinuxLauncher ? name : name + ".exe");
                 }
         }
+        if (place.GameRuns?.Invoke() == true) found.Add("EscapeFromTarkov.exe");
         return found.Distinct().ToList();
     }
 
+    /// <summary>Linux: a program of another user hides its file, but not how it was called. Null when that is no full path.</summary>
+    private static string? CommandPath(int process)
+    {
+        try { return File.ReadAllText($"/proc/{process}/cmdline").Split('\0')[0] is { } path && Path.IsPathRooted(path) ? path : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     private sealed record Change(string Path, bool Existed);
-    private sealed record Journal(string Backup, List<Change> Changes);
+    /// <summary>Target: the new version. On Linux it tells later whether the program was replaced too.</summary>
+    private sealed record Journal(string Backup, List<Change> Changes, string? Target = null);
     private sealed record NewFile(string Path, byte[] Data);
 
     /// <summary>
@@ -329,18 +413,20 @@ public static class SelfUpdate
         if (File.Exists(JournalPath(place))) UndoJournal(place);
         if (Blockers(place) is { Count: > 0 } running) throw new UpdateException(UpdateProblem.Running, string.Join(", ", running));
         // an offer may be old: somebody may have installed another version by hand since
-        var current = Find(place.Runtime);
+        var current = place.Linux ? FindLinux(place.Runtime, place.Parts[0].Version)
+            : place.IsLinuxLauncher ? FindLinuxLauncher(place.Runtime, place.Parts[0].Version, place.GameRuns!) : Find(place.Runtime);
         if (current.Line != place.Line || packages.Any(p => current.Parts.FirstOrDefault(c => c.Exe == p.Offer.Part.Exe)?.Version != p.Offer.Part.Version))
             throw new UpdateException(UpdateProblem.Changed);
 
         var files = Collect(place, packages);
         var own = Path.GetFileName(Environment.ProcessPath ?? "");
-        files = files.OrderBy(f => f.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+        files = files.OrderBy(f => f.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(f.Path) == LinuxLauncher ? 1 : 0)
             .ThenBy(f => Path.GetFileName(f.Path).Equals(own, StringComparison.OrdinalIgnoreCase) ? 1 : 0).ToList();
 
         var name = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture) + "_" + place.Parts.Max(p => p.Version);
         var backup = Path.Combine(place.Work, "backup", name);
-        var journal = new Journal(name, files.Select(f => new Change(f.Path, File.Exists(Path.Combine(place.Root, f.Path)))).ToList());
+        var journal = new Journal(name, files.Select(f => new Change(f.Path, File.Exists(Path.Combine(place.Root, f.Path)))).ToList(),
+            packages.Max(p => p.Offer.Release.Version)!.ToString());
         try
         {
             Directory.CreateDirectory(backup);
@@ -349,6 +435,7 @@ public static class SelfUpdate
                 var staged = Path.Combine(place.Root, file.Path) + Staged;
                 Directory.CreateDirectory(Path.GetDirectoryName(staged)!);
                 WriteThrough(staged, file.Data);
+                if (Path.GetFileName(file.Path) == LinuxLauncher) MakeExecutable(staged);
             }
             // under its name only when complete: a journal always means that files may have changed places
             WriteThrough(JournalPath(place) + ".tmp", JsonSerializer.SerializeToUtf8Bytes(journal));
@@ -364,7 +451,9 @@ public static class SelfUpdate
             foreach (var file in files)
                 if (!SHA256.HashData(File.ReadAllBytes(Path.Combine(place.Root, file.Path))).AsSpan().SequenceEqual(SHA256.HashData(file.Data)))
                     throw new IOException(file.Path);
-            File.Delete(JournalPath(place));
+            // on Linux the program itself is replaced after this, by root: until that worked, the mods must be able to go back
+            if (place.Linux) File.Move(JournalPath(place), InstalledPath(place), true);
+            else File.Delete(JournalPath(place));
         }
         catch (Exception ex)
         {
@@ -379,18 +468,83 @@ public static class SelfUpdate
 
     /// <summary>
     /// For the start of a program: when an update was cut off (power loss), the previous files come back. True when that
-    /// happened. Does nothing while another window is updating.
+    /// happened. Does nothing while another window is updating. On Linux the mods also go back when they are the new ones
+    /// but the program is not: the update was cut off between the two.
     /// </summary>
     public static bool Recover(Place place)
     {
-        if (!File.Exists(JournalPath(place))) return false;
+        if (!Pending(place)) return false;
         using var gate = Lock(place);
-        if (gate is null || !File.Exists(JournalPath(place))) return false;
+        if (gate is null || !Pending(place)) return false;
+        if (!File.Exists(JournalPath(place)))
+        {
+            if (Target() == place.Parts[0].Version.ToString())
+            {
+                TryDelete(InstalledPath(place));
+                return false;
+            }
+            File.Move(InstalledPath(place), JournalPath(place));
+        }
         // the running program may be replaced below
         LoadLibraries();
         UndoJournal(place);
         return true;
+
+        string? Target()
+        {
+            try { return JsonSerializer.Deserialize<Journal>(File.ReadAllBytes(InstalledPath(place)))?.Target; }
+            catch (JsonException) { return null; }
+        }
     }
+
+    private static bool Pending(Place place) => File.Exists(JournalPath(place)) || place.Linux && File.Exists(InstalledPath(place));
+
+    /// <summary>
+    /// Linux, after a package was unpacked by hand: the notes of an earlier update no longer apply, going back would bring
+    /// old mods over the new ones. False when the mods are not those of this version, then nothing changes.
+    /// </summary>
+    public static bool Unpacked(Place place)
+    {
+        using var gate = Lock(place) ?? throw new UpdateException(UpdateProblem.Locked);
+        if (!Pending(place)) return true;
+        if (OwnMods.Any(m => InstalledMod(place, m) != place.Parts[0].Version)) return false;
+        foreach (var mod in OwnMods)
+            foreach (var file in Directory.GetFiles(Path.Combine(place.Runtime, "user", "mods", mod), "*.sptauth-*", SearchOption.AllDirectories))
+                if (file.EndsWith(Staged, StringComparison.Ordinal) || file.EndsWith(Undone, StringComparison.Ordinal)) TryDelete(file);
+        File.Delete(InstalledPath(place));
+        File.Delete(JournalPath(place));
+        return true;
+    }
+
+    private static readonly string[] OwnMods = ["Authenticator", "SptAuth.Server"];
+
+    /// <summary>Linux: server mods of SPT AUTH that are not those of the program, for example after a restore of an older backup.</summary>
+    public static List<(string Mod, Version Version)> OtherMods(Place place) =>
+        [.. OwnMods.Select(m => (m, InstalledMod(place, m)!)).Where(m => m.Item2 is not null && m.Item2 != place.Parts[0].Version)];
+
+    private static Place Folders(string runtime)
+    {
+        runtime = Path.TrimEndingDirectorySeparator(Path.GetFullPath(runtime));
+        return new Place(Path.GetDirectoryName(runtime) ?? runtime, runtime, "", new Version(), []);
+    }
+
+    /// <summary>Own server mods that are older than the program, for example after a restore with an older host.</summary>
+    public static List<(string Mod, Version Version)> OlderMods(string runtime, Version program)
+    {
+        var place = Folders(runtime);
+        return [.. OwnMods.Select(m => (m, InstalledMod(place, m)!)).Where(m => m.Item2 is not null && m.Item2 < Short(program))];
+    }
+
+    /// <summary>Linux: takes the last finished <see cref="Install"/> back.</summary>
+    public static void Revert(Place place)
+    {
+        using var gate = Lock(place) ?? throw new UpdateException(UpdateProblem.Locked);
+        if (!File.Exists(InstalledPath(place))) return;
+        File.Move(InstalledPath(place), JournalPath(place), true);
+        UndoJournal(place);
+    }
+
+    private static string InstalledPath(Place place) => Path.Combine(place.Work, "installed.json");
 
     /// <summary>
     /// Files are changing places right now, or an update was cut off and could not be undone yet. A server must not
@@ -405,6 +559,12 @@ public static class SelfUpdate
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CreateHardLinkW(string link, string existing, IntPtr security);
 
+    [DllImport("libc", EntryPoint = "link", SetLastError = true)]
+    private static extern int CreateHardLinkLinux([MarshalAs(UnmanagedType.LPUTF8Str)] string existing, [MarshalAs(UnmanagedType.LPUTF8Str)] string link);
+
+    private static bool HardLink(string link, string existing) =>
+        OperatingSystem.IsWindows() ? CreateHardLinkW(link, existing, IntPtr.Zero) : CreateHardLinkLinux(existing, link) == 0;
+
     /// <summary>
     /// Puts the new file in place and the previous one into the backup. With a second name for the previous file this is
     /// one step, also for the running program: at no moment the file is missing, so there is always a program that can undo.
@@ -413,7 +573,7 @@ public static class SelfUpdate
     {
         if (File.Exists(target))
         {
-            for (int attempt = 0; attempt < 5 && (File.Exists(old) || CreateHardLinkW(old, target, IntPtr.Zero)); attempt++)
+            for (int attempt = 0; attempt < 5 && (File.Exists(old) || HardLink(old, target) || CopyAside(target, old)); attempt++)
             {
                 try
                 {
@@ -422,11 +582,24 @@ public static class SelfUpdate
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Thread.Sleep(100); }
             }
-            // a file system without hard links: two steps
+            // Windows, a file system without hard links: two steps, a running program cannot be replaced in one
             if (File.Exists(old)) File.Delete(old);
             File.Move(target, old);
         }
         File.Move(target + Staged, target);
+    }
+
+    /// <summary>
+    /// Linux without hard links (exFAT): a copy does as well, there a running program can be replaced in one step. A copy
+    /// that was cut off is no problem, the new file still waits then and nothing has to go back.
+    /// </summary>
+    private static bool CopyAside(string target, string old)
+    {
+        if (OperatingSystem.IsWindows()) return false;
+        File.Copy(target, old);
+        using var copy = new FileStream(old, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+        copy.Flush(true);
+        return true;
     }
 
     private static FileStream? Lock(Place place)
@@ -445,6 +618,8 @@ public static class SelfUpdate
         try
         {
             var journal = JsonSerializer.Deserialize<Journal>(File.ReadAllBytes(JournalPath(place))) ?? throw new JsonException();
+            // one folder for Windows and Linux on the same PC: the other system writes the separator its own way
+            if (journal.Changes is not null) journal = journal with { Changes = journal.Changes.Select(c => c?.Path is null ? c! : c with { Path = c.Path.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar) }).ToList() };
             // no wider than what an update may write
             if (journal.Backup is null || !Regex.IsMatch(journal.Backup, BackupName) || journal.Changes is null || journal.Changes.Any(c => c?.Path is null || !AllowedOnDisk(place, c.Path)))
                 throw new JsonException("journal.json");
@@ -534,7 +709,9 @@ public static class SelfUpdate
                     var name = entry.FullName.Replace('\\', '/');
                     if (name.EndsWith('/')) continue;
                     if (!Allowed(name, offer.Part.Exe)) throw new UpdateException(UpdateProblem.Package, entry.FullName);
-                    program |= name == "SPT_Runtime/" + offer.Part.Exe;
+                    program |= name == ProgramPath(offer.Part.Exe);
+                    // on Linux root brings these to their places
+                    if (place.Linux && !name.StartsWith("SPT_Runtime/", StringComparison.Ordinal)) continue;
                     if ((total += entry.Length) > MaxUnpacked) throw new UpdateException(UpdateProblem.Package, entry.FullName);
                     using var input = entry.Open();
                     var data = new byte[entry.Length];
@@ -542,6 +719,7 @@ public static class SelfUpdate
                     if (input.ReadByte() != -1) throw new UpdateException(UpdateProblem.Package, entry.FullName);
                     var mod = Regex.Match(name, "^SPT_Runtime/user/mods/([^/]+)/").Groups[1].Value;
                     if (mod != "" && InstalledMod(place, mod) is { } installed && installed > version) continue;
+                    if (mod != "" && place.KeepsServerMods) continue;
                     // the folder may be written differently on disk
                     var relative = name.StartsWith("SPT_Runtime/", StringComparison.Ordinal) ? Path.GetFileName(place.Runtime) + name["SPT_Runtime".Length..] : name;
                     relative = relative.Replace('/', Path.DirectorySeparatorChar);
@@ -574,10 +752,37 @@ public static class SelfUpdate
     private static bool Allowed(string name, string exe)
     {
         if (!SafePath(name)) return false;
+        if (name is LinuxProgram or "sptauth-linux/sptauth.service" or "install-linux.sh" or "README-Linux.md") return exe == LinuxProgram;
         if (Regex.IsMatch(name, @"^(README(-[A-Za-z]+)*|LICENSE-SPT-AUTH(-ThirdParty)?)\.txt\z")) return true;
-        if (name == "SPT_Runtime/" + exe || name == "SPT_Runtime/logo.png") return true;
+        if (exe != LinuxProgram && (name == ProgramPath(exe) || name == "SPT_Runtime/logo.png")) return true;
         var mod = Regex.Match(name, @"^SPT_Runtime/user/mods/(SptAuth\.Server|Authenticator)/(.+)\z");
         return mod.Success && !Regex.IsMatch(mod.Groups[2].Value, @"(^|/)(config\.json|sync\.json)\z|^data/", RegexOptions.IgnoreCase);
+    }
+
+    private static string ProgramPath(string exe) => exe == LinuxProgram ? exe : "SPT_Runtime/" + exe;
+
+    /// <summary>Linux: the files of a checked archive that do not belong to the server, so root handles them.</summary>
+    public static List<(string Name, byte[] Data)> SystemFiles(byte[] archive)
+    {
+        try
+        {
+            using var zip = new ZipArchive(new MemoryStream(archive, false), ZipArchiveMode.Read);
+            var files = new List<(string, byte[])>();
+            long total = 0;
+            foreach (var entry in zip.Entries.Where(e => !e.FullName.EndsWith('/')))
+            {
+                if (!Allowed(entry.FullName, LinuxProgram) || (total += entry.Length) > MaxUnpacked) throw new UpdateException(UpdateProblem.Package, entry.FullName);
+                if (entry.FullName.StartsWith("SPT_Runtime/", StringComparison.Ordinal)) continue;
+                using var input = entry.Open();
+                var data = new byte[entry.Length];
+                input.ReadExactly(data);
+                files.Add((entry.FullName, data));
+            }
+            foreach (var need in new[] { LinuxProgram, "sptauth-linux/sptauth.service", "install-linux.sh" })
+                if (files.All(f => f.Item1 != need)) throw new UpdateException(UpdateProblem.Package, need);
+            return files;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException) { throw new UpdateException(UpdateProblem.Package, ex.Message, ex); }
     }
 
     private static bool AllowedOnDisk(Place place, string path)
@@ -585,11 +790,26 @@ public static class SelfUpdate
         var name = path.Replace('\\', '/');
         var runtime = Path.GetFileName(place.Runtime) + "/";
         if (name.StartsWith(runtime, StringComparison.OrdinalIgnoreCase)) name = "SPT_Runtime/" + name[runtime.Length..];
-        return Allowed(name, Launcher) || Allowed(name, Host);
+        return Allowed(name, Launcher) || Allowed(name, Host) || !place.Linux && Allowed(name, LinuxLauncher);
     }
 
     private static bool SafePath(string path) =>
         path.Split('/', '\\').All(s => Regex.IsMatch(s, @"^[A-Za-z0-9_][A-Za-z0-9 ._-]*\z") && !s.EndsWith('.') && !s.EndsWith(' '));
+
+    /// <summary>
+    /// A new file may not be started on Linux. Drives of Windows (NTFS, exFAT) often refuse the change but let every file
+    /// start, so only the result counts.
+    /// </summary>
+    private static void MakeExecutable(string path)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var mode = File.GetUnixFileMode(path) | UnixFileMode.UserExecute;
+        if (mode.HasFlag(UnixFileMode.GroupRead)) mode |= UnixFileMode.GroupExecute;
+        if (mode.HasFlag(UnixFileMode.OtherRead)) mode |= UnixFileMode.OtherExecute;
+        try { File.SetUnixFileMode(path, mode); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        if (!File.GetUnixFileMode(path).HasFlag(UnixFileMode.UserExecute)) throw new IOException("chmod +x " + path);
+    }
 
     private static void WriteThrough(string path, byte[] data)
     {
@@ -611,7 +831,8 @@ public static class SelfUpdate
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
-    private static void LoadLibraries()
+    /// <summary>A single-file program reads libraries from its own file on demand: call this before that file is replaced.</summary>
+    public static void LoadLibraries()
     {
         var known = new HashSet<string>();
         var queue = new Queue<Assembly>([typeof(SelfUpdate).Assembly]);

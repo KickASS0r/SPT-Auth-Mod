@@ -1,6 +1,6 @@
 # SPT AUTH Host
 
-Runs `SPT.Server.exe` in the SPT AUTH window style: live console with colours, filter and search, start, stop with save, restart, command line, list of installed mods as in the launcher (server and client, with version and search), "SIC" button opens the server's web console in the browser, players view with message, profile history and account actions, notification area and start with Windows, scheduled daily restart, desktop message on crash, RAM/CPU, update hint, headless clients for Fika, full backups with restore, mod diagnosis and support package. Deutsch: [README.md](README.md).
+Runs `SPT.Server.exe` in the SPT AUTH window style: live console with colours, filter and search, start, stop with save, restart, command line, list of installed mods as in the launcher (server and client, with version and search), "SIC" button opens the server's web console in the browser, players view with message, profile history and account actions, notification area and start with Windows, scheduled daily restart, desktop message on crash, RAM/CPU, update hint, headless clients for Fika, full backups with restore, mod diagnosis, check for mod updates on the Forge and support package. Deutsch: [README.md](README.md).
 
 ![SPT AUTH Host](showcase/host-01-console.png)
 
@@ -32,7 +32,7 @@ PASSWORD PROTECTION (Authenticator)
 Without it SPT knows no passwords: everyone who reaches the server can play any profile.
 - When you first open the host, it asks "Switch on password protection?". Recommended as soon as others play too.
   If the Authenticator is already set up, the host does not ask and leaves the setting as it is.
-- Change it later in the settings under "Password protection"; it applies from the next server start.
+- Change it later in the settings on the "Security" tab; it applies from the next server start.
 - With protection all players need the SPT AUTH launcher. The official SPT launcher cannot sign in.
   Existing profiles get one-time setup codes in user/mods/Authenticator/data/setup-codes.txt; each player
   uses one to set the first password.
@@ -110,6 +110,9 @@ For the selected player: send a system message; with password protection also th
 copy, only while the player is offline). Every action asks first.
 When a player has uploaded a profile, the host tells you, and "Approve" and "Refuse" appear here.
 "Import profile…" takes a profile file from this PC. Switching it on or off: SIC, Authenticator, "Profile uploads".
+If your server lacks mods the player has at home (from 1.13.0), the SIC lists them under "Profile uploads" with a link to the Forge.
+If you choose "Install and restart the server" there, the server loads the mods, the host warns players one minute before and
+restarts the server with them (under SPT 5.0 after a running raid). If it does not start properly, the host takes the mods out again and starts without them.
 A setup code appears once in its own window and is not written to any log.
 
 INVITATIONS AND SECURITY NOTICES (from 1.11.0)
@@ -152,12 +155,32 @@ SETTINGS (gear)
   then trusts everything signed with user\certs\server.key. If you used it before, the host shows
   "Remove trust". Please click it once.
 - Updates: "Check now" compares host, launcher and Gift Code Lock with the releases on GitHub;
-  optionally also when the host opens. Without a click or the checkbox the host contacts nobody.
+  the host also looks by itself when it opens and then once a day, switch that off on the "Updates" tab.
+  What it finds also stays on the icon in the notification area and in its menu until it is installed.
   "Update now" installs host and launcher by itself once the server, the game and the launcher are closed. The host checks the
   signature of SPT AUTH first. Profiles, accounts, settings and other mods stay. The previous files are then in
   SptAuth-update/backup in the game folder (the last 3 states). Each state holds only the files the
   update replaced. To go back: close the programs and the server, then copy the contents of the subfolders over the
   game folder, one after the other from the newest to the wanted one.
+- "Mods" lists the installed mods as in the launcher: server (SPT_Runtime\user\mods) and client
+  (BepInEx\plugins in the game folder), with version and search. For mod updates and the diagnosis see below.
+- "SIC" opens the running server's web console in the browser (address from http.json, with Fika from fika.jsonc).
+
+MOD UPDATES (FORGE)
+
+"Mods", "Check for updates" compares the installed server and client mods with the Forge (sp-mod.com).
+- Updates and blocked updates are at the top afterwards. "Blocked" means that another mod does not fit yet
+  or that a mod it needs is not there in the right version.
+- Server part and plugin of a mod are compared one by one. If the author raised the number in one part only,
+  the other one keeps showing "Update" although the mod is current.
+- "Not for this SPT": the Forge does not list your version for your SPT. If there is one that fits, the hint shows it
+  when you point at the status with the mouse.
+- "Not checkable" or "Not on the Forge": the Forge does not know the mod or its version. This does not mean
+  that it is current.
+- A click on the status opens the page of the mod. The host does not download or install mods.
+- From the first click on, the host checks by itself when it opens and then once a day. If there are updates, their
+  number is shown on the "Mods" button. To switch it off, untick "Check once a day". Without that click it never asks.
+- Before an update read the notes of the mod and make a backup. Players may need the same version.
 
 BACKUPS
 
@@ -170,7 +193,9 @@ settings (SPT_Data\configs, host, launcher) into one ZIP and then checks it file
 - "Include client mods" adds BepInEx\plugins, patchers and config (the size is shown next to it).
 - "Restore..." asks which parts to bring back and replaces them completely. The server is stopped for this and
   the current state is backed up first. If something goes wrong the old state stays. Accounts and passwords
-  belong to the server mods, they are then the ones of the day of the backup.
+  belong to the server mods, they are then the ones of the day of the backup. SPT AUTH itself
+  (Authenticator, SptAuth.Server) keeps its installed version. If you switched off the daily check for mod
+  updates, it stays off.
 - Not included: game files, sign-ins of the web console (user\credentials), certificates (user\certs), logs,
   caches and empty folders.
 - The ZIP contains account data and keys of the mods: do not pass it on.
@@ -258,19 +283,21 @@ the game folder. The service token only works from the same PC.
 NETWORK ACCESS
 
 SPT AUTH Host and both server mods collect no data and have no telemetry. Only the host connects
-to the outside, and only to GitHub:
-- Update check: after a click on "Check now" or when you switch it on at start (api.github.com, plus
+to the outside, and only to GitHub and the Forge:
+- Update check: when the host opens and then once a day (on by default, can be switched off) and after a click on "Check now" (api.github.com, plus
   the signature of the new version from github.com). The update itself is downloaded only after "Update now"
   (github.com and its download servers).
 - Headless: if a Fika file is missing for "New folder" or "Set up", the host looks up the Fika releases and
   downloads it only after you confirm (api.github.com, github.com and its download servers).
-GitHub then sees your IP address and the name and version of the program.
+- Mod updates: only after the first click on "Check for updates", from then on when the host opens and once a day
+  (can be switched off, sp-mod.com). The Forge then sees the ids and versions of your mods and the SPT version.
+GitHub and the Forge then see your IP address and the name and version of the program.
 Mod sync hands out files only to clients that sign in to your server.
 
 UNINSTALL
 
-1. In the settings switch off "Start with Windows" and choose "Remove trust" for the certificate, if the
-   host offers it. Both are stored outside the SPT folder.
+1. In the settings switch off "Start with Windows" ("General" tab) and choose "Remove trust" for the
+   certificate ("Security" tab), if the host offers it. Both are stored outside the SPT folder.
 2. Close the server, the headless clients and the host (also in the notification area).
 3. In SPT_Runtime delete SPT.Auth.Host.exe and all files whose names start with "SptAuthHost" or
    "SptAuth-support".
@@ -278,7 +305,8 @@ UNINSTALL
    the official SPT launcher can sign in again afterwards.
 5. Delete the folder user/mods/SptAuth.Server (including the mod sync rules), but not if you keep using the
    SPT AUTH launcher.
-6. In the SPT folder delete README-Host.txt and the files LICENSE-SPT-AUTH*.txt. Delete the folder
+6. In the SPT folder delete README-Host.txt, the files LICENSE-SPT-AUTH*.txt and, if present, the folder
+   SptAuth-update (files from before the last updates). Delete the folder
    SptAuth-Backups (or your own backup folder) only if you no longer need the backups.
 Profiles are kept. Headless folders you created have to be deleted by hand.
 

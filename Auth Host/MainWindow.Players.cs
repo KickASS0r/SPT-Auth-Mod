@@ -44,7 +44,7 @@ public partial class MainWindow
             if (Clipboard is { } clipboard && SecretText.Text is { } secret) await clipboard.SetTextAsync(secret);
             SecretHint.Text = Text.T("secretCopied");
         };
-        SecretClose.Click += (_, _) => CloseDialog();
+        SecretClose.Click += (_, _) => CloseSecret();
     }
 
     private void LocalizePlayers()
@@ -83,6 +83,12 @@ public partial class MainWindow
                     Dispatcher.UIThread.Post(() => OnSyncEvent(e));
                 }
                 catch (JsonException) { }
+                return true;
+            }
+            // unsolicited: the owner chose mods in the SIC, they are checked and wait for a restart
+            if (space > 0 && rest[..space] == "modinstall")
+            {
+                Dispatcher.UIThread.Post(OnInstallWanted);
                 return true;
             }
             // unsolicited: a player uploaded a profile and waits for an answer
@@ -138,9 +144,29 @@ public partial class MainWindow
         return false;
     }
 
-    /// <summary>Sends a command whose answer is one "@json &lt;kind&gt;" line; null when none came in time.</summary>
+    /// <summary>The question under way for each kind of answer (UI thread only).</summary>
+    private readonly Dictionary<string, (string Command, Task<JsonElement?> Answer)> _asked = [];
+
+    /// <summary>
+    /// Sends a command whose answer is one "@json &lt;kind&gt;" line; null when none came in time. The answer does not say
+    /// which question it belongs to: the same question is asked once for all who wait, another one of its kind comes after it.
+    /// </summary>
     private async Task<JsonElement?> Query(string command, string kind, int seconds = 8)
     {
+        while (_asked.TryGetValue(kind, out var other))
+        {
+            var theirs = await other.Answer;
+            if (other.Command == command) return theirs;
+        }
+        var answer = SendQuery(command, kind, seconds);
+        if (!answer.IsCompleted) _asked[kind] = (command, answer);
+        return await answer;
+    }
+
+    private async Task<JsonElement?> SendQuery(string command, string kind, int seconds)
+    {
+        try
+        {
         var waiting = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         _queries[kind] = waiting;
         if (!_server.Send(command))
@@ -151,6 +177,8 @@ public partial class MainWindow
         var first = await Task.WhenAny(waiting.Task, Task.Delay(TimeSpan.FromSeconds(seconds)));
         _queries.TryRemove(new KeyValuePair<string, TaskCompletionSource<JsonElement>>(kind, waiting));
         return first == waiting.Task && waiting.Task.IsCompletedSuccessfully ? waiting.Task.Result : null;
+        }
+        finally { _asked.Remove(kind); } // before the task counts as done, so that nobody waits for it again
     }
 
     /// <summary>Sends a command shown in the console and returns the first line of its reply (commands run one after another).</summary>
@@ -215,8 +243,13 @@ public partial class MainWindow
         finally { _playersPolling = false; }
     }
 
+    /// <summary>Visible requests on their way; the refresh button comes back with the last of them.</summary>
+    private int _playersLoading;
+
     private async Task LoadPlayers(bool quiet = false, bool redraw = false)
     {
+        // takes over from a visible request, so it also has to replace "loading" on the screen
+        if (_playersLoading > 0) quiet = false;
         int epoch = ++_playersEpoch;
         if (quiet)
         {
@@ -236,6 +269,7 @@ public partial class MainWindow
         }
         PlayersStatus.Text = Text.T("playersLoading");
         PlayersRefreshButton.IsEnabled = false;
+        _playersLoading++;
         try
         {
             bool answered = await FetchPlayers(epoch);
@@ -250,7 +284,7 @@ public partial class MainWindow
         }
         finally
         {
-            if (epoch == _playersEpoch) PlayersRefreshButton.IsEnabled = true;
+            if (--_playersLoading == 0) PlayersRefreshButton.IsEnabled = true;
         }
     }
 
@@ -496,11 +530,16 @@ public partial class MainWindow
 
     private async Task LoadHistory(Player player)
     {
+        bool OfAnother(JsonElement? answer) => answer is { ValueKind: JsonValueKind.Object } a && Opt(a, "profile") is { } id
+            && !id.Equals(player.Id, StringComparison.OrdinalIgnoreCase);
         var rows = _historyRows;
         rows.Children.Clear();
         rows.Children.Add(Muted(Text.T("playersLoading")));
         var history = await Query($"history {player.Id} --json", "history");
+        // an answer that came too late for the player shown before: ask again, never offer the copies of somebody else
+        if (OfAnother(history) && rows == _historyRows) history = await Query($"history {player.Id} --json", "history");
         if (rows != _historyRows) return;
+        if (OfAnother(history)) history = null;
         rows.Children.Clear();
         if (history is not { } h || !h.TryGetProperty("copies", out var copies) || copies.ValueKind != JsonValueKind.Array)
         {
@@ -585,12 +624,42 @@ public partial class MainWindow
 
     // ---------- secret dialog ----------
 
-    private void ShowSecret(string text)
+    /// <summary>Secrets that came while another one was still shown: each is shown only once, so none may be written over.</summary>
+    private readonly Queue<(string Text, string? Title, string? Hint)> _moreSecrets = new();
+
+    private void ShowSecret(string text, string? title = null, string? hint = null)
     {
-        SecretText.Text = text;
-        SecretTitle.Text = Text.T("secretTitle");
-        SecretHint.Text = Text.T("secretHint");
+        if (SecretPanel.IsVisible || _covered.Contains(SecretPanel))
+        {
+            _moreSecrets.Enqueue((text, title, hint));
+            return;
+        }
+        FillSecret(text, title, hint);
         OpenDialog(SecretPanel);
         SecretClose.Focus();
+    }
+
+    private void FillSecret(string text, string? title, string? hint)
+    {
+        SecretText.Text = text;
+        SecretTitle.Text = title ?? Text.T("secretTitle");
+        SecretHint.Text = hint ?? Text.T("secretHint");
+    }
+
+    private long _nextSecretUntil;
+
+    private void CloseSecret()
+    {
+        if (Environment.TickCount64 < _nextSecretUntil) return; // the second click of a double click, the next one is still unread
+        if (_moreSecrets.TryDequeue(out var next))
+        {
+            _nextSecretUntil = Environment.TickCount64 + 700;
+            FillSecret(next.Text, next.Title, next.Hint);
+        }
+        else
+        {
+            SecretText.Text = "";
+            CloseDialog();
+        }
     }
 }

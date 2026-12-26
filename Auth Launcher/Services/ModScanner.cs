@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using SptAuth.Shared;
 
 namespace SptAuth.Services;
 
@@ -10,6 +11,10 @@ public sealed record ModEntry(string Name, string? Version)
 {
     /// <summary>The dll (or the server mod folder) the entry was read from.</summary>
     public string? Path { get; init; }
+    /// <summary>The id the mod gives itself (ModGuid or BepInPlugin); null when it cannot be read.</summary>
+    public string? Guid { get; init; }
+    /// <summary>The mod names no readable version, <see cref="Version"/> is the one of its file. Authors often leave that at 1.0.0.</summary>
+    public bool VersionOfFile { get; init; }
     public string VersionLabel => string.IsNullOrWhiteSpace(Version) ? "" : "v"+Version.TrimStart('v','V');
     public bool Matches(string q) => Name.Contains(q,StringComparison.OrdinalIgnoreCase)
         || VersionLabel.Contains(q,StringComparison.OrdinalIgnoreCase);
@@ -24,7 +29,8 @@ public static class ModScanner
         var result=new List<ModEntry>();
         void Add(ModEntry entry)
         {
-            result.Add(entry);
+            // the name of a server mod is its folder, which others look for
+            result.Add(entry with {Name=side==ModSide.Server?entry.Name:Line(entry.Name)??"?",Version=Line(entry.Version),Guid=Line(entry.Guid)});
             if(result.Count==20)firstPage?.Invoke(Sorted(result));
         }
         if(!Directory.Exists(dir))return result;
@@ -35,10 +41,13 @@ public static class ModScanner
             var folder=Path.GetFileName(sub);
             if(side==ModSide.Server)
             {
-                var dll=SafeEnum(()=>Directory.EnumerateFiles(sub,"*.dll"))
-                    .OrderByDescending(f=>Path.GetFileNameWithoutExtension(f).Equals(folder,StringComparison.OrdinalIgnoreCase))
-                    .FirstOrDefault();
-                if(dll!=null || File.Exists(Path.Combine(sub,"package.json"))) Add(new(folder,dll==null ? null : CachedVersion(dll)) {Path=sub});
+                var dlls=SafeEnum(()=>Directory.EnumerateFiles(sub,"*.dll"))
+                    .OrderByDescending(f=>Path.GetFileNameWithoutExtension(f).Equals(folder,StringComparison.OrdinalIgnoreCase)).ToList();
+                if(dlls.Count==0 && !File.Exists(Path.Combine(sub,"package.json")))continue;
+                // the version the mod names itself is the one the server reports; the file version is often left at 1.0.0
+                var (dll,own)=dlls.Select(d=>(Dll:d,Info:ServerModInfo.Read(d))).FirstOrDefault(d=>d.Info!=null);
+                dll??=dlls.FirstOrDefault();
+                Add(new(folder,own?.Version??(dll==null ? null : CachedVersion(dll))) {Path=sub,Guid=own?.Guid,VersionOfFile=own?.Version==null});
             }
             else if(folder.Equals("spt",StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -46,7 +55,7 @@ public static class ModScanner
             {
                 foreach(var dll in SafeEnum(()=>Directory.EnumerateFiles(sub,"*.dll",options)))
                     if(ReadBepInPlugin(dll) is {} info)
-                        Add(new(info.Name,info.Version??CachedVersion(dll)) {Path=dll});
+                        Add(new(info.Name,info.Version??CachedVersion(dll)) {Path=dll,Guid=info.Guid,VersionOfFile=info.Version==null});
             }
         }
         if(side==ModSide.Client)
@@ -54,11 +63,15 @@ public static class ModScanner
             foreach(var file in Directory.EnumerateFiles(dir,"*.dll"))
             {
                 if(ReadBepInPlugin(file) is {} plugin)
-                    Add(new(plugin.Name,plugin.Version??CachedVersion(file)) {Path=file});
+                    Add(new(plugin.Name,plugin.Version??CachedVersion(file)) {Path=file,Guid=plugin.Guid,VersionOfFile=plugin.Version==null});
             }
         }
         return Sorted(result);
     }
+
+    /// <summary>A text of a mod as one line of limited length. Ids the Forge takes are shorter, so a cut one is never asked for.</summary>
+    private static string? Line(string? text) =>
+        text!=null && ConsoleChannel.Clean(text.Length>200?text[..200]:text).Trim() is {Length:>0} line?line:null;
 
     private static List<ModEntry> Sorted(List<ModEntry> result)
     {
@@ -104,7 +117,7 @@ public static class ModScanner
         }
     }
 
-    private sealed record PluginInfo(string Name, string? Version);
+    private sealed record PluginInfo(string Name, string? Version, string? Guid);
 
     /// <summary>
     /// Достаёт из dll атрибут [BepInPlugin(guid, name, version)] без загрузки сборки:
@@ -125,7 +138,9 @@ public static class ModScanner
         {
             return null;
         }
-        return PluginCache.GetOrAdd(key, _ => ParseBepInPlugin(dll));
+        // a locked file is not kept as "no plugin": it can be read next time
+        try { return PluginCache.GetOrAdd(key, _ => ParseBepInPlugin(dll)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     private static PluginInfo? ParseBepInPlugin(string dll)
@@ -144,14 +159,14 @@ public static class ModScanner
 
                 var blob = md.GetBlobReader(attr.Value);
                 if (blob.ReadUInt16() != 1) continue; // пролог атрибута
-                blob.ReadSerializedString();          // guid
+                var guid = blob.ReadSerializedString();
                 var name = blob.ReadSerializedString();
                 var version = blob.ReadSerializedString();
                 if (!string.IsNullOrWhiteSpace(name))
-                    return new PluginInfo(name!, string.IsNullOrWhiteSpace(version) ? null : version);
+                    return new PluginInfo(name!, string.IsNullOrWhiteSpace(version) ? null : version, string.IsNullOrWhiteSpace(guid) ? null : guid);
             }
         }
-        catch
+        catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException))
         {
             // не .NET-сборка или битый файл — просто покажем имя файла
         }
@@ -164,7 +179,7 @@ public static class ModScanner
         var parent = md.GetMemberReference((MemberReferenceHandle)ctor).Parent;
         if (parent.Kind != HandleKind.TypeReference) return false;
         var type = md.GetTypeReference((TypeReferenceHandle)parent);
-        return md.GetString(type.Name) == "BepInPlugin";
+        return md.StringComparer.Equals(type.Name, "BepInPlugin"); // no copy: a damaged dll may use a huge name often
     }
 
     private static IEnumerable<string> SafeEnum(Func<IEnumerable<string>> f)

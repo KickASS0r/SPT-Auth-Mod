@@ -112,18 +112,30 @@ public partial class MainWindow
             e.Cancel=true;
             bool afterGame=_exitAfterGame;
             _exitAfterGame=false;
+            bool really=_reallyClosing;
+            _reallyClosing=false; // also when this attempt ends here: the next click on X asks the setting again
             if(_ending || _confirmingExit)return;
-            if(!_reallyClosing && _settings.CloseToTray)
+            if(!really && _settings.CloseToTray)
             {
                 ShutdownNotice.IsVisible=false;
                 await FadeAwayAsync(true);
                 return;
             }
-            _reallyClosing=false;
             if(IsGameRunning())
             {
                 NotifyShutdown(Loc.T("exitGameRunning"),true);
                 return;
+            }
+            if(_authReply!=null && !_authBusy && !_isDismissing)
+            {
+                // the sign-in window only waits for the player: closing answers it with "cancel"
+                _confirmingExit=true;
+                try
+                {
+                    ShowMain();
+                    for(int i=0;i<20 && Locked;i++)await Task.Delay(50);
+                }
+                finally{_confirmingExit=false;}
             }
             if(Locked || _isDismissing || _savingBackup)
             {
@@ -175,6 +187,7 @@ public partial class MainWindow
             }
             return;
         }
+        _server.CleanUp();
         if (_tray is not null)
         {
             _tray.IsVisible = false;

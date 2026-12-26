@@ -20,6 +20,7 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        if (OperatingSystem.IsLinux()) Services.SelfUpdate.RememberLauncher(Settings.BaseDir);
         Updated = Services.SelfUpdate.IsAfterUpdate(args);
         // лаунчер уже запущен (например, свёрнут в трей) — показываем его окно и выходим
         if (!Services.SelfUpdate.Acquire(args, SingleInstance.TryAcquire))

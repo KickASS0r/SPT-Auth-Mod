@@ -52,12 +52,17 @@ public partial class MainWindow
         ModCopyStatus.Opacity=0;
         ModNameTitle.Text=R("НАЗВАНИЕ","NAME");
         ModVersionTitle.Text=R("ВЕРСИЯ","VERSION");
+        ModForgeTitle.Text="FORGE";
         Resources["ModCopyHint"]=R("Скопировать название","Copy name");
+        // the number on the button may belong to the other list
+        if(_forge.Updates(_serverCatalog.Items)==0 && _forge.Updates(_clientCatalog.Items)>0)_modsSide=ModSide.Client;
+        else if(_forge.Updates(_clientCatalog.Items)==0 && _forge.Updates(_serverCatalog.Items)>0)_modsSide=ModSide.Server;
         ShowModal(ModsPanel);
         await ReloadModsAsync();
     }
     private Task ReloadModsAsync()
     {
+        _forge.Refresh(_settings.Runtime);
         var client=ReadCatalog(ModSide.Client,_clientCatalog,_modManager.ClientPlugins);
         var server=ReadCatalog(ModSide.Server,_serverCatalog,_modManager.ServerMods);
         if(ModsPanel.IsVisible)RenderMods();
@@ -103,6 +108,7 @@ public partial class MainWindow
             {
                 catalog.Reading=false;
                 if(ModsPanel.IsVisible)RenderMods();
+                RenderForgeBadge();
             }
         }
     }
@@ -114,14 +120,15 @@ public partial class MainWindow
         ModsRefreshButton.IsEnabled=!_clientCatalog.Reading && !_serverCatalog.Reading;
         ModsClientTab.Classes.Set("primary",client);
         ModsServerTab.Classes.Set("primary",!client);
-        ModsClientTab.Content=Loc.F("modsClientTab",_clientCatalog.Items?.Count.ToString()??"…");
-        ModsServerTab.Content=Loc.F("modsServerTab",_serverCatalog.Items?.Count.ToString()??"…");
+        ModsClientTab.Content=ForgeView.Label(Loc.F("modsClientTab",_clientCatalog.Items?.Count.ToString()??"…"),_forge.Updates(_clientCatalog.Items));
+        ModsServerTab.Content=ForgeView.Label(Loc.F("modsServerTab",_serverCatalog.Items?.Count.ToString()??"…"),_forge.Updates(_serverCatalog.Items));
         var catalog=client?_clientCatalog:_serverCatalog;
         var q=ModsSearchBox.Text?.Trim()??"";
         var list=q.Length==0?catalog.Items:catalog.Items?.Where(m=>m.Matches(q)).ToList();
-        ModsList.ItemsSource=list;
+        ModsList.ItemsSource=list==null?null:_forge.Rows(list);
         ModsEmptyText.Text=catalog.Error ?? (catalog.Reading?Loc.T("modsLoading"):
             q.Length>0?R("По запросу ничего не найдено","No matches"):Loc.T("modsEmpty"));
         ModsEmptyText.IsVisible=list==null || list.Count==0;
+        RenderForge();
     }
 }

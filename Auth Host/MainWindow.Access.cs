@@ -450,9 +450,7 @@ public partial class MainWindow
         _settings.Save();
         HostLine(Text.F("inCreated", Str(made, "until")), LineKind.Host);
         // Esc closed the dialog meanwhile: the invitation exists, so it is shown all the same
-        ShowSecret(text);
-        SecretTitle.Text = InviteTitle.Text;
-        SecretHint.Text = Text.F("inSecretHint", Str(made, "address"), Str(made, "until"));
+        ShowSecret(text, InviteTitle.Text, Text.F("inSecretHint", Str(made, "address"), Str(made, "until")));
         await LoadPlayers(quiet: true, redraw: true);
     }
 

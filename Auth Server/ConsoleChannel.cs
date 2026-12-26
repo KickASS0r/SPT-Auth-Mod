@@ -13,6 +13,8 @@ internal static class ConsoleChannel
 {
     public const string Variable = "SPT_AUTH_CONSOLE_KEY";
     public const string Prefix = "[Console] ";
+    /// <summary>Start of the line that names what a stopping server is waiting for; host and launcher show it.</summary>
+    public const string ShutdownWaits = "Shutdown is waiting for: ";
     private const string Open = "[Console";
 
     private static readonly string Own = MarkOf(ReadKey());

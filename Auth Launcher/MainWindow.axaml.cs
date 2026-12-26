@@ -96,6 +96,7 @@ public partial class MainWindow : Window
         SetupMods();
         SetupModSync();
         SetupUpdates();
+        SetupForge(preview);
         RailBack.SizeChanged+=(_,_)=>PositionWarnings();
         PositionWarnings();
         if(!preview)SingleInstance.Listen(() => Avalonia.Threading.Dispatcher.UIThread.Post(ShowFromTray));
@@ -123,7 +124,7 @@ public partial class MainWindow : Window
         // Do not label a later click handler exception as a graphics startup failure.
         Opened += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Program.MarkStartedOk, Avalonia.Threading.DispatcherPriority.Background);
         bool initialized=false;
-        Opened += async (_, _) => { if(!initialized){initialized=true;var notice=UpdateNotice();await InitAsync();if(notice!=null)SetStatus(notice);await PlayOnOpenAsync();if(_settings.CheckUpdates)await CheckUpdatesAsync(manual:false);} };
+        Opened += async (_, _) => { if(!initialized){initialized=true;var notice=UpdateNotice();await InitAsync();if(notice!=null)SetStatus(notice);if(await CheckBeforeAutoPlayAsync()){await PlayOnOpenAsync();return;}await PlayOnOpenAsync();if(_settings.CheckUpdates)await CheckUpdatesAsync(manual:false);} };
         Closing += OnWindowClosing;
     }
 
@@ -565,7 +566,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            if (ex is HttpRequestException or TaskCanceledException) OfflineState();
+            if (ex is HttpRequestException or TaskCanceledException or TimeoutException) OfflineState();
             SetStatus(ex.Message);
             if(ex is IOException or InvalidDataException)
                 await ShowAcknowledgement(Loc.T("errTitle"),ex.Message);
@@ -781,6 +782,7 @@ public partial class MainWindow : Window
         _settings.HideLoadingLogo=HideLoadingLogoBox.IsChecked==true;
         _settings.CenterWarningsOnWallpaper=CenterWarningsBox.IsChecked==true;
         _settings.InterfaceScalePercent=SelectedInterfaceScale;
+        var (oldAddress,oldGamePath)=(_settings.ServerAddress,_settings.GamePath);
         _settings.ServerAddress = address;
         bool moved=_settings.GamePath!=gamePath;
         _settings.GamePath = gamePath;
@@ -796,11 +798,17 @@ public partial class MainWindow : Window
         _settings.ShowGithubCard = ShowGithubCardBox.IsChecked == true;
         ApplyCardVisibility();
         if(!_settings.Save())
-        {SettingsHint.Text=Settings.Warning;SettingsHint.IsVisible=true;return;}
+        {
+            // not saved, so not used either: the connection and the mod list still belong to the old ones, and the next
+            // "Save" has to see the change again
+            _settings.ServerAddress=oldAddress;
+            _settings.GamePath=oldGamePath;
+            SettingsHint.Text=Settings.Warning;SettingsHint.IsVisible=true;return;
+        }
 
         await DismissAsync(HideOverlays);
         PositionWarnings();
-        if(moved)_=ReloadModsAsync();
+        if(moved){_=ReloadModsAsync();RenderForgeBadge();}
         if (languageChanged)
         {
             Loc.Apply(language);

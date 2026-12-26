@@ -32,6 +32,8 @@ public partial class MainWindow : Window
     private int _exitCode;
     private int? _foreignPid;
     private bool _userStop, _closeAllowed, _busy;
+    /// <summary>Until then (Environment.TickCount64) an end of the server is the one the user forced, not a crash.</summary>
+    private long _forcedEndUntil;
     private int _historyIndex = -1;
     private TaskCompletionSource<bool>? _confirm;
 
@@ -68,7 +70,7 @@ public partial class MainWindow : Window
                 _incoming.Enqueue((raw + "  [" + ex.Message + "]", LineKind.Normal, null, DateTime.Now));
             }
         };
-        _server.Exited += code => Dispatcher.UIThread.Post(() => OnExited(code));
+        _server.Exited += (process, code) => Dispatcher.UIThread.Post(() => OnExited(process, code));
 
         // one faulty line or click must not end the window: the server is a child of it
         Dispatcher.UIThread.UnhandledException += OnUiException;
@@ -86,7 +88,6 @@ public partial class MainWindow : Window
         WireUpdates();
         WireTray();
         WireMonitor();
-        WireLauncherLink();
         HeaderGrid.SizeChanged += (_, _) => FitHeader();
         Localize();
         SetState(State.Stopped);
@@ -98,16 +99,27 @@ public partial class MainWindow : Window
         tick.Tick += (_, _) => Tick();
         tick.Start();
 
+        // Avalonia raises Opened on every Show(), also when the window comes back from the notification area
+        bool opened = false;
         Opened += (_, _) =>
         {
+            if (opened)
+            {
+                CheckSetup();
+                return;
+            }
+            opened = true;
+            ReportSettings();
             WatchShowRequests();
+            _ = Task.Run(AnswerLauncher);
             ReportUpdate();
             CheckSetup();
             RecoverRestore();
             _ = AfterOpen();
             // started with Windows: straight into the notification area
             if (AutoStarted && _tray != null) Hide();
-            if (_settings.CheckUpdates) _ = CheckUpdates(manual: false);
+            _nextUpdateCheck = DateTime.UtcNow;
+            _modsMayBeRead = true;
         };
         Closed += (_, _) => RemoveTray();
     }
@@ -132,7 +144,8 @@ public partial class MainWindow : Window
             if (e.Key == Key.Escape && ModalBackdrop.IsVisible)
             {
                 if (ConfirmPanel.IsVisible) Answer(false);
-                else if (SecretPanel.IsVisible || InvitePanel.IsVisible) CloseDialog();
+                else if (SecretPanel.IsVisible) CloseSecret();
+                else if (InvitePanel.IsVisible) CloseDialog();
                 else HideModal();
                 e.Handled = true;
             }
@@ -159,6 +172,8 @@ public partial class MainWindow : Window
         thread.Start();
     }
 
+    private bool _sessionEnds;
+
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
         // a restore in the middle of its swap must end first, a backup is only a file that is deleted again
@@ -172,7 +187,30 @@ public partial class MainWindow : Window
             Close();
             return;
         }
+        // Windows shuts down or the user signs out: nobody is asked, the server is saved and ended while Windows waits
+        // (Avalonia 11 names it ApplicationShutdown, which nothing else here causes; later versions OSShutdown)
+        bool sessionEnds = e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown;
+        if (sessionEnds && ForcedStop) return; // without the console mod nothing can be saved
         e.Cancel = true;
+        if (sessionEnds)
+        {
+            if (_sessionEnds) return;
+            _sessionEnds = true;
+            HoldShutdown(Text.T("stStopping"));
+            try
+            {
+                while (_busy && _server.Running) await Task.Delay(100); // a stop or restart is under way already
+                if (!await StopServer()) return;
+                _closeAllowed = true;
+                Close();
+            }
+            finally // the user may have called the shutdown off
+            {
+                _sessionEnds = false;
+                HoldShutdown(null);
+            }
+            return;
+        }
         if (HideToTray()) return;
         if (_busy) return;
         if (!ForcedStop && !await Confirm(Text.T("confirmExit"), Text.T("confirmExitText"), Text.T("yesExit"))) return;
@@ -237,6 +275,7 @@ public partial class MainWindow : Window
             Answer(false);
         };
         SettingsDone.Click += (_, _) => ApplySettings();
+        foreach (var (tab, _) in SettingsPages) tab.Click += (_, _) => ShowSettingsPage(tab);
         BrowseButton.Click += async (_, _) => await BrowseServer();
         OpenLogButton.Click += (_, _) => Open(HostSettings.ServerLogPath);
         OpenFolderButton.Click += (_, _) => Open(Path.GetDirectoryName(_settings.ServerExePath)!);
@@ -260,6 +299,10 @@ public partial class MainWindow : Window
         CommandBox.Watermark = Text.T("commandHint");
         ConfirmNo.Content = Text.T("cancel");
         SettingsTitle.Text = Text.T("settings");
+        GeneralTab.Content = Text.T("tabGeneral");
+        ServerTab.Content = Text.T("tabServer");
+        SecurityTab.Content = Text.T("tabSecurity");
+        UpdatesTab.Content = Text.T("updLabel");
         ServerExeLabel.Text = Text.T("setServerExe");
         BrowseButton.Content = Text.T("browse");
         LanguageLabel.Text = Text.T("setLanguage");
@@ -282,7 +325,6 @@ public partial class MainWindow : Window
         ProtectionLabel.Text = Text.T("protLabel");
         ProtectionBox.Content = Text.T("setProtection");
         CertLabel.Text = Text.T("certLabel");
-        UpdatesLabel.Text = Text.T("updLabel");
         CheckUpdatesBox.Content = Text.T("setCheckUpdates");
         UpdateButton.Content = Text.T("updCheck");
         LocalizeMods();
@@ -335,12 +377,28 @@ public partial class MainWindow : Window
             HostLine(Text.T("foreignHint"), LineKind.Warning);
             return;
         }
+        // a restore that could not be taken back when the host opened (a file was in use): never start on half of it
+        if (Backup.Unfinished(RuntimeFolder))
+        {
+            RecoverRestore();
+            if (_state == State.Foreign) return; // the settings from before the restore can name another server
+            if (Backup.Unfinished(RuntimeFolder))
+            {
+                HostLine(Text.T("bakUnfinished"), LineKind.Error);
+                return;
+            }
+        }
+        if (!PrepareInstall()) return;
         try
         {
             _userStop = _modsOff = _startFailed = false;
+            _forcedEndUntil = 0;
             _server.Start(_settings.ServerExePath);
             HostLine("SPT AUTH Host: " + _settings.ServerExePath, LineKind.Host);
             BeginRun();
+            if (OlderMods() is { } older) HostLine(older, LineKind.Warning);
+            // a restart that fell due while no server ran is made up for by this start
+            ResetSchedule();
             // without the console mod nothing reports "ready": count the server as running at once
             SetState(ServerProcess.HasConsoleMod(_settings.ServerExePath) ? State.Starting : State.Running);
         }
@@ -373,49 +431,74 @@ public partial class MainWindow : Window
         _busy = true;
         try
         {
-            _userStop = true;
             if (ForcedStop)
             {
                 // the 5.0 server ignores Ctrl+C: without the mod only a forced end is left
-                if (!await Confirm(Text.T("confirmStop"), Text.T(_modsOff ? "stopNoMods" : "noMod"), Text.T("forceKill"))) { _userStop = false; return false; }
+                if (!await Confirm(Text.T("confirmStop"), Text.T(_modsOff ? "stopNoMods" : "noMod"), Text.T("forceKill"))) return false;
+                if (!_server.Running) // it ended on its own while the question was open: that is what the user wants, no restart
+                {
+                    _userStop = true;
+                    if (_state == State.Crashed) SetState(State.Stopped);
+                    return true;
+                }
+                _userStop = true;
                 StopAllHeadless();
-                _server.Kill();
-                return true;
+                SetState(State.Stopping);
+                await ForceEnd();
+                return Ended();
             }
+            _userStop = true;
             // headless clients first: without a server they only retry the connection
             StopAllHeadless();
             SetState(State.Stopping);
             while (!await _server.StopAsync(StopTimeout))
             {
-                if (await Confirm(Text.T("notResponding"), Text.F("notRespondingText", (int)StopTimeout.TotalSeconds), Text.T("forceKill"), Text.T("keepWaiting")))
+                var question = Text.F("notRespondingText", (int)StopTimeout.TotalSeconds);
+                if (_server.ShutdownWaits is { } waits) question += "\n\n" + Text.F("shutdownWaits", waits);
+                if (await Confirm(Text.T("notResponding"), question, Text.T("forceKill"), Text.T("keepWaiting")))
                 {
-                    _server.Kill();
+                    await ForceEnd();
                     break;
                 }
             }
             // a failed save keeps the server running (the mod says so in the console)
-            if (_server.Running)
-            {
-                _userStop = false;
-                SetState(State.Running);
-                return false;
-            }
-            return true;
+            return Ended();
         }
         finally
         {
             _busy = false;
         }
+
+        async Task ForceEnd()
+        {
+            // when Windows needs longer to end it, that later end is no crash
+            _forcedEndUntil = Environment.TickCount64 + 5 * 60_000;
+            if (await _server.KillAsync()) return;
+            HostLine(Text.T("killFailed"), LineKind.Error);
+            Notify(Text.T("notResponding"), Text.T("killFailed"), problem: true);
+        }
+
+        bool Ended()
+        {
+            if (!_server.Running) return true;
+            _userStop = false;
+            SetState(State.Running);
+            return false;
+        }
     }
 
-    private void OnExited(int code)
+    private void OnExited(System.Diagnostics.Process process, int code)
     {
+        // a restart was faster than this message: it is about the server before
+        if (!_server.IsCurrent(process)) return;
         Flush();
         _exitCode = code;
         _server.Release();
         _startFailed = false;
         StopAllHeadless();
-        if (_userStop || _closeAllowed)
+        ClearSyncViews();
+        if (EndTrial()) return;
+        if (_userStop || Environment.TickCount64 < _forcedEndUntil || _closeAllowed)
         {
             SetState(State.Stopped);
             return;
@@ -436,10 +519,15 @@ public partial class MainWindow : Window
         }
         HostLine(Text.F("crashRestart", _crashes.Count), LineKind.Warning);
         Notify(Text.T("crashTitle"), Text.F("crashText", code) + "\n" + Text.F("crashRestart", _crashes.Count), problem: true);
-        DispatcherTimer.RunOnce(() =>
+        DispatcherTimer.RunOnce(Again, TimeSpan.FromSeconds(5));
+
+        void Again()
         {
-            if (_state == State.Crashed) StartServer();
-        }, TimeSpan.FromSeconds(5));
+            if (_state != State.Crashed) return;
+            // for example a question that is still open: the announced restart follows after it
+            if (_busy) DispatcherTimer.RunOnce(Again, TimeSpan.FromSeconds(1));
+            else StartServer();
+        }
     }
 
     private void SetState(State state)
@@ -467,7 +555,12 @@ public partial class MainWindow : Window
         SicButton.IsEnabled = state is State.Running or State.Foreign;
         SendButton.IsEnabled = CommandBox.IsEnabled = running && !_modsOff && (state is State.Starting or State.Running);
         PlayersButton.IsEnabled = running && state == State.Running && !_modsOff;
-        if (!PlayersButton.IsEnabled && (PlayersPanel.IsVisible && !ConfirmPanel.IsVisible || InvitePanel.IsVisible)) HideModal();
+        // a question or a secret in front of the view stays, only the view under it goes
+        if (!PlayersButton.IsEnabled)
+        {
+            if (_underDialog == PlayersPanel) _underDialog = null;
+            if (PlayersPanel.IsVisible || InvitePanel.IsVisible) HideModal();
+        }
         UpdateTray(text);
         Tick();
     }
@@ -480,6 +573,7 @@ public partial class MainWindow : Window
         UpdateDetail();
         _ = CheckNotReady();
         _ = CheckProtection();
+        CheckInstall();
         if (_server.Running) CheckSchedule();
         else
         {
@@ -487,6 +581,8 @@ public partial class MainWindow : Window
             if (_state == State.Foreign && DateTime.Now.Second % 3 == 0) CheckSetup();
         }
         CheckBackupSchedule();
+        CheckUpdateSchedule();
+        CheckForgeSchedule();
     }
 
     private string _headlessDetail = "";
@@ -619,6 +715,13 @@ public partial class MainWindow : Window
         _ => AppTheme.Brush("Text"),
     };
 
+    /// <summary>After the settings were read: what is not as the file says.</summary>
+    private void ReportSettings()
+    {
+        if (_settings.Locked) HostLine(Text.T("setLocked"), LineKind.Warning);
+        else if (_settings.Unreadable is { } copy) HostLine(Text.F("setUnreadable", copy), LineKind.Warning);
+    }
+
     private void HostLine(string text, LineKind kind)
     {
         foreach (var part in text.Split('\n'))
@@ -642,9 +745,10 @@ public partial class MainWindow : Window
                 failed |= Diagnosis.IsStartFailure(line.Text);
             }
         }
-        if (_all.Count > Math.Max(1000, _settings.MaxLines))
+        int most = Math.Max(1000, _settings.MaxLines);
+        if (_all.Count > most)
         {
-            _all.RemoveRange(0, _all.Count - Math.Max(1000, _settings.MaxLines) + 2000);
+            _all.RemoveRange(0, _all.Count - most + Math.Min(2000, most / 2));
             Rebuild();
         }
         if (ready && _state == State.Starting)
@@ -713,14 +817,30 @@ public partial class MainWindow : Window
         ModalBackdrop.IsVisible = true;
     }
 
+    /// <summary>Questions and secrets that another dialog took the place of, the latest last. They come back when it closes.</summary>
+    private readonly List<Control> _covered = [];
+
     private void OpenDialog(Control dialog)
     {
         if (!DialogOpen) _underDialog = ModalBackdrop.IsVisible ? Panels.FirstOrDefault(p => p.IsVisible) : null;
+        else if (new Control[] { ConfirmPanel, SecretPanel }.FirstOrDefault(p => p.IsVisible && p != dialog) is { } open)
+        {
+            _covered.Remove(open);
+            _covered.Add(open);
+        }
+        _covered.Remove(dialog);
         ShowPanel(dialog);
     }
 
     private void CloseDialog()
     {
+        if (_covered.Count > 0)
+        {
+            var next = _covered[^1];
+            _covered.RemoveAt(_covered.Count - 1);
+            ShowPanel(next);
+            return;
+        }
         var under = _underDialog;
         _underDialog = null;
         if (under != null) ShowPanel(under);
@@ -762,9 +882,9 @@ public partial class MainWindow : Window
 
     private void Answer(bool yes)
     {
-        CloseDialog();
         var pending = _confirm;
         _confirm = null;
+        CloseDialog();
         pending?.TrySetResult(yes);
     }
 
@@ -782,6 +902,18 @@ public partial class MainWindow : Window
         if (_settings.Notifications) Toast.Show(title, text, problem, open ?? ShowFromTray);
     }
 
+    private (Button Tab, Control Page)[] SettingsPages => [(GeneralTab, GeneralPane), (ServerTab, ServerPane), (SecurityTab, SecurityPane), (UpdatesTab, UpdatesPane)];
+
+    private void ShowSettingsPage(Button selected)
+    {
+        foreach (var (tab, page) in SettingsPages)
+        {
+            tab.Classes.Set("primary", tab == selected);
+            page.IsVisible = tab == selected;
+        }
+        SettingsScroll.Offset = default;
+    }
+
     private void ShowSettings()
     {
         if (DialogOpen) return;
@@ -797,18 +929,36 @@ public partial class MainWindow : Window
         AutostartBox.IsChecked = StartsWithWindows();
         DailyRestartBox.IsChecked = _settings.DailyRestart;
         DailyTimeBox.Text = _settings.DailyRestartTime;
+        DailyTimeError.IsVisible = false;
         WarnBox.Text = _settings.RestartWarnMinutes.ToString();
         CheckUpdatesBox.IsChecked = _settings.CheckUpdates;
         ShowProtection();
         ShowCertState();
         // the server path can only change while no server runs from it
         ServerExeBox.IsEnabled = BrowseButton.IsEnabled = !_server.Running;
+        ShowSettingsPage(GeneralTab);
         ShowPanel(SettingsPanel);
     }
 
     private void ApplySettings()
     {
+        bool daily = DailyRestartBox.IsChecked == true;
+        string time = DailyTimeBox.Text?.Trim() ?? "";
+        string minutes = WarnBox.Text?.Trim() ?? "";
+        bool badTime = !TryParseTime(time, out _), badMinutes = !int.TryParse(minutes, out var warn) || warn is < 1 or > 60;
+        // before anything is taken over: the user may still leave with Esc
+        if (daily && (badTime || badMinutes))
+        {
+            // keep the panel open: a wrong time would silently switch the restart off
+            DailyTimeError.Text = badTime ? Text.F("schedBadTime", time) : Text.F("schedBadWarn", minutes);
+            DailyTimeError.IsVisible = true;
+            ShowSettingsPage(ServerTab);
+            (badTime ? DailyTimeBox : WarnBox).Focus();
+            Dispatcher.UIThread.Post(() => DailyTimeError.BringIntoView(), DispatcherPriority.Background); // after the layout, for a small window
+            return;
+        }
         ApplyProtection();
+        var (runtime, serverExe) = (RuntimeFolder, _settings.ServerExePath);
         if (!_server.Running && ServerExeBox.Text is { Length: > 0 } exe) _settings.ServerExe = exe.Trim().Trim('"');
         _settings.Language = LanguageBox.SelectedIndex > 0 ? Text.Codes[LanguageBox.SelectedIndex - 1] : null;
         _settings.Theme = ThemeBox.SelectedIndex > 0 ? AppTheme.Codes[ThemeBox.SelectedIndex - 1] : null;
@@ -817,17 +967,8 @@ public partial class MainWindow : Window
         _settings.Notifications = NotifyBox.IsChecked == true;
         _settings.CloseToTray = CloseToTrayBox.IsChecked == true;
         _settings.CheckUpdates = CheckUpdatesBox.IsChecked == true;
-        bool daily = DailyRestartBox.IsChecked == true;
-        string time = DailyTimeBox.Text?.Trim() ?? "";
-        if (daily && !TryParseTime(time, out _))
-        {
-            // keep the panel open: a wrong time would silently switch the restart off
-            HostLine(Text.F("schedBadTime", time), LineKind.Error);
-            DailyTimeBox.Focus();
-            return;
-        }
         if (TryParseTime(time, out var parsed)) _settings.DailyRestartTime = $"{(int)parsed.TotalHours:00}:{parsed.Minutes:00}";
-        if (int.TryParse(WarnBox.Text?.Trim(), out var warn)) _settings.RestartWarnMinutes = Math.Clamp(warn, 1, 60);
+        if (!badMinutes) _settings.RestartWarnMinutes = warn;
         _settings.DailyRestart = daily;
         ResetSchedule();
         bool autostart = AutostartBox.IsChecked == true;
@@ -839,6 +980,8 @@ public partial class MainWindow : Window
         Localize();
         HideModal();
         CheckSetup();
+        if (serverExe != _settings.ServerExePath) MoveLink();
+        if (runtime != RuntimeFolder) _ = ReloadMovedMods();
     }
 
     private async Task BrowseServer()

@@ -20,7 +20,9 @@ public static class BundleService
         int count = 0;
         string cache = GameReadiness.BundleCache(gamePath);
         Directory.CreateDirectory(cache);
-        long free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(cache))!).AvailableFreeSpace;
+        // on Linux the root "/" is often another file system than the folder
+        string full = Path.GetFullPath(cache);
+        long free = new DriveInfo(OperatingSystem.IsWindows() ? Path.GetPathRoot(full)! : full).AvailableFreeSpace;
         if (free < total + (256L << 20))
             throw new IOException(Loc.Choice("Недостаточно места на диске. Нужно: {0}.", "Not enough disk space. Needed: {0}.").Replace("{0}", SyncRules.FormatBytes(total)));
 

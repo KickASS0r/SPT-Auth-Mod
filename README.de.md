@@ -12,10 +12,10 @@ SPT kennt von Haus aus keine Passwörter: Wer deinen Server erreicht, kann jedes
 
 | Du ... | Paket | The Forge | Download |
 |---|---|---|---|
-| betreibst den Server | **SPT AUTH Host** | [Mod-Seite](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.12.0/SPT.Auth.Host-1.12.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.12.0/SPT.Auth.Host-1.12.0-SPT4.1.zip) |
-| betreibst ihn unter Linux | **SPT AUTH für Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.12.0/SPT.Auth.Linux-1.12.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.12.0/SPT.Auth.Linux-1.12.0-SPT4.1.zip) |
-| spielst darauf | **SPT AUTH Launcher** | [Mod-Seite](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.12.0/SPT.Auth.Launcher-1.12.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.12.0/SPT.Auth.Launcher-1.12.0-SPT4.1.zip) |
-| spielst darauf unter Linux | **SPT AUTH Launcher für Linux** (experimentell) | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.12.0/SPT.Auth.Launcher-Linux-1.12.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.12.0/SPT.Auth.Launcher-Linux-1.12.0-SPT4.1.zip) |
+| betreibst den Server | **SPT AUTH Host** | [Mod-Seite](https://sp-mod.com/mod/3659/spt-auth) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.13.0/SPT.Auth.Host-1.13.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-host-v1.13.0/SPT.Auth.Host-1.13.0-SPT4.1.zip) |
+| betreibst ihn unter Linux | **SPT AUTH für Linux** | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.13.0/SPT.Auth.Linux-1.13.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/auth-linux-v1.13.0/SPT.Auth.Linux-1.13.0-SPT4.1.zip) |
+| spielst darauf | **SPT AUTH Launcher** | [Mod-Seite](https://sp-mod.com/mod/3661/spt-auth-launcher) | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.13.0/SPT.Auth.Launcher-1.13.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.13.0/SPT.Auth.Launcher-1.13.0-SPT4.1.zip) |
+| spielst darauf unter Linux | **SPT AUTH Launcher für Linux** (experimentell) | - | [SPT 5.0](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.13.0/SPT.Auth.Launcher-Linux-1.13.0.zip) · [SPT 4.1](https://github.com/KickASS0r/SPT-Auth-Mod/releases/download/spt-auth-launcher-v1.13.0/SPT.Auth.Launcher-Linux-1.13.0-SPT4.1.zip) |
 
 Beides auf einem PC? Dann nimm beide Pakete. Achte auf deine SPT-Version: Ein Server-Mod für die falsche Version führt dazu, dass SPT alle Server-Mods abschaltet. Host und Launcher sollten dieselbe Version haben. Weitere Versionen: [Releases](https://github.com/KickASS0r/SPT-Auth-Mod/releases).
 
@@ -26,12 +26,13 @@ Beides auf einem PC? Dann nimm beide Pakete. Achte auf deine SPT-Version: Ein Se
 - **Sicherheitsmeldungen:** Der Host meldet Sperren, neue Konten, zurückgesetzte Passwörter und Anmeldungen von neuen Adressen. Das Startpasswort der Web-Konsole gilt nur auf dem Server-PC.
 - **Server steuern:** Live-Konsole mit Befehlen, Start, Beenden und Neustart mit Speichern, Spieler-Ansicht, täglicher Neustart, Leistungsmonitor.
 - **Mod-Abgleich:** Mitspieler bekommen die Client-Mods des Servers vor dem Spielstart, mit Dateiliste, Fortschritt und SHA-256-Prüfung.
-- **Profil mitnehmen:** Spieler laden ihr Profil herunter, spielen auf dem eigenen Server weiter und laden es wieder hoch. Der Serverbesitzer gibt Uploads frei und kann die Funktion ausschalten.
+- **Profil mitnehmen:** Spieler laden ihr Profil herunter, spielen auf dem eigenen Server weiter und laden es wieder hoch. Der Serverbesitzer gibt Uploads frei und kann die Funktion ausschalten. Fehlen dem Server Mods des Spielers, zeigt die Web-Konsole sie an und kann sie von der Forge installieren.
 - **Komfort im Launcher:** merkt sich auf Wunsch dein Passwort, startet das Spiel direkt nach dem Öffnen und kann nach dem Spiel speichern, den eigenen Server beenden und sich ganz schließen. Alles davon ist ab Werk aus.
 - **Sicherheitsnetz:** Profilverlauf mit Zurücksetzen, Komplettsicherungen mit Wiederherstellen, Mod-Diagnose.
 - **Fika-Headless-Clients:** anlegen, einrichten, starten und überwachen.
 - **Status-Tools:** Tools wie Fika Hub dürfen auf dem Server-PC Spieler, Raids und Fika-Version ohne Anmeldung lesen, sonst nichts.
-- **Updates:** Host und Launcher (Windows) installieren neue Versionen auf Wunsch selbst. Heruntergeladen wird erst nach deiner Bestätigung, angenommen werden nur Pakete mit der Signatur von SPT AUTH, und die bisherigen Dateien bleiben als Sicherung liegen.
+- **Updates:** Host, Launcher (Windows und Linux) und der Linux-Server (`sudo sptauth update`) installieren neue Versionen auf Wunsch selbst. Heruntergeladen wird erst nach deiner Bestätigung, angenommen werden nur Pakete mit der Signatur von SPT AUTH, und die bisherigen Dateien bleiben als Sicherung liegen.
+- **Mod-Updates:** Host und Launcher vergleichen deine Mods auf Wunsch mit der Forge und zeigen, wofür es eine neuere Version gibt. Installiert wird dabei nichts.
 - **Linux-Server:** läuft als Systemdienst ohne Bildschirm, mit dem Befehl `sptauth` für Konsole, Sicherungen, täglichen Neustart und den Umzug von Windows.
 - **Linux-Launcher (experimentell):** startet das Spiel über `umu-run` (Proton) und übernimmt Prefix, Proton und Startoptionen aus dem SPT-Launcher. Probleme bitte als Issue melden.
 - **Sprachen:** Englisch, Deutsch, Russisch und Chinesisch.
@@ -74,7 +75,7 @@ Alle Ansichten:
 | Server-Mods<br>![Server-Mods](Auth%20Host/showcase/host-05-mods-server.png) | Mod-Diagnose<br>![Mod-Diagnose](Auth%20Host/showcase/host-06-diagnosis.png) |
 | Mod-Abgleich: was Clients bekommen<br>![Mod-Abgleich: was Clients bekommen](Auth%20Host/showcase/host-07-modsync.png) | Komplettsicherungen<br>![Komplettsicherungen](Auth%20Host/showcase/host-08-backups.png) |
 | Sicherung wiederherstellen<br>![Sicherung wiederherstellen](Auth%20Host/showcase/host-09-restore.png) | Einstellungen<br>![Einstellungen](Auth%20Host/showcase/host-10-settings.png) |
-| Einstellungen: Schutz, Zertifikat, Updates<br>![Einstellungen: Schutz, Zertifikat, Updates](Auth%20Host/showcase/host-11-settings-more.png) | Erster Start: Passwortschutz<br>![Erster Start: Passwortschutz](Auth%20Host/showcase/host-12-password-protection.png) |
+| Einstellungen: Sicherheit<br>![Einstellungen: Sicherheit](Auth%20Host/showcase/host-11-settings-more.png) | Erster Start: Passwortschutz<br>![Erster Start: Passwortschutz](Auth%20Host/showcase/host-12-password-protection.png) |
 | Leistungsmonitor<br>![Leistungsmonitor](Auth%20Host/showcase/host-13-monitor.png) |  |
 
 </details>

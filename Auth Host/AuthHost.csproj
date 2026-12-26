@@ -38,8 +38,13 @@
     <!-- updates from the GitHub releases, same code as in the launcher -->
     <Compile Include="..\Auth Launcher\Services\SelfUpdate.cs" Link="Shared\SelfUpdate.cs" />
     <Compile Include="..\Auth Launcher\Services\ModScanner.cs" Link="Shared\ModScanner.cs" />
+    <Compile Include="..\Auth Launcher\Services\ServerModInfo.cs" Link="Shared\ServerModInfo.cs" />
+    <Compile Include="..\Auth Launcher\Services\ForgeCheck.cs" Link="Shared\ForgeCheck.cs" />
+    <Compile Include="..\Auth Launcher\Services\ForgeText.cs" Link="Shared\ForgeText.cs" />
+    <Compile Include="..\Auth Launcher\Services\ForgeView.cs" Link="Shared\ForgeView.cs" />
     <!-- marks the lines of the mods, so that log text cannot pass for them -->
     <Compile Include="..\Auth Server\ConsoleChannel.cs" Link="Shared\ConsoleChannel.cs" />
+    <Compile Include="..\Auth Server\ModInstall.cs" Link="Shared\ModInstall.cs" />
     <Compile Include="..\Auth Server\SyncRules.cs" Link="Shared\SyncRules.cs" />
     <AvaloniaResource Include="..\Auth Launcher\assets\icon.ico" Link="assets\icon.ico" />
     <AvaloniaResource Include="..\Auth Launcher\assets\logo.png" Link="assets\logo.png" />

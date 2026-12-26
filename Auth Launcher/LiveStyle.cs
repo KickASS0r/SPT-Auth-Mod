@@ -101,6 +101,7 @@ public partial class MainWindow
         Tool(OpenGameFolderButton,"icon_folder",R("Папка игры","Game folder"),"▱");
         Tool(OpenLogButton,"icon_logs",R("Журнал","Logs"),"≣");
         Tool(NavMods,"icon_filecheck",Loc.T("mods"),"≡");
+        RenderForgeBadge();
         Tool(NavFiles,"icon_folder",R("Файлы","Files"),"▱");
         Tool(NavHistory,"icon_logs",R("Журнал","Logs"),"≣");
         Tool(HostEntry,"icon_server",R("Хостинг Fika","Fika hosting"),"◎");

@@ -349,10 +349,29 @@ public partial class MainWindow
         finally{_editing=false;UpdatePlayButton();DrawProfiles();PromptPending();}
     }
 
+    /// <summary>Saves and stops our own server. When it does not react at all, the user may end it by force.</summary>
+    async Task StopServerOrAsk()
+    {
+        var game=_settings.ResolveGamePath();
+        try{await _server.StopAsync(game);}
+        catch(ServerSilentException silent)
+        {
+            // after the game or from the tray the window is hidden, and the notice would lie above the question
+            if(!IsVisible || WindowState==WindowState.Minimized)ShowFromTray();
+            ShutdownNotice.IsVisible=ShutdownBlocker.IsVisible=false;
+            if(!await Confirm(silent.Saved?R("Сервер не завершается","The server does not end"):R("Сервер не отвечает","The server does not answer"),
+                silent.Saved?silent.Message+"\n\n"+R("Завершить его принудительно? Профили уже сохранены.","End it by force? The profiles are already saved."):
+                R("Сервер не ответил на запрос о сохранении и завершении. Так бывает, когда серверные моды отключены или отсутствуют. Завершить его принудительно? Прогресс, который ещё не сохранён, будет потерян.",
+                  "The server did not react to the request to save and stop. This happens when the server mods are switched off or missing. End it by force? Progress that is not saved yet will be lost."),
+                R("Завершить принудительно","End by force"),danger:true))throw;
+            await _server.KillAsync(game);
+        }
+    }
+
     async Task StopOwned()
     {
         if(_busy||IsGameRunning())throw new InvalidOperationException(Loc.T("exitGameRunning"));
-        await _server.StopAsync(_settings.ResolveGamePath());
+        await StopServerOrAsk();
         _ready=false;SetServerState(ServerState.Offline);UpdatePlayButton();
     }
 }

@@ -20,10 +20,10 @@ UMask=0077
 # SIGTERM only for the service: it lets the server save before it ends
 KillMode=mixed
 TimeoutStopSec=150
-# crashes of the server are handled by the service itself; 3 = it gave up on purpose
+# crashes of the server are handled by the service itself; 3 = it gave up on purpose, 4 = stopped without confirmed saving
 Restart=on-failure
 RestartSec=10
-RestartPreventExitStatus=3
+RestartPreventExitStatus=3 4
 
 NoNewPrivileges=true
 ProtectSystem=full

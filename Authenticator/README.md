@@ -76,6 +76,7 @@ Die Datei wird beim ersten Start angelegt. `Enabled` schaltet auch SPT AUTH Host
 | `ProfileUpload.Enabled` | `true` | Profil mitnehmen (ab 1.10.0). `false` schaltet die Funktion ganz aus: kein Herunterladen, kein Hochladen, nichts wird übernommen |
 | `ProfileUpload.RequireApproval` | `true` | Jeder Upload wartet auf die Freigabe des Serverbesitzers. `false`: Er wird von selbst übernommen, sobald der Spieler offline ist |
 | `ProfileUpload.MaxMegabytes` | `25` | Größte angenommene Profildatei (1 bis 28) |
+| `AllowModInstall` | `true` | Ab 1.13.0: Fehlende Mods lassen sich in der SIC von der Forge installieren, siehe „Fehlende Mods installieren“. `false`: nur Links |
 
 Eine kaputte `config.json` schaltet den Schutz **nicht** ab. Der Mod meldet dann einen Fehler und arbeitet mit den Standardwerten weiter.
 
@@ -123,12 +124,27 @@ Spieler laden im Launcher SPT AUTH ihr Profil herunter, spielen auf dem eigenen 
 
 - **Freigabe:** Ein Upload wartet in der SIC unter „Profil-Uploads“ (und in SPT AUTH Host unter „Spieler“), mit Level, Gegenständen und Rubeln vorher und nachher. Freigegeben wird das Profil ersetzt, sobald der Spieler das Spiel geschlossen hat (nach einem Absturz erst nach `ActiveBlockMinutes`).
 - **Schalter:** In der SIC oder per Konsole lässt sich die Freigabe abschalten (`uploads approval off`) oder die ganze Funktion (`uploads off`). Ausgeschaltet kann niemand herunterladen oder hochladen, und der Launcher bietet es nicht an. Wartende Uploads bleiben liegen.
-- **Kein Zusammenführen:** Der Upload ersetzt den Stand auf dem Server. Spielt der Spieler zwischen Freigabe und Übernahme auf dem Server weiter, wartet der Upload auf eine neue Entscheidung.
+- **Kein Zusammenführen:** Der Upload ersetzt den Stand auf dem Server. Spielt der Spieler zwischen Freigabe (oder Upload bei abgeschalteter Freigabe) und Übernahme auf dem Server weiter, wartet der Upload auf eine neue Entscheidung.
 - **Rückgängig:** Der Stand davor liegt im Profilverlauf. Ist der Profilverlauf aus, werden keine Uploads angenommen.
-- **Geprüft wird:** Profil-ID, Konto und Benutzername, gleiche SPT-Linie, doppelte Namen, ob der Server die Datei laden kann. Uploads mit Gegenständen, die der Server nicht kennt, warten immer auf die Freigabe.
+- **Geprüft wird:** Profil-ID, Konto und Benutzername, gleiche SPT-Linie, doppelte Namen, ob der Server die Datei laden kann. Gegenstände, die der Server nicht kennt, werden in der SIC und im Serverlog gemeldet, halten einen Upload bei abgeschalteter Freigabe aber nicht auf.
 - **Nicht erkennbar:** ob ein Spieler sein Profil auf dem eigenen PC bearbeitet hat.
 - **Konsole:** `uploads [on|off] [approval on|off]`, `approveupload <profil> <#nummer>`, `rejectupload <profil> <#nummer>` (die Nummer steht in `uploads`; so trifft die Entscheidung genau den Upload, den du angesehen hast), `importprofile <datei>`. `importprofile` übernimmt eine Profildatei vom Server-PC, auch die eines neuen Spielers; danach mit `setupcode <profil>` einen Einrichtungscode ausgeben.
 - **Mehrere Server:** Jeder Server braucht das Profil mit derselben ID. Beim ersten Mal holt es der Besitzer des zweiten Servers mit `importprofile` herein, danach kann der Spieler dort selbst hochladen. Abgeglichen wird nichts von allein, es gilt der zuletzt hochgeladene Stand.
+
+## Fehlende Mods installieren (ab 1.13.0)
+Lädt ein Spieler sein Profil hoch, schickt der Launcher (ab 1.13.0) eine Liste der Mods mit, die er zu Hause hat. Fehlen davon welche auf dem Server, steht in der SIC unter „Profil-Uploads“ der Knopf „Fehlende Mods (3)…“, mit Links zu den Mod-Seiten auf der Forge (sp-mod.com).
+
+- **Reihenfolge:** Zuerst kommen Mods, in deren Dateien Gegenstände aus dem Profil vorkommen, die der Server nicht kennt. Vorausgewählt ist nichts. Das ist ein Hinweis, kein Beweis, und nicht jeder unbekannte Gegenstand lässt sich einem Mod zuordnen.
+- **Installieren:** Mods wählen, „Auswahl prüfen…“, dann „Installieren und Server neu starten“. Geladen wird erst nach dieser Zustimmung, und zwar die neueste geprüfte Version für dein SPT, samt den Mods, die dafür nötig sind. Verlangt ein Mod einen anderen in einer bestimmten Version, wird diese genommen. Ist ein nötiger Mod schon in einer anderen Version da, bleibt er, und die Seite nennt ihn.
+- **SIC-Passwort:** Vor dem Installieren fragt die Seite nach Benutzer und Passwort eines SIC-Administrators, auch auf dem Server-PC. Das Startpasswort zählt nicht. Hast du Zugänge seit dem Serverstart geändert, starte den Server zuerst neu. Wer am Server-PC ohne Anmeldung in die SIC kommt, kann dort aber selbst ein Passwort setzen; ganz zu ist das erst mit `requireCredentialsOnLocalhost: true` in `http.json`.
+- **Neustart:** Der Server speichert und startet von selbst neu. Spieler im Spiel werden eine Minute vorher gewarnt. Unter SPT 5.0 wartet er außerdem auf einen laufenden Raid, höchstens 30 Minuten; SPT 4.1 verrät nicht, ob ein Raid läuft. Bis dahin lässt sich die Installation zurücknehmen.
+- **Geht es schief,** nimmt SPT AUTH alle Mods dieser Installation wieder heraus und startet den Server ohne sie: wenn er nicht startet, SPT alle Mods abschaltet, der Passwortschutz nicht antwortet oder der Server innerhalb von 30 Sekunden danach wieder ausfällt. Der Grund steht in der SIC.
+- **Vorhandenes bleibt:** Nichts wird ersetzt oder aktualisiert. Gibt es schon einen Ordner mit dem Namen, bringt das Paket Dateien außerhalb der Mod-Ordner mit oder weicht es von der Dateiliste der Forge ab, wird es abgelehnt. Dann bitte von Hand installieren.
+- **Mods mit Teil für das Spiel:** Liegt das Spiel neben dem Server, kommt dieser Teil in den Ordner `BepInEx`, und der Mod-Abgleich verteilt ihn. Sonst brauchen ihn die Spieler von der Mod-Seite.
+- **Voraussetzung:** Den Server hat SPT AUTH Host oder SPT AUTH für Linux ab 1.13.0 gestartet, und die SIC steht nicht für alle offen. Sonst gibt es nur die Links. Für Pakete als .7z braucht Linux `libarchive-tools`.
+- **Vertrauen:** Ein Mod ist ein Programm und läuft mit allen Rechten des Servers. Die Liste kommt vom Spieler und ist nur ein Vorschlag. Installiere nur, was du selbst für vertrauenswürdig hältst. Die Forge nennt keine Prüfsumme; SPT AUTH vergleicht nur Größe und Dateiliste.
+- **Was die Forge erfährt:** Öffnest du die Liste, fragt der Server dort nach den Kennungen der fehlenden Mods und nach deiner SPT-Version, ohne Spieler- oder Profildaten.
+- **Ausschalten:** `"AllowModInstall": false` in der `config.json`, danach Server neu starten. Die Liste mit den Links bleibt.
 
 ## Fika (SPT 4.1)
 Geprüft mit Fika-Server 2.4.1 und 2.4.2, Fika.Headless 1.5.3 und Fika Headless Manager auf SPT 4.1.6. Für normale Spieler ist nichts einzustellen:
@@ -191,6 +207,7 @@ MIT, siehe `LICENSE-SPT-AUTH.txt` im SPT-Ordner. Mitgelieferte Bibliotheken (Mic
 | `GET /profile` | – | die eigene Profildatei; 403 `transfer_disabled`, wenn die Funktion aus ist |
 | `GET /upload` | – | `{ok, transferEnabled, uploadEnabled, approval, maxBytes, uploadState, uploadTimeUtc, uploadNote}` |
 | `POST /upload` | Profildatei | wie `GET /upload`; Zustände `pending`, `approved`, `applied`, `rejected`, `failed` |
+| `POST /uploadmods` | `{mods:[{guid, name, version, items}]}` | `{ok}`; Mods des Spielers zu seinem letzten Upload, einmal und höchstens 10 Minuten danach |
 | `POST /logout` | `{}` | `{ok}` |
 | `POST /password` | `{currentPassword, newPassword}` | `{ok}`, beendet alle anderen Sitzungen |
 | `POST /remove` | `{password}` | `{ok}` |

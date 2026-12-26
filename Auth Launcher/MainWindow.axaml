@@ -1195,7 +1195,7 @@
       <Border x:Name="ModsPanel" Grid.Row="0" Grid.RowSpan="3" ZIndex="11" Margin="26,50,26,20"
               Classes="modal" IsVisible="False" MaxWidth="936" MaxHeight="650"
               HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{DynamicResource T.Surface}">
-        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16">
+        <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="16">
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Text="{DynamicResource L.mods}" FontSize="27" FontWeight="Bold" Foreground="{DynamicResource T.Heading}" VerticalAlignment="Center"/>
             <TextBox x:Name="ModsSearchBox" Grid.Column="1" Width="245" Watermark="{DynamicResource L.modsSearch}" FontSize="15"/>
@@ -1207,19 +1207,24 @@
           <Border Grid.Row="2" Background="{DynamicResource T.Field}" BorderBrush="{DynamicResource T.Line}" BorderThickness="1">
             <Panel>
               <Grid VerticalAlignment="Top" Height="36" Background="{DynamicResource T.Raised}">
-                <Grid ColumnDefinitions="*,132,34" ColumnSpacing="12" Margin="18,0" VerticalAlignment="Center">
+                <Grid ColumnDefinitions="*,100,210,34" ColumnSpacing="12" Margin="18,0" VerticalAlignment="Center">
                   <TextBlock x:Name="ModNameTitle" Classes="muted" FontSize="13" LetterSpacing="1"/>
                   <TextBlock x:Name="ModVersionTitle" Grid.Column="1" Classes="muted" FontSize="13" LetterSpacing="1" HorizontalAlignment="Right"/>
+                  <TextBlock x:Name="ModForgeTitle" Grid.Column="2" Classes="muted" FontSize="13" LetterSpacing="1" HorizontalAlignment="Right"/>
                 </Grid>
               </Grid>
               <ListBox x:Name="ModsList" Margin="0,36,0,0" BorderThickness="0" Background="Transparent" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                 <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
                 <ListBox.ItemTemplate>
-                  <DataTemplate x:DataType="svc:ModEntry">
-                    <Grid ColumnDefinitions="*,132,34" Margin="6,3" ColumnSpacing="12">
+                  <DataTemplate x:DataType="svc:ModRow">
+                    <Grid ColumnDefinitions="*,100,210,34" Margin="6,3" ColumnSpacing="12">
                       <TextBlock Text="{Binding Name}" VerticalAlignment="Center" ToolTip.Tip="{Binding Name}" FontSize="17" Foreground="{DynamicResource T.Heading}" TextTrimming="CharacterEllipsis"/>
                       <TextBlock Grid.Column="1" Text="{Binding VersionLabel}" FontSize="15" Classes="accent" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                      <Button Grid.Column="2" Width="34" Height="32" Padding="7" Classes="rail" HorizontalContentAlignment="Center" Click="CopyModName" Tag="{Binding Name}" ToolTip.Tip="{DynamicResource ModCopyHint}">
+                      <Button Grid.Column="2" IsVisible="{Binding HasPage}" Classes="rail" Padding="4,4" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OpenForgePage" Tag="{Binding Url}" ToolTip.Tip="{Binding Tip}">
+                        <TextBlock Text="{Binding Status}" FontSize="14" FontWeight="{Binding Weight}" Foreground="{DynamicResource T.Accent}" TextTrimming="CharacterEllipsis"/>
+                      </Button>
+                      <TextBlock Grid.Column="2" IsVisible="{Binding NoPage}" Text="{Binding Status}" ToolTip.Tip="{Binding Tip}" Classes="muted" FontSize="14" Margin="4,0" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                      <Button Grid.Column="3" Width="34" Height="32" Padding="7" Classes="rail" HorizontalContentAlignment="Center" Click="CopyModName" Tag="{Binding Name}" ToolTip.Tip="{DynamicResource ModCopyHint}">
                         <PathIcon Width="16" Height="17" Foreground="{DynamicResource T.Accent}" Data="M1,1 H12 V3 H3 V14 H1 Z M5,5 H17 V19 H5 Z M7,7 V17 H15 V7 Z"/>
                       </Button>
                     </Grid>
@@ -1229,11 +1234,16 @@
               <TextBlock x:Name="ModsEmptyText" TextWrapping="Wrap" Classes="muted" FontSize="16" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Panel>
           </Border>
-          <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="15">
+          <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="15">
+            <TextBlock x:Name="ForgeInfo" Classes="muted" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            <CheckBox x:Name="ForgeDailyBox" Grid.Column="1" VerticalAlignment="Center"/>
+          </Grid>
+          <Grid Grid.Row="4" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="15">
 
             <TextBlock x:Name="ModCopyStatus" Classes="muted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
             <Button x:Name="ModsRefreshButton" Grid.Column="1" Classes="link" Content="{DynamicResource L.refresh}" VerticalAlignment="Center"/>
-            <Button x:Name="CloseModsButton" Grid.Column="2" Classes="side" Width="132" Content="{DynamicResource L.close}"/>
+            <Button x:Name="ForgeButton" Grid.Column="2" Classes="side"/>
+            <Button x:Name="CloseModsButton" Grid.Column="3" Classes="side" Width="132" Content="{DynamicResource L.close}"/>
           </Grid>
         </Grid>
       </Border>

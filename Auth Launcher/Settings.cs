@@ -26,8 +26,14 @@ public sealed class Settings
     /// <summary>Starts the game once after the launcher was opened, after a short countdown that any click or key stops.</summary>
     public bool PlayOnOpen { get; set; }
 
-    /// <summary>Looks for a newer SPT AUTH on GitHub once after the start. Off by default: no contact without asking.</summary>
-    public bool CheckUpdates { get; set; }
+    /// <summary>Looks for a newer SPT AUTH on GitHub once after the start. Only looks: nothing is downloaded without a click.</summary>
+    public bool CheckUpdates { get; set; } = true;
+
+    /// <summary>False in files written up to 1.12.0, where the search was off unless chosen: <see cref="Load"/> turns it on once.</summary>
+    public bool UpdatesOnByDefault { get; set; }
+
+    /// <summary>Compares the mods with the Forge after the start and then once a day. Null until the first check by hand: the Forge sees the list of mods.</summary>
+    public bool? CheckModUpdates { get; set; }
 
     /// <summary>Крестик прячет лаунчер в трей вместо закрытия (сервер продолжает работать).</summary>
     /// Off on Linux: not every desktop has a tray, the window would be gone.
@@ -165,6 +171,7 @@ public sealed class Settings
             {
                 var model=JsonSerializer.Deserialize<Settings>(File.ReadAllBytes(file)) ?? throw new JsonException();
                 model.ServerAddress=NormalizeAddress(model.ServerAddress);
+                if(!model.UpdatesOnByDefault)model.CheckUpdates=true;
                 model.Servers ??= [];
                 model.Servers.RemoveAll(item=>item is null || string.IsNullOrEmpty(item.Address)||!GoodAddress(item.Address));
                 model.LastProfiles ??= [];
@@ -204,6 +211,7 @@ public sealed class Settings
         try
         {
             if(_cannotSave) throw new IOException(Loc.Message("Saving is blocked until the settings file is recovered."));
+            UpdatesOnByDefault=true; // from here on the file holds the user's own choice
             SafeFile.Write(FilePath,JsonSerializer.SerializeToUtf8Bytes(this,Json),FilePath+".bak");
             return true;
         }

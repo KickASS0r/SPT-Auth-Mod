@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using SptAuth.Host;
+using SptAuth.Services;
 
 namespace SptAuth.Linux;
 
@@ -12,11 +13,14 @@ namespace SptAuth.Linux;
 /// "sptauth run", started by systemd: keeps the server running, restarts it after a crash and once a day, makes the
 /// daily backup and answers the command line through a Unix socket that only root and the service user can open.
 /// </summary>
-public sealed class Service
+public sealed partial class Service
 {
     /// <summary>systemd does not try again after this code (see sptauth.service).</summary>
     public const int GiveUp = 3;
-    private const int MaxCrashes = 3, PostponeMinutes = 5, MaxPostpones = 6, History = 200;
+    /// <summary>Stopped on request, but the server did not confirm that the profiles are saved ("sptauth stop" says so).</summary>
+    public const int NotSaved = 4;
+    private const string Unsaved = "WARNING: the server did not confirm that the profiles are saved before it ended";
+    private const int MaxCrashes = 3, PostponeMinutes = 5, MaxPostpones = 6, MissedMinutes = 15, History = 200;
 
     private Config _config = Config.Load();
     private DateTime _configTime;
@@ -32,23 +36,41 @@ public sealed class Service
     private volatile string? _protection;
 
     private DateTime? _restartDue;
+    /// <summary>UTC, so that the change to summer time does not look like a sleeping computer.</summary>
+    private DateTime _restartCheckedAt = DateTime.UtcNow;
     private readonly HashSet<int> _warned = [];
     private int _postponed;
     private bool _restarting;
-    private DateTime _nextBackupCheck;
+    private DateTime _nextBackupCheck, _nextUpdateCheck = DateTime.Now.AddMinutes(1);
+    private volatile string? _newVersion;
 
     public async Task<int> Run()
     {
+        // between old and new files; the update starts the service itself when it ran before
+        if (Update.Running())
+        {
+            Say(Update.Busy);
+            return GiveUp;
+        }
         Directory.CreateDirectory(_config.StateFolder);
         FileStream single;
         try { single = new FileStream(Path.Combine(_config.StateFolder, "service.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
         catch (IOException) { throw new UserError("The service is already running."); }
+        catch (UnauthorizedAccessException) { throw new UserError(Tool.NotMine(_config)); }
         using var _ = single;
         using var term = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Quit);
         using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Quit);
         _configTime = File.GetLastWriteTimeUtc(Config.Path);
 
         if (Backup.Recover(_config.Runtime)) Say("An interrupted restore was cleaned up, please check the state.");
+        try { if (Update.Recover(_config.Runtime)) Say("An interrupted update was taken back, please run \"sudo sptauth update\" again."); }
+        catch (UserError ex)
+        {
+            Say(ex.Message + "\nThe server is not started, the password protection may be missing. Unpack the package of SPT AUTH by hand and run install-linux.sh.");
+            return GiveUp;
+        }
+        if (OwnFiles.Close(_config.Runtime) is { } open) Say(open);
+        if (Update.OtherMods(_config.Runtime) is { } others) Say(others);
         using var socket = Listen();
         var accept = Accept(socket);
         var clock = Clock();
@@ -79,26 +101,40 @@ public sealed class Service
             if (!File.Exists(_config.ServerExe)) { Say(_config.ServerExe + " not found."); return GiveUp; }
             _restartWanted = _unprotected = false;
             _protection = null;
+            bool unsaved = false;
             lock (_output)
             {
                 _log?.Dispose();
                 _log = new StreamWriter(_config.ServerLog, false, new UTF8Encoding(false)) { AutoFlush = true };
+                try { _log.WriteLine(Diagnosis.StartLine(DateTimeOffset.Now)); } catch (IOException) { }
             }
+            if (!PrepareInstall()) return GiveUp;
             Say($"Starting SPT {Backup.SptVersion(_config.Runtime)}");
+            // a restart that fell due while no server ran is made up for by this start
+            ResetSchedule();
             var server = new Server(_config.ServerExe, Print);
             _server = server;
-            var guard = Guard(server);
+            var guard = Task.WhenAll(Guard(server), Trial(server));
             try { await server.Exited.WaitAsync(_shutdown.Token); }
             catch (OperationCanceledException)
             {
                 Say("Stopping the server");
                 await server.Stop(force: true);
+                unsaved = server.StoppedUnsaved;
+                if (unsaved) Say(Unsaved);
             }
             await guard;
             _server = null;
             Say($"Server ended with code {server.ExitCode}");
-            if (_unprotected) return GiveUp;
-            if (_shutdown.IsCancellationRequested || _stopWanted) return 0;
+            bool wanted = _shutdown.IsCancellationRequested || _stopWanted;
+            if (_trial is not null)
+            {
+                bool back = EndTrial(wanted || _restartWanted);
+                if (!wanted && !back) return GiveUp;
+                if (!wanted) continue;
+            }
+            if (_unprotected && !wanted) return GiveUp;
+            if (wanted) return unsaved ? NotSaved : 0;
             if (_restartWanted) continue;
 
             crashes.RemoveAll(t => t < DateTime.Now.AddMinutes(-10));
@@ -124,25 +160,36 @@ public sealed class Service
     {
         bool expected = Protection.Wanted(_config.Runtime);
         using var http = new HttpClient(new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true }) { Timeout = TimeSpan.FromSeconds(5) };
+        bool told = false;
         while (server.Running && !_shutdown.IsCancellationRequested)
         {
-            if (server.StartFailed) { await Task.Delay(1000); await server.End(); return; }
+            if (server.StartFailed) { _trialProblem ??= "not-ready"; await Task.Delay(1000); await server.End(); return; }
             HttpStatusCode? answer = null;
             if (server.ModsOff) answer = HttpStatusCode.NotFound;
             else
                 try
                 {
                     var (ip, port, _) = Network.Read(_config.Runtime);
-                    if (ip == "0.0.0.0") ip = "127.0.0.1";
-                    using var response = await http.GetAsync($"https://{ip}:{port}/authenticator/v1/session", _shutdown.Token);
+                    using var response = await http.GetAsync($"https://{Network.LocalHost(ip)}:{port}/authenticator/v1/session", _shutdown.Token);
                     answer = response.StatusCode;
                 }
-                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or JsonException) { }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException) { }
+                catch (Exception ex)
+                {
+                    // for example a damaged address or port in the settings: keep trying, never end this check silently
+                    if (!told) Say("The password protection cannot be checked, address and port of the server are not readable (http.json, fika.jsonc): " + ex.Message);
+                    told = true;
+                }
             if (answer is { } status)
             {
                 bool active = status is HttpStatusCode.Unauthorized or HttpStatusCode.OK;
                 if (expected && !active)
                 {
+                    if (_trial is not null)
+                    {
+                        await FailTrial(server, server.ModsOff ? "mods-off" : "protection");
+                        return;
+                    }
                     Say("The password protection is switched on but not active" + (server.ModsOff ? " (a broken mod switched all mods off)" : "")
                         + ". The server is stopped. \"sptauth diagnose\" shows the reason.");
                     _unprotected = true;
@@ -184,7 +231,15 @@ public sealed class Service
             {
                 Reload();
                 CheckRestart();
-                if (DateTime.Now >= _nextBackupCheck) await CheckBackup();
+                CheckInstall();
+                if (_config.CheckUpdates && DateTime.Now >= _nextUpdateCheck)
+                {
+                    _nextUpdateCheck = DateTime.Now.AddDays(1);
+                    _ = CheckUpdate();
+                }
+                if (DateTime.Now >= _nextBackupCheck)
+                    try { await CheckBackup(); }
+                    finally { _restartCheckedAt = DateTime.UtcNow; } // a long backup is no sleep, it only delays the restart
             }
             catch (Exception ex) { Say("Schedule: " + ex.Message); }
             try { await Task.Delay(1000, _shutdown.Token); }
@@ -201,11 +256,16 @@ public sealed class Service
         // the folders belong to the running service, they change with its next start
         (fresh.Runtime, fresh.StateFolder, fresh.Socket) = (_config.Runtime, _config.StateFolder, _config.Socket);
         _config = fresh;
+        ResetSchedule();
+        _nextBackupCheck = default;
+        Say("Settings read again");
+    }
+
+    private void ResetSchedule()
+    {
         _restartDue = null;
         _warned.Clear();
         _postponed = 0;
-        _nextBackupCheck = default;
-        Say("Settings read again");
     }
 
     private DateTime? NextRestart()
@@ -218,9 +278,25 @@ public sealed class Service
     /// <summary>Same rules as in SPT AUTH Host: warnings by mail, waits up to 6 times 5 minutes for running raids.</summary>
     private void CheckRestart()
     {
+        bool slept = DateTime.UtcNow - _restartCheckedAt > TimeSpan.FromMinutes(1);
+        _restartCheckedAt = DateTime.UtcNow;
         _restartDue ??= NextRestart();
+        // nobody was warned, so the restart waits for the next day
+        if (slept && !_restarting && _restartDue is { } missed && DateTime.Now - missed > TimeSpan.FromMinutes(MissedMinutes))
+        {
+            if (_server is not null) Say($"The computer was asleep at {missed:HH:mm}, the daily restart is skipped today");
+            ResetSchedule();
+            return;
+        }
         if (_restartDue is not { } due || _restarting || _server is not { Ready: true } server || _backupGate.CurrentCount == 0) return;
         var left = due - DateTime.Now;
+        if (left <= TimeSpan.Zero && (!_warned.Contains(1) || left < TimeSpan.FromMinutes(-1)))
+        {
+            // a backup was in the way: the last warning is missing or long out of date, so warn the players now
+            _warned.Remove(1);
+            _restartDue = DateTime.Now.AddMinutes(1);
+            return;
+        }
         foreach (int minutes in new[] { Math.Clamp(_config.RestartWarnMinutes, 0, 60), 1 }.Distinct())
         {
             if (minutes <= 0 || left > TimeSpan.FromMinutes(minutes) || left <= TimeSpan.FromMinutes(minutes - 1) || !_warned.Add(minutes)) continue;
@@ -240,13 +316,17 @@ public sealed class Service
         _restarting = true;
         try
         {
-            if (_postponed < MaxPostpones && await InRaid(server))
+            // no answer is no "nobody plays": it waits as well, but not for ever
+            if (_postponed < MaxPostpones && await InRaid(server) is var raid and not false)
             {
                 _postponed++;
                 _restartDue = DateTime.Now.AddMinutes(PostponeMinutes);
                 _warned.Clear();
                 _warned.Add(Math.Clamp(_config.RestartWarnMinutes, 0, 60));
-                await Tell(server, $"Server restart waits for running raids ({PostponeMinutes} more minutes).");
+                _warned.Remove(1); // the last warning always comes
+                if (raid is null) Say($"The server did not say whether a raid is running, the restart waits {PostponeMinutes} minutes");
+                await Tell(server, raid == true ? $"Server restart waits for running raids ({PostponeMinutes} more minutes)."
+                    : $"Server restart postponed by {PostponeMinutes} minutes.");
                 return;
             }
             Say("Scheduled restart");
@@ -256,6 +336,7 @@ public sealed class Service
                 _restartWanted = false;
                 Say("Saving failed, the scheduled restart is skipped");
             }
+            else if (server.StoppedUnsaved) Say(Unsaved);
             Done();
         }
         catch (Exception ex)
@@ -273,17 +354,18 @@ public sealed class Service
         }
     }
 
-    private static async Task<bool> InRaid(Server server)
+    /// <summary>Null when the server did not answer.</summary>
+    private static async Task<bool?> InRaid(Server server)
     {
         const string kind = "@json players ";
         try
         {
             var line = (await server.Run("players --json")).FirstOrDefault(l => l.StartsWith(kind, StringComparison.Ordinal));
-            if (line is null) return false;
+            if (line is null) return null;
             using var json = JsonDocument.Parse(line[kind.Length..]);
             return json.RootElement.EnumerateArray().Any(p => p.GetProperty("state").GetString() == "raid");
         }
-        catch (Exception ex) when (ex is UserError or JsonException) { return false; }
+        catch (Exception ex) when (ex is UserError or JsonException) { return null; }
     }
 
     /// <summary>Also makes up for a backup that was missed while the computer was off.</summary>
@@ -322,6 +404,19 @@ public sealed class Service
         finally { _backupGate.Release(); }
     }
 
+    /// <summary>Only a note in the log. Without internet it stays silent and tries again tomorrow.</summary>
+    private async Task CheckUpdate()
+    {
+        try
+        {
+            var (version, lines) = await Update.Look(_config.Runtime, _shutdown.Token);
+            _newVersion = version;
+            foreach (var line in lines) Say(line);
+        }
+        catch (Exception ex) when (ex is UpdateException or OperationCanceledException) { }
+        catch (Exception ex) { Say("Looking for a new version: " + ex.Message); }
+    }
+
     // ---------- command line ----------
 
     private Socket Listen()
@@ -343,8 +438,11 @@ public sealed class Service
             try { client = await socket.AcceptAsync(_shutdown.Token); }
             catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
             {
-                if (_shutdown.IsCancellationRequested) return;
-                continue;
+                if (!_shutdown.IsCancellationRequested) continue;
+                // saving can take minutes: who asks meanwhile must not wait for an answer that never comes
+                socket.Dispose();
+                try { File.Delete(_config.Socket); } catch (IOException) { }
+                return;
             }
             _ = Serve(client);
         }
@@ -439,6 +537,7 @@ public sealed class Service
         }
         else text.AppendLine("Server:     not running");
         if ((_restartDue ?? NextRestart()) is { } due) text.AppendLine($"Restart:    {due:yyyy-MM-dd HH:mm}");
+        if (_newVersion is { } version) text.AppendLine($"Update:     SPT AUTH {version} is available (sudo sptauth update)");
         return text.ToString().TrimEnd();
     }
 }

@@ -63,6 +63,19 @@ $readme = Join-Path $dist 'README-Host.txt'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $readmeText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'README-release.txt'))
 if (-not $readmeText.Contains('{VERSION}')) { throw 'README-release.txt has no {VERSION}' }
+# the guide exists twice: the text blocks of the read-mes and the two languages in the package must be the same, line by line
+$languages = [regex]::Match($readmeText, '(?s)=+ DEUTSCH =+\r?\n(.*?)\r?\n=+ ENGLISH =+\r?\n(.*?)\r?\n=+ LINKS / LICENSE')
+if (-not $languages.Success) { throw 'README-release.txt: headings DEUTSCH, ENGLISH and LINKS / LICENSE not found' }
+$part = 0
+foreach ($name in 'README.md', 'README.en.md') {
+    $guide = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot $name)), '(?s)```text\r?\n(.*?)\r?\n```')
+    if (-not $guide.Success) { throw "$name has no text block" }
+    $part++
+    $lines = @($guide.Groups[1].Value.Trim() -split '\r?\n')
+    $packaged = @($languages.Groups[$part].Value.Trim() -split '\r?\n')
+    $different = @(Compare-Object $lines $packaged -CaseSensitive -SyncWindow 0 | Select-Object -First 6 | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" })
+    if ($different) { throw "$name (<=) and README-release.txt (=>) differ:`n$($different -join "`n")" }
+}
 [System.IO.File]::WriteAllText($readme, $readmeText.Replace('{VERSION}', $version), $utf8)
 
 # MIT requires the license text in every copy; same names and content in the launcher and the host package

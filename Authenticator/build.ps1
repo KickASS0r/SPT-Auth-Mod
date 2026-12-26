@@ -26,7 +26,7 @@ foreach ($dir in @($out, $stageRoot)) {
 }
 
 # --no-incremental: obj/ is shared by both targets, a switch of -Spt must recompile everything
-dotnet build (Join-Path $root 'src/Authenticator.csproj') -c Release --no-incremental "-p:SptRuntime=$SptRuntime" "-p:SptTarget=$Spt" -o $out
+dotnet build (Join-Path $root 'src/Authenticator.csproj') -c Release --no-incremental "-p:SptRuntime=$SptRuntime" "-p:SptTarget=$Spt" -p:SptAuthUpdateTest=false -o $out
 if ($LASTEXITCODE) { throw 'Authenticator build failed' }
 
 New-Item -ItemType Directory -Force -Path $stageMod | Out-Null

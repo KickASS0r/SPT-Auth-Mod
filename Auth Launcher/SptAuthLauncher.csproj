@@ -36,6 +36,7 @@
     <Compile Include="..\Auth Server\SyncRules.cs" Link="Shared\SyncRules.cs" />
     <!-- invitations written by the Authenticator; ConsoleChannel cleans foreign text -->
     <Compile Include="..\Auth Server\InviteText.cs" Link="Shared\InviteText.cs" />
+    <Compile Include="..\Auth Server\ModInstall.cs" Link="Shared\ModInstall.cs" />
     <Compile Include="..\Auth Server\ConsoleChannel.cs" Link="Shared\ConsoleChannel.cs" />
   </ItemGroup>
 

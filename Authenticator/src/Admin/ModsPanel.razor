@@ -1,0 +1,370 @@
+@using SptAuth.Shared
+@inject ModInstaller Installer
+@implements IDisposable
+
+@* Mods a player has and this server has not, for one upload; and what became of the last installation. *@
+
+<style>
+    .auth-mods { margin-bottom: 12px; }
+    .auth-mods p, .auth-mods .sic-alert { margin: 10px 0; }
+    .auth-mods ul { margin: 10px 0; padding-left: 20px; }
+    .auth-mods li { margin: 6px 0; overflow-wrap: anywhere; }
+    .auth-mods .auth-table-wrap { margin-bottom: 12px; }
+</style>
+
+@if (Installer.Status is { } status)
+{
+    <div class="@(status.Failed ? "sic-alert" : "sic-card")" role="status">
+        <div class="auth-confirm">
+            <span>@(status.Failed ? T("mods-failed") + " " + Error(status.Key, status.Detail) : F("mstat-" + status.Key, status.Detail))</span>
+            @if (status.Failed)
+            {
+                <button type="button" class="sic-btn sic-btn-small" @onclick="Installer.Forget">@T("mods-ok")</button>
+            }
+        </div>
+    </div>
+}
+@if (_waiting is { } waiting)
+{
+    <div class="sic-card" role="status">
+        <div class="auth-confirm">
+            <span>@F(waiting.State == ModInstall.Ready ? "mods-waiting" : "mods-trial", waiting.Mods)</span>
+            @if (waiting.State == ModInstall.Ready)
+            {
+                <button type="button" class="sic-btn sic-btn-small" @onclick="Cancel">@T("mods-take-back")</button>
+            }
+        </div>
+    </div>
+}
+else if (_damaged is { } damaged)
+{
+    <div class="sic-alert" role="alert">
+        <div class="auth-confirm">
+            <span>@F("mods-damaged", damaged)</span>
+            <button type="button" class="sic-btn sic-btn-small" @onclick="Discard">@T("mods-discard")</button>
+        </div>
+    </div>
+}
+else if (_last is { } last && DateTime.UtcNow - last.Utc < TimeSpan.FromDays(3))
+{
+    <div class="@(last.Problem is null ? "sic-card" : "sic-alert")" role="status">
+        @last.Utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+        @(last.Problem is null ? F("mods-done", last.Mods) : F("mods-undone", last.Mods, T("mres-" + last.Problem)))
+        @if (last.Left is { Count: > 0 } left)
+        {
+            <div>@F("mods-left", string.Join(", ", left))</div>
+        }
+    </div>
+}
+
+@if (_mods is { } mods)
+{
+    <div class="sic-card auth-mods">
+        <div class="auth-confirm">
+            <span><strong>@F("mods-title", Player)</strong></span>
+            <button type="button" class="sic-btn sic-btn-small" @onclick="Closed">@T("mods-close")</button>
+        </div>
+        <p class="sic-muted">@T("mods-lead")</p>
+        @if (_error is not null)
+        {
+            <div class="sic-alert" role="alert">@_error</div>
+        }
+        @if (_plan is { } plan)
+        {
+            <p>@F("mods-ask", Size(plan.Size))</p>
+            <ul>
+                @foreach (var item in plan.Items)
+                {
+                    <li>
+                        <a class="sic-link" href="@item.Mod.Url" target="_blank" rel="noopener noreferrer">@item.Mod.Name @item.Version.Version</a>
+                        (@item.Mod.Author, @Size(item.Version.Size))@(item.Needed ? " · " + T("mods-needed") : "")
+                        <div class="sic-faint sic-mono">@string.Join(", ", item.Content.Units)</div>
+                        @if (item.Content.LeftOut.Count > 0)
+                        {
+                            <div class="sic-faint">@F("mods-left-out", string.Join(", ", item.Content.LeftOut.Take(5)))</div>
+                        }
+                    </li>
+                }
+            </ul>
+            @if (plan.ClientLeftOut)
+            {
+                <p class="sic-muted">@T("mods-client")</p>
+            }
+            @if (plan.OtherVersions.Count > 0)
+            {
+                <p class="sic-muted">@F("mods-other", string.Join(", ", plan.OtherVersions))</p>
+            }
+            <div class="sic-alert">@T("mods-warning") @(_online > 0 ? F("mods-online", _online) : "")</div>
+            <p class="sic-muted">@T("mods-password-lead")</p>
+            <form @onsubmit="Install">
+                <div class="auth-confirm">
+                    <label>@T("mods-user") <input type="text" class="sic-input" autocomplete="username" maxlength="100" disabled="@_busy" @bind="_user" /></label>
+                    <label>@T("mods-password") <input type="password" class="sic-input" autocomplete="current-password" maxlength="200" disabled="@_busy" @bind="_password" /></label>
+                    <button type="submit" class="sic-btn sic-btn-small sic-btn-primary" disabled="@_busy">@(_busy ? "…" : T("mods-install"))</button>
+                    <button type="button" class="sic-btn sic-btn-small" disabled="@_busy" @onclick="Back">@T("mods-back")</button>
+                </div>
+            </form>
+        }
+        else if (mods.Count == 0)
+        {
+            <p>@T("mods-none")</p>
+        }
+        else
+        {
+            <div class="auth-table-wrap">
+                <table class="sic-table">
+                    <thead>
+                        <tr>
+                            <th></th>
+                            <th>@T("mods-col-mod")</th>
+                            <th>@T("mods-col-author")</th>
+                            <th>@T("mods-col-version")</th>
+                            <th>@T("mods-col-items")</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var mod in mods)
+                        {
+                            var found = _found?.FirstOrDefault(f => string.Equals(f.Guid, mod.Guid, StringComparison.OrdinalIgnoreCase));
+                            <tr>
+                                <td><input type="checkbox" aria-label="@mod.Name" disabled="@(found is null || _busy || Installer.Blocked is not null)" checked="@_chosen.Contains(mod.Guid)" @onchange="e => Choose(mod.Guid, e.Value is true)" /></td>
+                                <td>
+                                    @if (found is not null)
+                                    {
+                                        <a class="sic-link" href="@found.Url" target="_blank" rel="noopener noreferrer">@found.Name</a>
+                                    }
+                                    else
+                                    {
+                                        @mod.Name
+                                        @if (_found is not null)
+                                        {
+                                            <span class="sic-faint"> · @T("mods-not-listed")</span>
+                                        }
+                                    }
+                                    <div class="sic-faint sic-mono">@mod.Guid</div>
+                                </td>
+                                <td>@found?.Author</td>
+                                <td>@mod.Version</td>
+                                <td>@(mod.Unknown > 0 ? F("mods-names", mod.Unknown) : "–")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="auth-confirm">
+                <span class="sic-faint">@(Installer.Blocked is { } blocked ? T("merr-blocked-" + blocked) : T("mods-note"))</span>
+                @if (_found is null)
+                {
+                    <button type="button" class="sic-btn sic-btn-small" disabled="@_busy" @onclick="Find">@T("mods-find")</button>
+                }
+                else if (Installer.Blocked is null)
+                {
+                    <button type="button" class="sic-btn sic-btn-small sic-btn-primary" disabled="@(_busy || _chosen.Count == 0)" @onclick="Prepare">@(_busy ? "…" : T("mods-prepare"))</button>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public long Upload { get; set; }
+    [Parameter] public string Player { get; set; } = "";
+    [Parameter] public string Admin { get; set; } = "?";
+    [Parameter] public bool German { get; set; }
+    [Parameter] public EventCallback Closed { get; set; }
+
+    private long _shown;
+    private List<MissingMod>? _mods;
+    private List<ForgeMod>? _found;
+    private readonly HashSet<string> _chosen = new(StringComparer.OrdinalIgnoreCase);
+    private InstallPlan? _plan;
+    private int _online;
+    private string? _error;
+    private string? _damaged;
+    private string _user = "", _password = "";
+    private int _turn; // counts the lists shown, an answer for an earlier one is dropped
+    private bool _busy;
+    private ModInstall.Plan? _waiting;
+    private ModInstall.Outcome? _last;
+    private readonly CancellationTokenSource _closed = new();
+
+    protected override void OnInitialized()
+    {
+        ReadState();
+        _ = WatchAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Upload == _shown)
+        {
+            return;
+        }
+        _shown = Upload;
+        _mods = Upload == 0 ? null : Installer.Missing(Upload) ?? [];
+        _found = null;
+        _plan = null;
+        _error = null;
+        _password = "";
+        _busy = false;
+        _turn++;
+        _chosen.Clear();
+        if (_mods is { Count: > 0 })
+        {
+            await Find(); // opening the list is the request for it
+        }
+    }
+
+    private void ReadState()
+    {
+        _waiting = Installer.Waiting;
+        _damaged = _waiting is null ? Installer.Damaged : null;
+        _last = _waiting is null ? Installer.Last : null;
+    }
+
+    private async Task WatchAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        try
+        {
+            InstallStatus? shown = null;
+            while (await timer.WaitForNextTickAsync(_closed.Token))
+            {
+                await InvokeAsync(() =>
+                {
+                    var (waiting, status) = (_waiting?.Id + _waiting?.State + _damaged, Installer.Status);
+                    ReadState();
+                    if (status != shown || waiting != _waiting?.Id + _waiting?.State + _damaged)
+                    {
+                        shown = status;
+                        StateHasChanged();
+                    }
+                });
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // the page was closed
+        }
+    }
+
+    public void Dispose()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
+    }
+
+    private void Choose(string guid, bool on)
+    {
+        if (on)
+        {
+            _chosen.Add(guid);
+        }
+        else
+        {
+            _chosen.Remove(guid);
+        }
+    }
+
+    private Task Find() => Work(async turn =>
+    {
+        var mods = _mods!;
+        var found = await Installer.FindAsync(mods.Select(m => m.Guid), _closed.Token);
+        if (turn == _turn)
+        {
+            // nothing is ticked beforehand: the list was written by the player
+            _found = found;
+        }
+    });
+
+    private Task Prepare() => Work(async turn =>
+    {
+        var plan = await Installer.PlanAsync([.. _chosen], _closed.Token);
+        if (turn == _turn)
+        {
+            _online = Installer.PlayersOnline;
+            _user = Admin;
+            _password = "";
+            _plan = plan;
+        }
+    });
+
+    private async Task Work(Func<int, Task> action)
+    {
+        if (_busy)
+        {
+            return;
+        }
+        int turn = _turn;
+        string? error = null;
+        _busy = true;
+        _error = null;
+        StateHasChanged();
+        try
+        {
+            await action(turn);
+        }
+        catch (PackageException ex)
+        {
+            error = Error(ex.Key, ex.Detail);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            error = Error("files", Http.ForLog(ex.Message));
+        }
+        catch (OperationCanceledException)
+        {
+            // the page was closed
+        }
+        finally
+        {
+            if (turn == _turn)
+            {
+                _busy = false;
+                _error = error;
+            }
+        }
+    }
+
+    private Task Install() => Work(async turn =>
+    {
+        if (_plan is not { } plan)
+        {
+            return;
+        }
+        string password = _password;
+        _password = "";
+        await Installer.StartAsync(plan, _user.Trim(), password);
+        if (turn == _turn)
+        {
+            _plan = null;
+            await Closed.InvokeAsync();
+        }
+    });
+
+    private void Back()
+    {
+        _plan = null;
+        _password = "";
+        _error = null;
+    }
+
+    private void Discard()
+    {
+        Installer.Discard("SIC: " + Admin);
+        ReadState();
+    }
+
+    private void Cancel()
+    {
+        Installer.Cancel("SIC: " + Admin);
+        ReadState();
+    }
+
+    private string Error(string key, string detail) => T("merr-" + key) + (detail.Length > 0 ? " (" + detail + ")" : "");
+    private static string Size(long bytes) => bytes < 1048576
+        ? Math.Max(1, bytes / 1024).ToString(CultureInfo.CurrentCulture) + " KB"
+        : (bytes / 1048576d).ToString("0.0", CultureInfo.CurrentCulture) + " MB";
+    private string T(string key) => AdminText.Get(key, German);
+    private string F(string key, params object[] args) => string.Format(CultureInfo.CurrentCulture, T(key), args);
+}

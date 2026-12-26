@@ -15,6 +15,8 @@ public sealed class Config
     public string BackupTime { get; set; } = "";
     public string BackupFolder { get; set; } = "/var/backups/sptauth";
     public int BackupKeep { get; set; } = 7;
+    /// <summary>Looks for a new version of SPT AUTH once a day and names it in the log; installs nothing.</summary>
+    public bool CheckUpdates { get; set; } = true;
     public string StateFolder { get; set; } = "/var/lib/sptauth";
     public string Socket { get; set; } = "/run/sptauth/control.sock";
 
@@ -26,7 +28,7 @@ public sealed class Config
     {
         if (!File.Exists(Path)) throw new UserError($"{Path} not found. Run install-linux.sh first.");
         Config config;
-        try { config = JsonSerializer.Deserialize<Config>(File.ReadAllText(Path)) ?? throw new JsonException("empty file"); }
+        try { config = JsonSerializer.Deserialize<Config>(File.ReadAllText(Path), new JsonSerializerOptions { RespectNullableAnnotations = true }) ?? throw new JsonException("empty file"); }
         catch (JsonException ex) { throw new UserError($"{Path}: {ex.Message}"); }
         if (config.Runtime.Length == 0) throw new UserError($"{Path}: \"Runtime\" is empty.");
         foreach (var time in new[] { config.RestartTime, config.BackupTime })
@@ -37,7 +39,7 @@ public sealed class Config
     public void Save()
     {
         var temporary = Path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        File.WriteAllText(temporary, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping /* install-linux.sh looks for the folder and the user as they are */ }) + "\n");
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
         File.Move(temporary, Path, true);
     }

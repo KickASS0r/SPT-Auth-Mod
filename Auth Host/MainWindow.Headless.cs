@@ -328,24 +328,45 @@ public partial class MainWindow
     private async Task StartHeadless(HeadlessSetting setting)
     {
         if (!_server.Running || _state != State.Running) return;
-        if (_headless.TryGetValue(setting.ProfileId, out var old) && old.Running) return;
+        if (_headless.TryGetValue(setting.ProfileId, out var old) && old.Running)
+        {
+            if (!old.UserStop) return;
+            // stopped (server restart), but its mod sync still copies: start as soon as that has ended
+            int stops = old.Stops;
+            while (old.Running && old.Stops == stops) await Task.Delay(200);
+            if (old.Stops != stops || !_server.Running || _state != State.Running) return;
+            // somebody else waited too and was faster
+            if (_headless.TryGetValue(setting.ProfileId, out var current) && current != old && current.Running) return;
+        }
         if (_headlessProfiles.Count == 0) _headlessProfiles = Headless.Profiles(RuntimeFolder);
         if (CountForeign(setting.Folder) > 0)
         {
             HeadlessLine(setting, Text.T("hlForeign"), LineKind.Warning);
             return;
         }
-        var run = new HeadlessRun { Setting = setting };
+        var run = new HeadlessRun { Setting = setting, Preparing = true };
         if (old != null) run.QuickEnds.AddRange(old.QuickEnds);
         _headless[setting.ProfileId] = run;
         HeadlessLine(setting, Text.F("hlStarting", setting.Folder));
         if (HeadlessPanel.IsVisible) UpdateHeadlessCards();
+        try { await PrepareAndStart(run); }
+        finally
+        {
+            run.Preparing = false;
+            if (HeadlessPanel.IsVisible) UpdateHeadlessCards();
+        }
+    }
+
+    private async Task PrepareAndStart(HeadlessRun run)
+    {
+        var setting = run.Setting;
         EnsureHeadlessGameFiles(setting.Folder, setting);
         try { Headless.SkipSeasonIntro(setting.Folder); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { HeadlessLine(setting, ex.Message, LineKind.Warning); }
         // same client mods as the server hands out (replaces NarcoNet inside the headless client)
         await SyncHeadlessFolder(setting);
-        if (run.UserStop) return;
+        // stopped meanwhile, or the server is gone
+        if (run.UserStop || !_server.Running || _state != State.Running) return;
         var error = await run.StartAsync(
             text => HeadlessLine(setting, text),
             code => Dispatcher.UIThread.Post(() => OnHeadlessExited(run, code)));
@@ -358,7 +379,6 @@ public partial class MainWindow
         {
             HeadlessLine(setting, Text.F("hlStarted", run.Game?.Id));
         }
-        if (HeadlessPanel.IsVisible) UpdateHeadlessCards();
     }
 
     private async Task<bool> StopHeadless(HeadlessSetting setting, bool ask)
@@ -728,7 +748,11 @@ public partial class MainWindow
             if (wasRunning)
             {
                 if (AuthenticatorVersion() is { } auth && auth >= AuthenticatorTokens) _server.Send("revoketokens " + profile.Id);
-                if (!await StopServer()) return;
+                if (!await StopServer())
+                {
+                    HeadlessStatus.Text = Text.F("hlDeleteFailed", Text.T("schedRestartFailed"));
+                    return;
+                }
             }
             var error = _server.Running ? Text.T("hlDeleteState") : Headless.RemoveProfile(RuntimeFolder, profile.Id, keepIn);
             if (error is null)

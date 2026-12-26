@@ -22,7 +22,7 @@ public sealed record Metadata : IModMetadata
 #endif
     public string Name {get;init;}="SptAuthServer";
     public string Author {get;init;}="KickASS0r";
-    public SemanticVersioning.Version Version {get;init;}=new("1.12.0",false);
+    public SemanticVersioning.Version Version {get;init;}=new("1.13.0",false);
 #if SPT41
     public SemanticVersioning.Range SptVersion {get;init;}=new("~4.1.7",false);
 #else
@@ -42,6 +42,8 @@ public sealed record Metadata : IModMetadata
 /// Request "&lt;nonce&gt;"      : save all profiles, reply "saved:&lt;nonce&gt;" or "failed:&lt;nonce&gt;".
 /// Request "stop:&lt;nonce&gt;" : save, reply "stopping:&lt;nonce&gt;", then shut the server down gracefully
 ///                          (the 5.0 server swallows Ctrl+C after startup, so the launcher cannot stop it that way).
+/// &lt;channel&gt;.saving exists from the moment a request is read until it is answered: saving can take long, and the
+/// launcher must not take that for a server that does not react.
 /// A failed save never stops the server.
 /// </summary>
 [Injectable(InjectionType.Singleton)]
@@ -56,6 +58,7 @@ public sealed class SaveConfirmation(SaveServer saves, IHostApplicationLifetime 
         string directory=Path.GetFullPath(Path.Combine("user","SptAuthChannel"));
         string request=Path.Combine(directory,channel+".request");
         string reply=Path.Combine(directory,channel+".reply");
+        string saving=Path.Combine(directory,channel+".saving");
         if(!File.Exists(request) || Interlocked.Exchange(ref _saving,1)!=0)return false;
         try
         {
@@ -71,6 +74,7 @@ public sealed class SaveConfirmation(SaveServer saves, IHostApplicationLifetime 
                 if(previous.EndsWith(":"+nonce,StringComparison.Ordinal))return false;
             }
             string verdict=stop?"stopping:":"saved:";
+            Sign(saving,true);
             try {await saves.SaveAsync(cancellationToken);}
             catch(Exception ex) when(ex is not OperationCanceledException)
             {
@@ -92,11 +96,29 @@ public sealed class SaveConfirmation(SaveServer saves, IHostApplicationLifetime 
             }
             return true;
         }
-        catch(IOException ex)
+        // the request stays, so the next run tries again
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine("[SPT AUTH] Save confirmation channel: "+ex.Message);
             return false;
         }
-        finally{Volatile.Write(ref _saving,0);}
+        finally
+        {
+            Sign(saving,false);
+            Volatile.Write(ref _saving,0);
+        }
+    }
+
+    private static void Sign(string file,bool on)
+    {
+        try
+        {
+            if(on)File.WriteAllBytes(file,[]);
+            else File.Delete(file);
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine("[SPT AUTH] Save confirmation channel: "+ex.Message);
+        }
     }
 }

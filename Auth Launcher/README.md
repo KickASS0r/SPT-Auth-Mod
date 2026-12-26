@@ -109,6 +109,7 @@ Der Zielserver braucht Authenticator ab 1.10.0. Geht es gerade nicht, sagt der L
 
 - **Herunterladen:** „In mein SPT übernehmen“ legt das Profil direkt in dein lokales SPT, ein vorhandener Stand wird vorher gesichert. Läuft dein lokaler Server noch, beendet SPT AUTH ihn dafür selbst. Er startet wieder, sobald du „Lokal“ auswählst. Danach zu Hause mit derselben SPT-Version und denselben Server-Mods weiterspielen.
 - **Hochladen:** Der Launcher findet dein Profil selbst und zeigt Name, Level und Datum. Der Serverbesitzer gibt den Upload frei (außer er hat die Freigabe abgeschaltet), dann ersetzt er den Stand auf dem Server; zusammengeführt wird nichts.
+- **Mods mitschicken:** Beim Hochladen schickt der Launcher (ab 1.13.0) auch Namen, Kennungen und Versionen deiner Server-Mods mit und welche Gegenstände deines Profils in ihren Dateien vorkommen. So sieht der Serverbesitzer, welche Mods ihm fehlen. Dateien werden nicht übertragen.
 - **Nach dem Hochladen** zeigt der Launcher unten, ob der Upload noch wartet. Ist er übernommen, erscheint das neue Level nach einigen Sekunden von selbst.
 - Es geht nur mit dem Profil, das von diesem Server stammt. Ein zu Hause extra angelegtes Profil hat eine andere Nummer, auch bei gleichem Namen.
 - Hat der Besitzer die Funktion ausgeschaltet, fehlen beide Menüpunkte.
@@ -116,7 +117,8 @@ Der Zielserver braucht Authenticator ab 1.10.0. Geht es gerade nicht, sagt der L
 ### Updates
 
 Einstellungen, "Jetzt prüfen": SPT AUTH sucht auf GitHub nach einer neuen Version für dein SPT und zeigt Version,
-Größe und Änderungen. Erst nach "Jetzt aktualisieren" lädt es sie. Auf Wunsch sucht es auch beim Start.
+Größe und Änderungen. Erst nach "Jetzt aktualisieren" lädt es sie. Beim Start sucht es von selbst, das lässt sich in den
+Einstellungen ausschalten.
 
 - Installiert wird nur, was mit dem Schlüssel von SPT AUTH signiert ist. Versionen ohne gültige Signatur nennt SPT AUTH nur
   als Warnung. Spiel und SPT AUTH Host müssen beendet sein, den Server des Launchers beendet SPT AUTH selbst.
@@ -127,6 +129,19 @@ Größe und Änderungen. Erst nach "Jetzt aktualisieren" lädt es sie. Auf Wunsc
   Unterordner über den Spielordner kopieren, vom neuesten bis zum gewünschten der Reihe nach.
 - Bricht ein Update ab, stellt SPT AUTH die alte Version selbst wieder her, spätestens beim nächsten Start.
 
+### Mod-Updates (Forge)
+
+"Mods", "Auf Updates prüfen" vergleicht deine installierten Mods mit der Forge (sp-mod.com). SPT AUTH installiert dabei
+nichts, ein Klick auf den Status öffnet die Seite des Mods.
+
+- Ab dem ersten Klick prüft SPT AUTH beim Öffnen und danach einmal am Tag selbst. Gibt es Updates, steht ihre Anzahl oben
+  neben "Mods". Ausschalten: Haken bei "Einmal am Tag prüfen" entfernen. Ohne diesen Klick fragt es nie.
+- Von selbst prüft es nur bei "Lokal". Auf einem fremden Server bestimmt dessen Besitzer die Versionen, deshalb fehlt
+  dort auch die Anzahl.
+- Server-Teil und Plugin eines Mods werden einzeln verglichen. Hat der Autor die Nummer nur in einem Teil erhöht,
+  zeigt der andere weiter "Update", obwohl der Mod aktuell ist.
+- "Nicht prüfbar" und "Nicht auf der Forge" heißen nicht, dass der Mod aktuell ist.
+
 ### Internetzugriffe
 
 SPT AUTH sammelt keine Daten und hat keine Telemetrie. Verbindungen gibt es nur hierhin:
@@ -136,9 +151,12 @@ SPT AUTH sammelt keine Daten und hat keine Telemetrie. Verbindungen gibt es nur 
   Welche Dateien kommen, siehst du vorher und kannst abbrechen.
 - api.ipify.org: nur nach Klick auf "Öffentliche IP abrufen" im Fenster für Freunde. Der Dienst sieht dabei deine
   öffentliche IP-Adresse, sonst wird nichts gesendet.
-- GitHub (api.github.com, github.com und dessen Download-Server): nur nach Klick auf "Jetzt prüfen" in den
-  Einstellungen oder wenn du die Suche beim Start einschaltest (ab Werk aus). Geladen wird ein Update erst nach
+- GitHub (api.github.com, github.com und dessen Download-Server): Update-Suche beim Start (ab Werk an, in den
+  Einstellungen abschaltbar) und nach Klick auf "Jetzt prüfen". Geladen wird ein Update erst nach
   "Jetzt aktualisieren". GitHub sieht dabei deine IP-Adresse sowie Name und Version des Programms.
+- Forge (sp-mod.com): Mod-Updates, erst nach dem ersten Klick auf "Auf Updates prüfen", ab dann beim Öffnen und einmal
+  am Tag (abschaltbar). Die Forge sieht dabei Kennungen und Versionen deiner Mods, die SPT-Version, deine IP-Adresse
+  sowie Name und Version des Programms.
 
 Links zur Forge, zu GitHub und zum Fika-Wiki öffnen nur nach Klick deinen Browser.
 
@@ -150,7 +168,7 @@ Links zur Forge, zu GitHub und zum Fika-Wiki öffnen nur nach Klick deinen Brows
 3. Den Ordner user/SptAuthChannel löschen. user/SptAuthBackups enthält deine Profilsicherungen: nur löschen,
    wenn du sie nicht mehr brauchst.
 4. Den Ordner user/mods/SptAuth.Server löschen, aber nicht, wenn du SPT AUTH Host weiter nutzt.
-5. Im Spielordner löschen, falls vorhanden: SptAuth-sync, README.txt und die Dateien `LICENSE-SPT-AUTH*.txt`.
+5. Im Spielordner löschen, falls vorhanden: SptAuth-sync, SptAuth-update, README.txt und die Dateien `LICENSE-SPT-AUTH*.txt`.
 
 Profile bleiben erhalten. Mods aus dem Mod-Abgleich bleiben in BepInEx liegen.
 

@@ -16,7 +16,7 @@ namespace Authenticator;
 /// </summary>
 // runs before the server starts to listen (load order below GameCallbacks), so there is no unprotected moment
 [Injectable(InjectionType.Singleton, typePriority: OnLoadOrder.Preload + 100)]
-public sealed class SicGuard(HttpConfig http, AuthService web, AuthSettings settings, ISptLogger<SicGuard> logger) : IOnLoad, IOnUpdate
+public sealed class SicGuard(HttpConfig http, AuthService web, AuthSettings settings, SicPassword password, ISptLogger<SicGuard> logger) : IOnLoad, IOnUpdate
 {
     private const int CheckSeconds = 10;
     private readonly object _lock = new();
@@ -99,6 +99,7 @@ public sealed class SicGuard(HttpConfig http, AuthService web, AuthSettings sett
             logger.Debug($"[Authenticator] Web console password state not available yet: {ex.Message}");
             return Task.FromResult(true);
         }
+        password.Loaded();
         lock (_lock)
         {
             _starting = starting;

@@ -65,10 +65,14 @@ public sealed class SyncConfig
     public static SyncConfig Load(string file)
     {
         var config = JsonSerializer.Deserialize<SyncConfig>(File.ReadAllText(file), Json) ?? Default();
-        config.Paths ??= [];
-        config.Ignore ??= [];
-        config.Profiles = new Dictionary<string, SyncProfile>(config.Profiles ?? [], StringComparer.OrdinalIgnoreCase);
-        foreach (var p in config.Profiles.Values) p.Exclude ??= [];
+        // a null written by hand counts as empty
+        (config.Paths ??= []).RemoveAll(p => p is null);
+        (config.Ignore ??= []).RemoveAll(p => p is null);
+        // written twice in different case ("player", "Player"): the last one counts
+        var profiles = new Dictionary<string, SyncProfile>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, profile) in config.Profiles ?? []) if (profile is not null) profiles[name] = profile;
+        config.Profiles = profiles;
+        foreach (var p in config.Profiles.Values) (p.Exclude ??= []).RemoveAll(e => e is null);
         return config;
     }
 
@@ -101,6 +105,9 @@ public sealed class SyncManifest
     /// <summary>Always removed on the client.</summary>
     public List<string> Remove { get; set; } = [];
     public List<SyncFile> Files { get; set; } = [];
+    /// <summary>What the server has but cannot hand out (unreadable, or a name no client accepts); part of Keep, only for a message.</summary>
+    [JsonIgnore]
+    public List<string> Skipped { get; } = [];
 }
 
 public sealed record SyncFile(
@@ -143,8 +150,19 @@ public static class SyncRules
             if (char.GetUnicodeCategory(c) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
                 || c is '<' or '>' or '"' or '|' or '?' or '*') return null;
         foreach (var segment in p.Split('/'))
-            if (segment is "" or "." or ".." || segment.EndsWith('.') || segment.EndsWith(' ')) return null;
+            if (segment is "" or "." or ".." || segment.EndsWith('.') || segment.EndsWith(' ') || IsShortName(segment)) return null;
         return p;
+    }
+
+    /// <summary>
+    /// A short name of Windows ("ABCDEF~1.DLL") can stand for another file: comparisons with the rules would look at the
+    /// wrong name.
+    /// </summary>
+    private static bool IsShortName(string segment)
+    {
+        int dot = segment.IndexOf('.'), tilde = segment.LastIndexOf('~');
+        string name = dot < 0 ? segment : segment[..dot];
+        return tilde > 0 && name.Length <= 8 && (dot < 0 || segment.Length - dot <= 4) && tilde < name.Length - 1 && name[(tilde + 1)..].All(char.IsAsciiDigit);
     }
 
     /// <summary>A configured sync folder that lies below an allowed root, normalized; null otherwise.</summary>
@@ -263,12 +281,17 @@ public static class SyncRules
         return full;
     }
 
-    /// <summary>Every file below root/folder as a relative path; skips links, junctions and anything unreadable.</summary>
-    public static IEnumerable<(string Relative, FileInfo Info)> Enumerate(string root, string folder)
+    /// <summary>Every file below root/folder as a relative path; skips links and junctions. Folders that cannot be read go to <paramref name="unreadable"/>.</summary>
+    public static IEnumerable<(string Relative, FileInfo Info)> Enumerate(string root, string folder, List<string>? unreadable = null)
     {
         string fullRoot = Path.GetFullPath(root).TrimEnd('\\', '/');
         string start = Path.Combine(fullRoot, folder.Replace('/', Path.DirectorySeparatorChar));
-        if (!Directory.Exists(start) || new DirectoryInfo(start).Attributes.HasFlag(FileAttributes.ReparsePoint)) yield break;
+        if (!Directory.Exists(start))
+        {
+            if (unreadable is not null && Hidden(start)) unreadable.Add(folder);
+            yield break;
+        }
+        if (new DirectoryInfo(start).Attributes.HasFlag(FileAttributes.ReparsePoint)) yield break;
         var pending = new Stack<string>();
         pending.Push(start);
         while (pending.Count > 0)
@@ -276,7 +299,11 @@ public static class SyncRules
             string dir = pending.Pop();
             FileSystemInfo[] entries;
             try { entries = new DirectoryInfo(dir).GetFileSystemInfos(); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (Directory.Exists(dir)) unreadable?.Add(dir[(fullRoot.Length + 1)..].Replace(Path.DirectorySeparatorChar, '/'));
+                continue;
+            }
             foreach (var entry in entries)
             {
                 if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
@@ -285,6 +312,16 @@ public static class SyncRules
                     yield return (file.FullName[(fullRoot.Length + 1)..].Replace(Path.DirectorySeparatorChar, '/'), file);
             }
         }
+    }
+
+    /// <summary>Without rights to the folder above, a folder looks as if it did not exist.</summary>
+    private static bool Hidden(string folder)
+    {
+        string? parent = Path.GetDirectoryName(folder);
+        if (parent is null) return false;
+        if (!Directory.Exists(parent)) return Hidden(parent);
+        try { return Directory.EnumerateFileSystemEntries(parent).Any(e => Path.GetFileName(e).Equals(Path.GetFileName(folder), StringComparison.OrdinalIgnoreCase)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
     }
 
     /// <summary>Files root holds for one client kind, with hashes.</summary>
@@ -302,19 +339,29 @@ public static class SyncRules
             Keep = [.. ignore, .. profile.RemoveExcluded ? [] : profile.Exclude],
             Remove = profile.RemoveExcluded ? [.. profile.Exclude] : [],
         };
+        var unreadable = new List<string>();
         foreach (var folder in folders)
-        foreach (var (relative, info) in Enumerate(root, folder))
+        foreach (var (relative, info) in Enumerate(root, folder, unreadable))
         {
             if (Matches(relative, ignore) || Matches(relative, profile.Exclude)) continue;
-            string? hash = hashes.Get(info);
+            string? hash = Normalize(relative) is null ? null : hashes.Get(info);
             if (hash is not null) manifest.Files.Add(new SyncFile(relative, info.Length, hash));
+            else if (info.Exists) unreadable.Add(relative);
+        }
+        // a file that is only locked here must not disappear on the clients
+        foreach (var relative in unreadable)
+        {
+            if (Matches(relative, ignore) || Matches(relative, profile.Exclude)) continue;
+            manifest.Skipped.Add(relative);
+            // as a pattern: '*' and " #" have a meaning of their own there
+            manifest.Keep.Add(relative.Replace('*', '?').Replace('#', '?'));
         }
         manifest.Files.Sort((a, b) => string.Compare(a.Path, b.Path, StringComparison.OrdinalIgnoreCase));
         return manifest;
     }
 
     /// <summary>What a client folder needs: files to fetch and files to remove. Never plans anything outside the manifest folders.</summary>
-    public static SyncPlan Plan(SyncManifest manifest, string root, HashCache hashes)
+    public static SyncPlan Plan(SyncManifest manifest, string root, HashCache hashes, CancellationToken cancel = default)
     {
         var plan = new SyncPlan();
         var folders = SyncFolders(manifest.Paths);
@@ -323,6 +370,7 @@ public static class SyncRules
         var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in manifest.Files)
         {
+            cancel.ThrowIfCancellationRequested();
             var relative = FileInFolders(file.Path, folders);
             if (relative is null || file.Size < 0 || file.Hash.Length != 64 || Matches(relative, keep)) continue;
             wanted.Add(relative);
@@ -335,7 +383,9 @@ public static class SyncRules
         foreach (var folder in folders)
         foreach (var (relative, _) in Enumerate(root, folder))
         {
-            if (wanted.Contains(relative) || Matches(relative, keep)) continue;
+            cancel.ThrowIfCancellationRequested();
+            // a name no path check accepts could never be removed: it would be planned again before every start
+            if (wanted.Contains(relative) || Matches(relative, keep) || Normalize(relative) is null) continue;
             if (Matches(relative, manifest.Remove) || manifest.DeleteRemoved) plan.Remove.Add(relative);
         }
         return plan;

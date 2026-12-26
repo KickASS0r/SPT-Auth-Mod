@@ -268,6 +268,7 @@ public partial class MainWindow
                 +"\n\n"+(state.Approval
                     ?R("Владелец сервера должен одобрить загрузку.","The server owner has to approve the upload.")
                     :R("Профиль заменяется сам, как только игра на этом сервере будет закрыта.","The profile is replaced by itself once your game on this server is closed."))
+                +"\n\n"+ModsNote
                 +(state.UploadState!=null?"\n\n"+R("Последняя загрузка","Last upload")+": "+UploadStateText(state):"")
                 +(stop?"\n\n"+StopNote:"");
             var choice=await Choose(title,body,own!=null?R("Загрузить этот","Upload this one"):R("Выбрать файл…","Choose file…"),own!=null?pick:null);
@@ -298,8 +299,10 @@ public partial class MainWindow
                 return;
             }
             SetStatus(R("Профиль загружается…","Uploading profile…"));
-            var reply=await _api.UploadProfileAsync(await File.ReadAllBytesAsync(path));
+            var bytes=await File.ReadAllBytesAsync(path);
+            var reply=await _api.UploadProfileAsync(bytes);
             sent=reply.Ok;
+            if(sent)await NameMods(_api,bytes);
             await RestartHosted(host);host=null; // before the message, which may stay open for long
             SetStatus(null);
             await ShowAcknowledgement(title,reply.Ok?Describe(file)+"\n\n"+UploadStateText(reply):TransferMessage(reply));
@@ -307,6 +310,17 @@ public partial class MainWindow
         catch(Exception ex){SetStatus(ex.Message);}
         finally{await RestartHosted(host);_editing=false;UpdatePlayButton();}
         if(sent)await RefreshSafeAsync(); // without approval the new level is there at once
+    }
+
+    string ModsNote=>R("Лаунчер также передаст названия и версии твоих серверных модов, чтобы владелец сервера видел, каких там не хватает.",
+        "The launcher also sends the names and versions of your server mods, so that the server owner sees which are missing there.");
+
+    async Task NameMods(SptApi api,byte[] profile)
+    {
+        string runtime=_settings.Runtime;
+        // only a hint for the server owner: the upload itself has worked
+        try{await api.SendUploadModsAsync(await Task.Run(()=>ProfileMods.Collect(runtime,profile)));}
+        catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
     }
 
     /// <summary>Not where the selected "other" server is the local one itself, entered by its network address.</summary>
@@ -329,7 +343,7 @@ public partial class MainWindow
         if(_server.StartedByUs)
         {
             SetStatus(R("Локальный сервер останавливается…","Stopping the local server…"));
-            try{await _server.StopAsync(_settings.ResolveGamePath());}
+            try{await StopServerOrAsk();}
             catch(Exception ex){return (null,false,ex.Message);}
         }
         else if(_modManager.LocalServerRunning())

@@ -57,69 +57,88 @@ public sealed class AuthStore
                 Mode = SqliteOpenMode.ReadWriteCreate,
                 Pooling = false,
             }.ToString());
-            connection.Open();
-            Execute(connection, """
-                PRAGMA journal_mode=WAL;
-                PRAGMA foreign_keys=ON;
-                CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS accounts(
-                    profile_id TEXT PRIMARY KEY,
-                    username TEXT NOT NULL,
-                    password_hash TEXT NULL,
-                    disabled INTEGER NOT NULL DEFAULT 0,
-                    created_utc TEXT NOT NULL,
-                    password_changed_utc TEXT NULL);
-                CREATE TABLE IF NOT EXISTS sessions(
-                    token_hash TEXT PRIMARY KEY,
-                    profile_id TEXT NOT NULL REFERENCES accounts(profile_id) ON DELETE CASCADE,
-                    ip TEXT NOT NULL,
-                    created_utc TEXT NOT NULL,
-                    last_seen_utc TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS setup_codes(
-                    code_hash TEXT PRIMARY KEY,
-                    profile_id TEXT NOT NULL REFERENCES accounts(profile_id) ON DELETE CASCADE,
-                    created_utc TEXT NOT NULL,
-                    expires_utc TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS audit(
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    time_utc TEXT NOT NULL,
-                    event TEXT NOT NULL,
-                    profile_id TEXT NULL,
-                    username TEXT NULL,
-                    ip TEXT NULL,
-                    detail TEXT NULL);
-                CREATE TABLE IF NOT EXISTS service_tokens(
-                    token_hash TEXT PRIMARY KEY,
-                    profile_id TEXT NOT NULL REFERENCES accounts(profile_id) ON DELETE CASCADE,
-                    label TEXT NOT NULL,
-                    allowed_ips TEXT NOT NULL,
-                    created_utc TEXT NOT NULL,
-                    last_used_utc TEXT NULL);
-                CREATE TABLE IF NOT EXISTS invitations(
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    code_hash TEXT NOT NULL UNIQUE,
-                    note TEXT NULL,
-                    created_utc TEXT NOT NULL,
-                    expires_utc TEXT NOT NULL,
-                    used_utc TEXT NULL,
-                    profile_id TEXT NULL,
-                    revoked_utc TEXT NULL);
-                CREATE INDEX IF NOT EXISTS ix_sessions_profile ON sessions(profile_id);
-                CREATE INDEX IF NOT EXISTS ix_codes_profile ON setup_codes(profile_id);
-                CREATE INDEX IF NOT EXISTS ix_audit_profile ON audit(profile_id, event);
-                """);
-            Execute(connection, "INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', $v)", ("$v", SchemaVersion.ToString(CultureInfo.InvariantCulture)));
+            try
+            {
+                Prepare(connection);
+            }
+            catch
+            {
+                connection.Dispose();
+                throw;
+            }
             _connection = connection;
             return connection;
         }
     }
 
+    private static void Prepare(SqliteConnection connection)
+    {
+        connection.Open();
+        Execute(connection, """
+            PRAGMA journal_mode=WAL;
+            PRAGMA foreign_keys=ON;
+            CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS accounts(
+                profile_id TEXT PRIMARY KEY,
+                username TEXT NOT NULL,
+                password_hash TEXT NULL,
+                disabled INTEGER NOT NULL DEFAULT 0,
+                created_utc TEXT NOT NULL,
+                password_changed_utc TEXT NULL);
+            CREATE TABLE IF NOT EXISTS sessions(
+                token_hash TEXT PRIMARY KEY,
+                profile_id TEXT NOT NULL REFERENCES accounts(profile_id) ON DELETE CASCADE,
+                ip TEXT NOT NULL,
+                created_utc TEXT NOT NULL,
+                last_seen_utc TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS setup_codes(
+                code_hash TEXT PRIMARY KEY,
+                profile_id TEXT NOT NULL REFERENCES accounts(profile_id) ON DELETE CASCADE,
+                created_utc TEXT NOT NULL,
+                expires_utc TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS audit(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                time_utc TEXT NOT NULL,
+                event TEXT NOT NULL,
+                profile_id TEXT NULL,
+                username TEXT NULL,
+                ip TEXT NULL,
+                detail TEXT NULL);
+            CREATE TABLE IF NOT EXISTS service_tokens(
+                token_hash TEXT PRIMARY KEY,
+                profile_id TEXT NOT NULL REFERENCES accounts(profile_id) ON DELETE CASCADE,
+                label TEXT NOT NULL,
+                allowed_ips TEXT NOT NULL,
+                created_utc TEXT NOT NULL,
+                last_used_utc TEXT NULL);
+            CREATE TABLE IF NOT EXISTS invitations(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                code_hash TEXT NOT NULL UNIQUE,
+                note TEXT NULL,
+                created_utc TEXT NOT NULL,
+                expires_utc TEXT NOT NULL,
+                used_utc TEXT NULL,
+                profile_id TEXT NULL,
+                revoked_utc TEXT NULL);
+            CREATE INDEX IF NOT EXISTS ix_sessions_profile ON sessions(profile_id);
+            CREATE INDEX IF NOT EXISTS ix_codes_profile ON setup_codes(profile_id);
+            CREATE INDEX IF NOT EXISTS ix_audit_profile ON audit(profile_id, event);
+            """);
+        Execute(connection, "INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', $v)", ("$v", SchemaVersion.ToString(CultureInfo.InvariantCulture)));
+    }
+
     // ---------- accounts ----------
 
-    public void SyncAccounts(IReadOnlyDictionary<string, string> profiles)
+    /// <param name="read">
+    /// Reads id and user name of all profiles. Called under the lock: a registration adds the profile first and its
+    /// account afterwards, so an account seen here always has its profile in the list and is never taken for a stale one.
+    /// </param>
+    /// <returns>Accounts that were dropped because their profile is gone; their sessions and tokens must end too.</returns>
+    public List<string> SyncAccounts(Func<IReadOnlyDictionary<string, string>> read)
     {
         lock (_lock)
         {
+            var profiles = read();
             var db = Db;
             using var tx = db.BeginTransaction();
             foreach (var (profileId, username) in profiles)
@@ -130,11 +149,13 @@ public sealed class AuthStore
                     """, ("$id", profileId), ("$user", username), ("$now", Now()));
             }
             // profiles deleted outside the mod: drop their accounts (sessions and codes cascade)
-            foreach (var stale in ReadStrings(db, "SELECT profile_id FROM accounts").Where(id => !profiles.ContainsKey(id)).ToList())
+            var gone = ReadStrings(db, "SELECT profile_id FROM accounts").Where(id => !profiles.ContainsKey(id)).ToList();
+            foreach (var stale in gone)
             {
                 Execute(db, "DELETE FROM accounts WHERE profile_id = $id", ("$id", stale));
             }
             tx.Commit();
+            return gone;
         }
     }
 

@@ -53,47 +53,61 @@ public sealed class HistoryStore(AuthSettings settings)
                 Mode = SqliteOpenMode.ReadWriteCreate,
                 Pooling = false,
             }.ToString());
-            connection.Open();
-            Execute(connection, """
-                PRAGMA journal_mode=WAL;
-                CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS snapshots(
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    profile_id TEXT NOT NULL,
-                    time_utc TEXT NOT NULL,
-                    reason TEXT NOT NULL,
-                    by TEXT NULL,
-                    sha256 TEXT NOT NULL,
-                    size INTEGER NOT NULL,
-                    nickname TEXT NULL,
-                    level INTEGER NULL,
-                    items INTEGER NOT NULL,
-                    roubles INTEGER NOT NULL,
-                    data BLOB NOT NULL);
-                CREATE INDEX IF NOT EXISTS ix_snapshots_profile ON snapshots(profile_id, id);
-                CREATE TABLE IF NOT EXISTS uploads(
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    profile_id TEXT NOT NULL,
-                    time_utc TEXT NOT NULL,
-                    ip TEXT NULL,
-                    state TEXT NOT NULL,
-                    size INTEGER NOT NULL,
-                    nickname TEXT NULL,
-                    level INTEGER NULL,
-                    items INTEGER NOT NULL,
-                    roubles INTEGER NOT NULL,
-                    unknown INTEGER NOT NULL,
-                    base TEXT NOT NULL,
-                    note TEXT NULL,
-                    by TEXT NULL,
-                    decided_utc TEXT NULL,
-                    data BLOB NULL);
-                CREATE INDEX IF NOT EXISTS ix_uploads_profile ON uploads(profile_id, id);
-                INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', '1');
-                """);
+            try
+            {
+                Prepare(connection);
+            }
+            catch
+            {
+                connection.Dispose();
+                throw;
+            }
             _connection = connection;
             return connection;
         }
+    }
+
+    private static void Prepare(SqliteConnection connection)
+    {
+        connection.Open();
+        Execute(connection, """
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS snapshots(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                profile_id TEXT NOT NULL,
+                time_utc TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                by TEXT NULL,
+                sha256 TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                nickname TEXT NULL,
+                level INTEGER NULL,
+                items INTEGER NOT NULL,
+                roubles INTEGER NOT NULL,
+                data BLOB NOT NULL);
+            CREATE INDEX IF NOT EXISTS ix_snapshots_profile ON snapshots(profile_id, id);
+            CREATE TABLE IF NOT EXISTS uploads(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                profile_id TEXT NOT NULL,
+                time_utc TEXT NOT NULL,
+                ip TEXT NULL,
+                state TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                nickname TEXT NULL,
+                level INTEGER NULL,
+                items INTEGER NOT NULL,
+                roubles INTEGER NOT NULL,
+                unknown INTEGER NOT NULL,
+                base TEXT NOT NULL,
+                note TEXT NULL,
+                by TEXT NULL,
+                decided_utc TEXT NULL,
+                data BLOB NULL);
+            CREATE INDEX IF NOT EXISTS ix_uploads_profile ON uploads(profile_id, id);
+            CREATE TABLE IF NOT EXISTS upload_mods(upload_id INTEGER PRIMARY KEY, mods TEXT NOT NULL);
+            INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', '1');
+            """);
     }
 
     /// <summary>SHA-256 of the newest copy of each profile.</summary>
@@ -229,8 +243,28 @@ public sealed class HistoryStore(AuthSettings settings)
             long id = (long)cmd.ExecuteScalar()!;
             Execute(Db, "DELETE FROM uploads WHERE profile_id = $p AND id NOT IN (SELECT id FROM uploads WHERE profile_id = $p ORDER BY id DESC LIMIT $n)",
                 ("$p", profileId), ("$n", KeepUploads));
+            Execute(Db, "DELETE FROM upload_mods WHERE upload_id NOT IN (SELECT id FROM uploads)");
             tx.Commit();
             return id;
+        }
+    }
+
+    /// <summary>Server mods of the player at the time of the upload; false when there is a list already.</summary>
+    public bool AddUploadMods(long id, string json)
+    {
+        lock (_lock)
+        {
+            using var cmd = Command(Db, "INSERT OR IGNORE INTO upload_mods(upload_id, mods) VALUES($id, $m)", ("$id", id), ("$m", json));
+            return cmd.ExecuteNonQuery() == 1;
+        }
+    }
+
+    public string? UploadMods(long id)
+    {
+        lock (_lock)
+        {
+            using var cmd = Command(Db, "SELECT mods FROM upload_mods WHERE upload_id = $id", ("$id", id));
+            return cmd.ExecuteScalar() as string;
         }
     }
 
@@ -386,6 +420,19 @@ public sealed record ProfileSummary(string? Nickname, int? Level, int Items, lon
     /// </summary>
     public static string ContentHash(byte[] json)
     {
+        try
+        {
+            return Hash(json);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            // a file edited by hand, for example with the same name twice: only without the server's own fields left out
+            return Convert.ToHexString(SHA256.HashData(json));
+        }
+    }
+
+    private static string Hash(byte[] json)
+    {
         var root = JsonNode.Parse(json);
         if (root?["characters"] is JsonObject characters)
         {
@@ -422,6 +469,8 @@ public sealed class ProfileHistory(
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, (DateTime Written, long Length)> _seen = [];
+    /// <summary>Checks in a row in which a profile file could not be read.</summary>
+    private readonly Dictionary<string, int> _failed = [];
     private Dictionary<string, string>? _hashes;
     private bool _broken;
 
@@ -462,17 +511,21 @@ public sealed class ProfileHistory(
                 {
                     continue;
                 }
-                if (await Capture(id, "auto", null, cancellationToken) is not null || _hashes.ContainsKey(id))
+                // a file that could not be read stays unseen: this state is tried again at the next check
+                if (await Capture(id, "auto", null, cancellationToken) is not null)
                 {
                     _seen[id] = stamp;
+                    _failed.Remove(id);
+                }
+                else if ((_failed[id] = _failed.GetValueOrDefault(id) + 1) == 5)
+                {
+                    logger.Warning($"[Authenticator] No copies of profile {id} at the moment: its file is locked or damaged.");
                 }
             }
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
-            // never let the history disturb the server: report once and switch it off until the next start
-            _broken = true;
-            logger.Error($"[Authenticator] Profile history stopped: {ex.Message}");
+            Stop(ex);
         }
         finally
         {
@@ -480,7 +533,39 @@ public sealed class ProfileHistory(
         }
     }
 
-    /// <summary>Stores the current profile file when it differs from the last copy. Returns the new copy id.</summary>
+    /// <summary>The database or the packed content of one copy is damaged.</summary>
+    internal static bool Unreadable(Exception ex) => ex is SqliteException or IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException;
+
+    /// <summary>Never let the history disturb the server: report once and switch it off until the next start.</summary>
+    internal void Stop(Exception ex)
+    {
+        if (_broken)
+        {
+            return;
+        }
+        _broken = true;
+        logger.Error($"[Authenticator] Profile history stopped: {ex.Message}");
+    }
+
+    private T Show<T>(Func<T> read, T empty)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            Stop(ex);
+            return empty;
+        }
+    }
+
+    private const long Unchanged = 0;
+
+    /// <summary>
+    /// Stores the current profile file when it differs from the last copy. Returns the new copy id, <see cref="Unchanged"/>
+    /// when there is nothing new (never with <paramref name="force"/>), or null when the file could not be read.
+    /// </summary>
     private async Task<long?> Capture(string profileId, string reason, string? by, CancellationToken cancellationToken, bool force = false)
     {
         byte[] json;
@@ -488,7 +573,7 @@ public sealed class ProfileHistory(
         {
             json = await File.ReadAllBytesAsync(FileOf(profileId), cancellationToken);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return null; // the server is writing it: next check
         }
@@ -497,7 +582,7 @@ public sealed class ProfileHistory(
         {
             summary = ProfileSummary.Read(json);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return null; // half written or broken: never store it
         }
@@ -505,7 +590,7 @@ public sealed class ProfileHistory(
         _hashes ??= history.LatestHashes();
         if (!force && _hashes.TryGetValue(profileId, out var known) && known == hash)
         {
-            return null;
+            return Unchanged;
         }
         long id = history.Insert(profileId, reason, by, hash, json, summary);
         _hashes[profileId] = hash;
@@ -513,7 +598,7 @@ public sealed class ProfileHistory(
         return id;
     }
 
-    public List<ProfileSnapshot> List(string profileId, int limit = 1000) => history.List(profileId, limit);
+    public List<ProfileSnapshot> List(string profileId, int limit = 1000) => Show(() => history.List(profileId, limit), []);
 
     /// <summary>All server profiles with a display name (PMC nickname, else account name), sorted by name.</summary>
     public List<(string Id, string Name)> Profiles() => saves.GetProfiles()
@@ -522,7 +607,7 @@ public sealed class ProfileHistory(
         .OrderBy(p => p.Item2, StringComparer.OrdinalIgnoreCase)
         .ToList();
 
-    public Dictionary<string, (int Count, long Bytes)> Totals() => history.Totals();
+    public Dictionary<string, (int Count, long Bytes)> Totals() => Show(history.Totals, []);
 
     /// <summary>Saves the profile from memory and stores a copy now, even when nothing changed.</summary>
     public async Task<(long? Id, string? Error)> SnapshotAsync(string profileId, string by)
@@ -547,6 +632,11 @@ public sealed class ProfileHistory(
             }
             store.Audit("profile_snapshot", profileId, Username(profileId), null, $"#{id} ({by})");
             return (id, null);
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            logger.Error($"[Authenticator] No copy of profile {profileId}: {ex.Message}");
+            return (null, "failed");
         }
         finally
         {
@@ -579,7 +669,17 @@ public sealed class ProfileHistory(
         {
             return (null, "history-off");
         }
-        if (history.Load(profileId, snapshotId) is not { } json)
+        byte[]? json;
+        try
+        {
+            json = history.Load(profileId, snapshotId);
+        }
+        catch (Exception ex) when (Unreadable(ex))
+        {
+            logger.Error($"[Authenticator] Copy #{snapshotId} of profile {profileId} cannot be read: {ex.Message}");
+            return (null, "broken-snapshot");
+        }
+        if (json is null)
         {
             return (null, "no-snapshot");
         }
@@ -617,7 +717,7 @@ public sealed class ProfileHistory(
             {
                 ProfileSummary.Read(json);
             }
-            catch (JsonException)
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
             {
                 return (null, "broken-snapshot");
             }
@@ -629,9 +729,11 @@ public sealed class ProfileHistory(
             {
                 return (null, "failed");
             }
-            if (!await WriteAndLoad(profileId, json))
+            byte[] previous = await File.ReadAllBytesAsync(FileOf(profileId));
+            await Write(profileId, json); // when this fails, file and server still have the state from before
+            if (!await Load(profileId))
             {
-                if (history.Load(profileId, undo.Value) is { } previous && !await WriteAndLoad(profileId, previous))
+                if (!await WriteAndLoad(profileId, previous))
                 {
                     logger.Error($"[Authenticator] Profile {profileId}: the state before (copy #{undo}) did not load either; restart the server and check the profile.");
                 }
@@ -640,6 +742,11 @@ public sealed class ProfileHistory(
             _hashes ??= history.LatestHashes();
             _seen.Remove(profileId);
             return (undo, null);
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            logger.Error($"[Authenticator] Profile {profileId} was not replaced: {ex.Message}");
+            return (null, "failed");
         }
         finally
         {
@@ -695,12 +802,40 @@ public sealed class ProfileHistory(
         }
     }
 
+    /// <summary>False also when the file cannot be written.</summary>
     private async Task<bool> WriteAndLoad(string profileId, byte[] json)
+    {
+        try
+        {
+            await Write(profileId, json);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.Error($"[Authenticator] Profile {profileId} cannot be written: {ex.Message}");
+            return false;
+        }
+        return await Load(profileId);
+    }
+
+    private static async Task Write(string profileId, byte[] json)
     {
         string file = FileOf(profileId);
         string temporary = file + ".rollback.tmp";
-        await File.WriteAllBytesAsync(temporary, json);
-        File.Move(temporary, file, true);
+        try
+        {
+            await File.WriteAllBytesAsync(temporary, json);
+            File.Move(temporary, file, true);
+        }
+        catch
+        {
+            try { File.Delete(temporary); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    private async Task<bool> Load(string profileId)
+    {
         var mongo = new MongoId(profileId);
         try
         {

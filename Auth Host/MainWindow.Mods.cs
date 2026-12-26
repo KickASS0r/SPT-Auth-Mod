@@ -38,6 +38,7 @@ public partial class MainWindow
         ModsSearchBox.TextChanged += (_, _) => RenderMods();
         ModsRefreshButton.Click += async (_, _) => await (_diagnosisTab ? Diagnose() : ReloadMods());
         CloseModsButton.Click += (_, _) => HideModal();
+        WireForge();
     }
 
     private void LocalizeMods()
@@ -48,6 +49,7 @@ public partial class MainWindow
         ModsSearchBox.Watermark = Text.T("search");
         ModNameTitle.Text = Text.T("modsName");
         ModVersionTitle.Text = Text.T("modsVersion");
+        ModForgeTitle.Text = "FORGE";
         ModsRefreshButton.Content = Text.T("refresh");
         CloseModsButton.Content = Text.T("close");
         Resources["ModCopyHint"] = Text.T("modsCopyHint");
@@ -62,6 +64,14 @@ public partial class MainWindow
         ModCopyStatus.Text = "";
         // the warning on the button is why the window is opened
         if (_serverProblems > 0) _diagnosisTab = true;
+        else
+        {
+            // so is the number of updates, and it may belong to the other list
+            int client = _forge.Updates(_clientCatalog.Items), server = _forge.Updates(_serverCatalog.Items);
+            if (client + server > 0) _diagnosisTab = false;
+            if (server == 0 && client > 0) _modsSide = ModSide.Client;
+            else if (client == 0 && server > 0) _modsSide = ModSide.Server;
+        }
         RenderDiagnosisTab();
         ShowPanel(ModsPanel);
         if (!_diagnosisTab) ModsSearchBox.Focus();
@@ -71,6 +81,7 @@ public partial class MainWindow
 
     private Task ReloadMods()
     {
+        _forge.Refresh(RuntimeFolder);
         var client = ReadCatalog(ModSide.Client, _clientCatalog, ClientPluginsFolder);
         var server = ReadCatalog(ModSide.Server, _serverCatalog, ServerModsFolder);
         RenderMods();
@@ -114,6 +125,7 @@ public partial class MainWindow
             {
                 catalog.Reading = false;
                 RenderMods();
+                UpdateModsButton();
             }
         }
     }
@@ -125,17 +137,18 @@ public partial class MainWindow
         ModsRefreshButton.IsEnabled = !_clientCatalog.Reading && !_serverCatalog.Reading && !_diagnosing;
         ModsClientTab.Classes.Set("primary", client);
         ModsServerTab.Classes.Set("primary", !client);
-        ModsClientTab.Content = Text.F("modsClientTab", _clientCatalog.Items?.Count.ToString() ?? "…");
-        ModsServerTab.Content = Text.F("modsServerTab", _serverCatalog.Items?.Count.ToString() ?? "…");
+        ModsClientTab.Content = ForgeView.Label(Text.F("modsClientTab", _clientCatalog.Items?.Count.ToString() ?? "…"), _forge.Updates(_clientCatalog.Items));
+        ModsServerTab.Content = ForgeView.Label(Text.F("modsServerTab", _serverCatalog.Items?.Count.ToString() ?? "…"), _forge.Updates(_serverCatalog.Items));
         var catalog = client ? _clientCatalog : _serverCatalog;
         var q = ModsSearchBox.Text?.Trim() ?? "";
         var list = q.Length == 0 ? catalog.Items : catalog.Items?.Where(m => m.Matches(q)).ToList();
-        ModsList.ItemsSource = list;
+        ModsList.ItemsSource = list == null ? null : _forge.Rows(list);
         ModsFolderText.Text = catalog.Directory ?? "";
         ModsEmptyText.Text = catalog.Error ?? (catalog.Reading ? Text.T("modsLoading")
             : q.Length > 0 ? Text.T("modsNoMatch") : Text.T("modsEmpty"));
         ModsEmptyText.IsVisible = list == null || list.Count == 0;
         RenderDiagnosisTab();
+        RenderForge();
     }
 
     private async void CopyModName(object? sender, RoutedEventArgs e)

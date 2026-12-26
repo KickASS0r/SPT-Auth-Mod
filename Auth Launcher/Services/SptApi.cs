@@ -12,7 +12,7 @@ namespace SptAuth.Services;
 public sealed class SptApi : IDisposable
 {
     private readonly HttpClient _http;
-    // mod sync: manifest and downloads may take longer than the 10 s of _http
+    // mod sync, downloads and passwords may take longer than the 10 s of _http
     private readonly HttpClient _long;
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
@@ -202,6 +202,17 @@ public sealed class SptApi : IDisposable
         return Reply(Zlib.TryDecompress(await ReadBodyAsync(resp.Content, timeout.Token), timeout.Token), resp);
     }
 
+    /// <summary>
+    /// Names the own server mods after an upload, so that the owner sees which are missing there. Failures do not matter:
+    /// a server before 1.13.0 does not know the route.
+    /// </summary>
+    public async Task SendUploadModsAsync(List<ProfileMods.Entry> mods)
+    {
+        if (mods.Count == 0) return;
+        try { await AuthAsync(HttpMethod.Post, "uploadmods", new { mods }); }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or IOException or JsonException or InvalidDataException) { }
+    }
+
     private static AuthReply Reply(byte[] body, HttpResponseMessage resp)
     {
         AuthReply? reply = null;
@@ -220,12 +231,20 @@ public sealed class SptApi : IDisposable
         if (body is not null)
             request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(body)) { Headers = { ContentType = new("application/json") } };
         AddSession(request);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30)); // Argon2 on the server takes a moment
-        using var resp = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-        var reply = Reply(Zlib.TryDecompress(await ReadBodyAsync(resp.Content, timeout.Token), timeout.Token), resp);
-        if (reply.Ok && reply.Token is not null) SetSession(reply.Token);
-        else if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized && action is "session") SessionToken = null;
-        return reply;
+        // passwords: Argon2 on the server takes a moment, and it lets a request wait up to 15 s for its turn
+        using var timeout = new CancellationTokenSource(method == HttpMethod.Get || action == "logout" ? _http.Timeout : TimeSpan.FromSeconds(30));
+        try
+        {
+            using var resp = await _long.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            var reply = Reply(Zlib.TryDecompress(await ReadBodyAsync(resp.Content, timeout.Token), timeout.Token), resp);
+            if (reply.Ok && reply.Token is not null) SetSession(reply.Token);
+            else if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized && action is "session") SessionToken = null;
+            return reply;
+        }
+        catch (OperationCanceledException ex) when (timeout.IsCancellationRequested)
+        {
+            throw new TimeoutException(Loc.Message("The server did not answer in time. Please try again."), ex);
+        }
     }
 
     private void AddSession(HttpRequestMessage request)

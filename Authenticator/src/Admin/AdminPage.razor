@@ -6,6 +6,7 @@
 @inject AdminService Admin
 @inject ProfileHistory History
 @inject ProfileUploads Uploads
+@inject ModInstaller Installer
 @implements IDisposable
 @inject WebLocalizationService WebLocalization
 
@@ -462,10 +463,11 @@
                             <div class="sic-alert" role="alert">@T("uploads-no-history")</div>
                         }
                         <div class="auth-confirm">
-                            <label><input type="checkbox" checked="@Uploads.Options.Enabled" @onchange="e => SwitchUploads(e.Value is true)" /> @T("uploads-allow")</label>
+                            <label><input type="checkbox" checked="@Uploads.Options.Enabled" @onchange="e => SwitchUploads(e.Value is true)" @key="_switchEpoch" /> @T("uploads-allow")</label>
                             <label><input type="checkbox" checked="@Uploads.Options.RequireApproval" disabled="@(!Uploads.Options.Enabled)" @onchange="e => SwitchApproval(e.Value is true)" @key="_switchEpoch" /> @T("uploads-approval")</label>
                         </div>
                         <p class="sic-faint">@T(!Uploads.Options.Enabled ? "uploads-note-off" : Uploads.Options.RequireApproval ? "uploads-note-approval" : "uploads-note-auto")</p>
+                        <ModsPanel Upload="_modsOf" Player="@(_uploads.FirstOrDefault(u => u.Id == _modsOf) is { } shown ? Uploads.NameOf(shown.ProfileId) : "")" Admin="@_admin" German="_german" Closed="() => _modsOf = 0" />
                         @if (_uploads.Count == 0)
                         {
                             <p class="sic-muted">@T("none")</p>
@@ -494,9 +496,13 @@
                                                 <td>@Uploads.NameOf(upload.ProfileId)<div class="sic-faint sic-mono">@upload.Ip</div></td>
                                                 <td>
                                                     <span class="@(upload.State is "applied" or "approved" ? "sic-tag auth-tag-ok" : upload.State == "pending" ? "sic-tag" : "sic-tag auth-tag-off")">@T("up-" + upload.State)</span>
-                                                    @if (upload.UnknownItems > 0 && upload.Open)
+                                                    @if (upload.UnknownItems > 0 && (upload.Open || upload.State == "applied"))
                                                     {
                                                         <div class="sic-faint">@F("uploads-unknown", upload.UnknownItems)</div>
+                                                    }
+                                                    @if (_missing.GetValueOrDefault(upload.Id) is > 0 and var missing)
+                                                    {
+                                                        <button type="button" class="sic-btn sic-btn-small" @onclick="() => _modsOf = upload.Id">@F("mods-open", missing)</button>
                                                     }
                                                     @if (upload.Note is { } note)
                                                     {
@@ -608,6 +614,8 @@
     private long _historyBytes;
     private bool _busy;
     private List<ProfileUpload> _uploads = [];
+    private Dictionary<long, int> _missing = [];
+    private long _modsOf;
     private int _switchEpoch;
     private readonly CancellationTokenSource _closed = new();
 
@@ -621,7 +629,7 @@
         }
         _view = Admin.Load();
         _inviteHours = Admin.DefaultInvitationHours;
-        _uploads = Uploads.List();
+        ReadUploads();
         _ = WatchUploads();
     }
 
@@ -635,10 +643,21 @@
             {
                 await InvokeAsync(() =>
                 {
-                    var list = Uploads.List();
-                    if (!list.SequenceEqual(_uploads))
+                    List<ProfileUpload> list;
+                    try
+                    {
+                        list = Uploads.List();
+                    }
+                    catch (Exception ex) when (ProfileHistory.Unreadable(ex))
+                    {
+                        return; // asked again in a moment
+                    }
+                    // the list of the mods arrives a moment after the upload
+                    var missing = Missing(list);
+                    if (!list.SequenceEqual(_uploads) || !missing.OrderBy(m => m.Key).SequenceEqual(_missing.OrderBy(m => m.Key)))
                     {
                         _uploads = list;
+                        _missing = missing;
                         StateHasChanged();
                     }
                 });
@@ -656,11 +675,21 @@
         _closed.Dispose();
     }
 
+    private void ReadUploads()
+    {
+        _uploads = Uploads.List();
+        _missing = Missing(_uploads);
+    }
+
+    // only the newest upload of a player says what they have now
+    private Dictionary<long, int> Missing(List<ProfileUpload> uploads) => uploads.GroupBy(u => u.ProfileId)
+        .Select(g => g.MaxBy(u => u.Id)!).ToDictionary(u => u.Id, u => Installer.Missing(u.Id)?.Count ?? 0);
+
     private void OpenUploads()
     {
         _tab = Tab.Uploads;
         _pending = null;
-        _uploads = Uploads.List();
+        ReadUploads();
     }
 
     private void AskUpload(PendingAction action, ProfileUpload upload)
@@ -671,6 +700,7 @@
 
     private void SwitchUploads(bool on)
     {
+        _switchEpoch++; // the box shows the real state, also when config.json could not be changed
         _pending = null;
         _message = Uploads.SetOptions(on, null, "SIC: " + _admin) is null ? null : T("uploads-config");
         _view = Admin.Load();
@@ -734,7 +764,7 @@
         _pending = null;
         _message = null;
         _view = Admin.Load();
-        _uploads = Uploads.List();
+        ReadUploads();
         ForgetRevokedServiceToken();
         if (_tab == Tab.History)
         {
@@ -797,11 +827,12 @@
                 {
                     _busy = false;
                 }
-                _uploads = Uploads.List();
+                ReadUploads();
                 break;
             case PendingAction.Reject:
-                _message = await Uploads.RejectAsync(pending.Copy, "SIC: " + _admin) ? F("done-reject", pending.Username) : T("unote-no-upload");
-                _uploads = Uploads.List();
+                _message = await Uploads.RejectAsync(pending.Copy, "SIC: " + _admin) is { } refused
+                    ? refused ? F("done-reject", pending.Username) : T("unote-no-upload") : T("unote-failed");
+                ReadUploads();
                 break;
             case PendingAction.ApprovalOff:
                 _message = Uploads.SetOptions(null, false, "SIC: " + _admin) is null ? null : T("uploads-config");
@@ -851,7 +882,7 @@
         _pending = null;
         _message = null;
         string username = NameOf(_serviceProfile);
-        var (token, error) = Admin.IssueServiceToken(_serviceProfile, _serviceLabel, _serviceIps, _admin);
+        var (token, error, label, ips) = Admin.IssueServiceToken(_serviceProfile, _serviceLabel, _serviceIps, _admin);
         if (token is null)
         {
             _message = T(error ?? "failed");
@@ -859,8 +890,7 @@
         else
         {
             _view = Admin.Load();
-            var created = _view.ServiceTokens.LastOrDefault();
-            _issuedService = new IssuedService(username, created?.Label ?? _serviceLabel, token, string.Join(", ", created?.AllowedIps ?? []));
+            _issuedService = new IssuedService(username, label, token, string.Join(", ", ips));
             _serviceLabel = string.Empty;
             return;
         }

@@ -85,6 +85,9 @@ public sealed class AuthOptions
     /// <summary>Players bring back a profile they played on their own server.</summary>
     public ProfileUploadOptions ProfileUpload { get; set; } = new();
 
+    /// <summary>The SIC may install missing mods from the Forge and have the server restarted. false = links only.</summary>
+    public bool AllowModInstall { get; set; } = true;
+
     public int MaxFailedLoginsPerIp { get; set; } = 10;
     public int MaxFailedLoginsPerUser { get; set; } = 5;
     public int MaxInvalidTokensPerIp { get; set; } = 30;

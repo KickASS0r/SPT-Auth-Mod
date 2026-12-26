@@ -248,7 +248,12 @@ public sealed class ProfileHistoryConsoleCommandProvider(ProfileHistory history,
         }
         if (!approve)
         {
-            return await uploads.RejectAsync(open.Id, Console) ? $"Upload of {name} refused." : $"No upload of {name} is waiting.";
+            return await uploads.RejectAsync(open.Id, Console) switch
+            {
+                true => $"Upload of {name} refused.",
+                false => $"No upload of {name} is waiting.",
+                null => $"The upload of {name} could not be refused, see the server log.",
+            };
         }
         if (open.State == "approved")
         {

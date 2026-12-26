@@ -28,7 +28,7 @@ New-Item -ItemType Directory -Path $tool, $mods -Force | Out-Null
 # --no-incremental is not known to publish, so obj/ of the other line is removed first
 $obj = Join-Path $PSScriptRoot 'obj'
 if (Test-Path -LiteralPath $obj) { Remove-Item -LiteralPath $obj -Recurse -Force }
-dotnet publish (Join-Path $PSScriptRoot 'AuthLinux.csproj') -c Release -r linux-x64 "-p:SptTarget=$Spt" -o $tool
+dotnet publish (Join-Path $PSScriptRoot 'AuthLinux.csproj') -c Release -r linux-x64 "-p:SptTarget=$Spt" -p:SptAuthUpdateTest=false -o $tool
 if ($LASTEXITCODE) { throw 'Publish failed' }
 
 dotnet build (Join-Path $PSScriptRoot '../Auth Server/AuthServer.csproj') -c Release --no-incremental "-p:SptRuntime=$runtime" "-p:SptTarget=$Spt" -p:LinuxPackage=true -o (Join-Path $mods 'SptAuth.Server')

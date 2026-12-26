@@ -22,8 +22,11 @@ public sealed class ServerProcess
     /// <summary>A line of server output; the flag is true for standard error.</summary>
     public event Action<string, bool>? Line;
 
-    /// <summary>The server process ended; the argument is its exit code.</summary>
-    public event Action<int>? Exited;
+    /// <summary>A server process ended, with its exit code. It may no longer be the current one, see <see cref="IsCurrent"/>.</summary>
+    public event Action<Process, int>? Exited;
+
+    /// <summary>False for a process whose successor was started before its end was handled.</summary>
+    public bool IsCurrent(Process process) => ReferenceEquals(process, _process);
 
     /// <summary>Reply lines with secrets (setup codes); see Authenticator AccountConsoleCommandProvider.</summary>
     public const string SecretPrefix = "[Console] @secret ";
@@ -36,6 +39,12 @@ public sealed class ServerProcess
     private DateTime _lastCpuAt;
 
     public bool Running => _process is { HasExited: false };
+
+    /// <summary>What the stopping server is waiting for, in the words of the mod; null when it did not say.</summary>
+    public string? ShutdownWaits { get; private set; }
+
+    /// <summary>The last stop was refused because saving failed: the server keeps running.</summary>
+    public bool StopRefused { get; private set; }
 
     /// <summary>Memory (working set) and CPU share of the server since the last call; null when it does not run.</summary>
     public (long Bytes, double Cpu)? Usage()
@@ -118,6 +127,7 @@ public sealed class ServerProcess
         try
         {
             _log = new StreamWriter(HostSettings.ServerLogPath, append: false, new UTF8Encoding(false)) { AutoFlush = true };
+            _log.WriteLine(Diagnosis.StartLine(DateTimeOffset.Now));
         }
         catch
         {
@@ -138,7 +148,10 @@ public sealed class ServerProcess
         };
         _key = ConsoleChannel.NewKey();
         start.Environment[ConsoleChannel.Variable] = _key;
+        start.Environment[ModInstall.Variable] = "1";
         OutdatedMod = IsOutdated(serverExe);
+        ShutdownWaits = null;
+        StopRefused = false;
         var process = new Process { StartInfo = start, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, e) => OnLine(e.Data, false);
         process.ErrorDataReceived += (_, e) => OnLine(e.Data, true);
@@ -148,7 +161,7 @@ public sealed class ServerProcess
             try { code = process.ExitCode; }
             catch { code = -1; }
             Write($"[SPT AUTH Host] server exited with code {code}");
-            Exited?.Invoke(code);
+            Exited?.Invoke(process, code);
         };
         if (!process.Start())
         {
@@ -169,7 +182,13 @@ public sealed class ServerProcess
         if (data is null) return;
         var stripped = Ansi.Strip(data);
         var clean = ConsoleChannel.Accept(stripped, _key, out bool genuine);
-        if (genuine) data = clean;
+        if (genuine)
+        {
+            data = clean;
+            const string waits = ConsoleChannel.Prefix + ConsoleChannel.ShutdownWaits;
+            if (clean.StartsWith(waits, StringComparison.Ordinal)) ShutdownWaits = clean[waits.Length..];
+            if (clean.StartsWith(ConsoleChannel.Prefix + "Save failed", StringComparison.Ordinal)) StopRefused = true;
+        }
         else if (OutdatedMod && stripped.StartsWith(ConsoleChannel.Prefix + "Server ready", StringComparison.Ordinal)) clean = stripped;
         else if (clean != stripped) data = " " + data;
         // a setup code from the Authenticator: shown once in the window, never written to the log file
@@ -222,6 +241,7 @@ public sealed class ServerProcess
     {
         var process = _process;
         if (process is null || process.HasExited) return true;
+        StopRefused = false;
         if (!Send("stop")) return process.HasExited;
         using var cancel = new CancellationTokenSource(timeout);
         try
@@ -245,6 +265,28 @@ public sealed class ServerProcess
         catch
         {
             // already gone
+        }
+    }
+
+    /// <summary>Like <see cref="Kill"/>, and waits until the process is really gone. False: it still runs.</summary>
+    public async Task<bool> KillAsync()
+    {
+        var process = _process;
+        if (process is null) return true;
+        Kill();
+        try
+        {
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await process.WaitForExitAsync(cancel.Token);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return !Running;
+        }
+        catch (InvalidOperationException)
+        {
+            return true; // its end was handled meanwhile
         }
     }
 

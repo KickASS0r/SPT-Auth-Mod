@@ -35,8 +35,8 @@ if (Test-Path -LiteralPath $destination) {
 New-Item -ItemType Directory -Path $destination -Force | Out-Null
 
 if ($Linux) {
-    # self-contained: players do not have to install .NET
-    dotnet publish $project -c Release -r linux-x64 --self-contained true -o $destination
+    # self-contained: players do not have to install .NET; "false" wins over an environment variable left from a test
+    dotnet publish $project -c Release -r linux-x64 --self-contained true -p:SptAuthUpdateTest=false -o $destination
 } else {
     # "false" on the command line wins over an environment variable left from a test
     dotnet publish $project -c Release -p:SptAuthUpdateTest=false -o $destination

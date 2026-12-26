@@ -20,21 +20,29 @@ public static class Network
 
     public static (string Ip, int Port, bool AdminFromAnywhere) Read(string runtime)
     {
-        var spt = Find(File.ReadAllBytes(SptFile(runtime)));
+        var spt = Find(SptFile(runtime));
         var http = spt;
         var prefix = "";
         if (File.Exists(FikaFile(runtime)))
         {
-            http = Find(File.ReadAllBytes(FikaFile(runtime)));
+            http = Find(FikaFile(runtime));
             prefix = FikaPrefix;
         }
-        string Value(string key) => http.TryGetValue(prefix + key, out var v) ? v.Raw : spt[key].Raw;
+        string Value(string key) => http.TryGetValue(prefix + key, out var v) || spt.TryGetValue(key, out v) ? v.Raw : "";
         bool Flag(string key) => spt.TryGetValue("webAuthenticationConfig/" + key, out var v) && v.Raw == "true";
-        return (JsonSerializer.Deserialize<string>(Value("ip"))!, int.Parse(Value("port")), Flag("enableDefaultUser") && Flag("allowDefaultUserFromAnyIp"));
+        string? Address()
+        {
+            try { return Value("ip").StartsWith('"') ? JsonSerializer.Deserialize<string>(Value("ip")) : null; }
+            catch (JsonException) { return null; } // half a character as \u....
+        }
+        // shown in the terminal, and the service user can write these files
+        if (Plain.Line(Address() ?? "") is not { Length: > 0 } ip || !int.TryParse(Value("port"), out int port))
+            throw new UserError($"{(prefix.Length > 0 ? FikaFile(runtime) : SptFile(runtime))}: \"ip\" or \"port\" of the server is missing or not usable.");
+        return (ip, port, Flag("enableDefaultUser") && Flag("allowDefaultUserFromAnyIp"));
     }
 
     /// <summary>Sign-in to the web console is switched off: everybody who reaches the server is its administrator.</summary>
-    public static bool ConsoleOpen(string runtime) => Find(File.ReadAllBytes(SptFile(runtime))).TryGetValue("webAuthenticationConfig/enabled", out var v) && v.Raw == "false";
+    public static bool ConsoleOpen(string runtime) => Find(SptFile(runtime)).TryGetValue("webAuthenticationConfig/enabled", out var v) && v.Raw == "false";
 
     public static void Write(string runtime, bool open, int port)
     {
@@ -49,10 +57,18 @@ public static class Network
         if (fika != null) Replace(FikaFile(runtime), fika);
     }
 
+    /// <summary>The address under which the server on this computer answers, as it is written in a URL.</summary>
+    public static string LocalHost(string ip) => ip switch
+    {
+        "0.0.0.0" => "127.0.0.1",
+        "::" => "[::1]",
+        _ => System.Net.IPAddress.TryParse(ip, out var address) && address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? $"[{address}]" : ip,
+    };
+
     private static byte[] Change(string file, Dictionary<string, string> values)
     {
         var bytes = File.ReadAllBytes(file);
-        var found = Find(bytes);
+        var found = Find(file, bytes);
         if (values.Keys.FirstOrDefault(k => !found.ContainsKey(k)) is { } missing) throw new UserError($"{file}: \"{missing}\" not found, nothing changed.");
         foreach (var (key, value) in values.OrderByDescending(v => found[v.Key].Start))
             bytes = [.. bytes[..found[key].Start], .. Encoding.UTF8.GetBytes(value), .. bytes[found[key].End..]];
@@ -62,7 +78,17 @@ public static class Network
     private static void Replace(string file, byte[] bytes)
     {
         File.WriteAllBytes(file + ".tmp", bytes);
+        // fika.jsonc holds a key: the new file must not be open to more users than the old one
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(file + ".tmp", File.GetUnixFileMode(file));
         File.Move(file + ".tmp", file, true);
+    }
+
+    private static Dictionary<string, (string Raw, int Start, int End)> Find(string file) => Find(file, File.ReadAllBytes(file));
+
+    private static Dictionary<string, (string Raw, int Start, int End)> Find(string file, byte[] bytes)
+    {
+        try { return Find(bytes); }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { throw new UserError($"{file}: {Plain.Line(ex.Message)}"); }
     }
 
     /// <summary>All simple values with their path ("a/b/c") and byte range; values inside arrays are left out.</summary>

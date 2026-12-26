@@ -27,7 +27,7 @@ public sealed class SicSignInGuard(AuthSettings settings, HttpConfig http) : ISt
     private const string PasswordField = "password";
     private const int MaxFormBytes = 64 * 1024;
 
-    private long _nextWarning;
+    private long _nextWarning, _nextForeign;
 
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
     {
@@ -35,6 +35,12 @@ public sealed class SicSignInGuard(AuthSettings settings, HttpConfig http) : ISt
         {
             app.Use(async (context, nextMiddleware) =>
             {
+                if (IsForeignPage(context))
+                {
+                    WarnForeign(context);
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return;
+                }
                 if (settings.Options.ProtectSicDefaultUser && HttpMethods.IsPost(context.Request.Method) && http.WebAuthenticationConfig is { Enabled: true }
                     && !IsServerMachine(context) && !await AllowAsync(context))
                 {
@@ -45,6 +51,23 @@ public sealed class SicSignInGuard(AuthSettings settings, HttpConfig http) : ISt
             next(app);
         };
     }
+
+    /// <summary>
+    /// The browser on the server machine is let into the console without a password, whichever page asks. The server does
+    /// not look where the connection behind the console's pages comes from; a page of somebody else must not use it.
+    /// </summary>
+    private static bool IsForeignPage(HttpContext context)
+    {
+        if (!context.Request.Path.StartsWithSegments("/_blazor") || !IsServerMachine(context) || context.Request.Headers.Origin.ToString() is not { Length: > 0 } origin)
+        {
+            return false;
+        }
+        return !Uri.TryCreate(origin, UriKind.Absolute, out var page) || !string.Equals(page.Authority, Authority(context), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Host and port as <see cref="Uri.Authority"/> spells them, without the usual port of the scheme.</summary>
+    private static string Authority(HttpContext context) =>
+        Uri.TryCreate($"{context.Request.Scheme}://{context.Request.Host.Value}", UriKind.Absolute, out var here) ? here.Authority : "";
 
     /// <summary>False when the request was answered here.</summary>
     private async Task<bool> AllowAsync(HttpContext context)
@@ -97,11 +120,25 @@ public sealed class SicSignInGuard(AuthSettings settings, HttpConfig http) : ISt
     /// <summary>This runs before the server applies X-Forwarded-For, so a named proxy means somebody else.</summary>
     private static bool IsServerMachine(HttpContext context) => Http.IsLocal(context) && Http.IsDirect(context);
 
-    private void Warn(HttpContext context)
+    private static bool IsDue(ref long due)
     {
         long now = Environment.TickCount64;
-        long next = Interlocked.Read(ref _nextWarning);
-        if (now < next || Interlocked.CompareExchange(ref _nextWarning, now + 60_000, next) != next)
+        long next = Interlocked.Read(ref due);
+        return now >= next && Interlocked.CompareExchange(ref due, now + 60_000, next) == next;
+    }
+
+    private void WarnForeign(HttpContext context)
+    {
+        if (IsDue(ref _nextForeign))
+        {
+            context.RequestServices.GetService<ISptLogger<SicSignInGuard>>()?
+                .Warning($"[Authenticator] Refused a connection to the web console (SIC) from another web page: {Http.ForLog(context.Request.Headers.Origin)}");
+        }
+    }
+
+    private void Warn(HttpContext context)
+    {
+        if (!IsDue(ref _nextWarning))
         {
             return;
         }

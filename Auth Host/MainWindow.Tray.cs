@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Avalonia;
@@ -17,7 +18,8 @@ public partial class MainWindow
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private TrayIcon? _tray;
-    private NativeMenuItem? _trayOpen, _trayStart, _trayStop, _traySic, _trayExit;
+    private NativeMenuItem? _trayOpen, _trayStart, _trayStop, _traySic, _trayExit, _trayUpdate;
+    private string _trayStatus = "";
     private bool _exitRequested, _trayHintShown;
 
     /// <summary>Started by Windows (Run key): hide the window and start the server.</summary>
@@ -37,12 +39,15 @@ public partial class MainWindow
                 ShowFromTray();
                 if (ForcedStop || await Confirm(Text.T("confirmStop"), Text.T("confirmStopText"), Text.T("yesStop"))) await StopServer();
             };
+            _trayUpdate = new NativeMenuItem { IsVisible = false };
+            _trayUpdate.Click += (_, _) => OpenFoundUpdate();
             _traySic = new NativeMenuItem();
             _traySic.Click += (_, _) => OpenSic();
             _trayExit = new NativeMenuItem();
             _trayExit.Click += (_, _) => ExitFromTray();
             var menu = new NativeMenu();
             menu.Add(_trayOpen);
+            menu.Add(_trayUpdate);
             menu.Add(new NativeMenuItemSeparator());
             menu.Add(_trayStart);
             menu.Add(_trayStop);
@@ -75,13 +80,19 @@ public partial class MainWindow
         _trayStop!.Header = Text.T("stop");
         _traySic!.Header = "SIC";
         _trayExit!.Header = Text.T("trayExit");
+        UpdateTray(_trayStatus);
     }
 
     /// <summary>Menu entries and tooltip follow the server state.</summary>
     private void UpdateTray(string status)
     {
+        _trayStatus = status;
         if (_tray is null) return;
-        _tray.ToolTipText = "SPT AUTH Host · " + status;
+        // the message about an update is gone after some seconds, this stays until it is installed
+        var update = _foundUpdate is { } found ? Text.T("updTitle") + ": " + found : null;
+        _tray.ToolTipText = string.Join("\n", new[] { "SPT AUTH Host" + (status == "" ? "" : " · " + status), update }.OfType<string>());
+        _trayUpdate!.Header = update ?? "";
+        _trayUpdate.IsVisible = update != null;
         _trayStart!.IsEnabled = StartButton.IsEnabled;
         _trayStop!.IsEnabled = StopButton.IsEnabled;
         _traySic!.IsEnabled = SicButton.IsEnabled;
@@ -106,6 +117,24 @@ public partial class MainWindow
         }
         return true;
     }
+
+    /// <summary>
+    /// While the server saves, Windows shows this reason and waits. Without one, or without a visible window, it ends the
+    /// program after a few seconds. Null: done.
+    /// </summary>
+    private void HoldShutdown(string? reason)
+    {
+        if (!IsVisible && reason != null) ShowFromTray();
+        if (TryGetPlatformHandle()?.Handle is not { } window || window == IntPtr.Zero) return;
+        if (reason != null) ShutdownBlockReasonCreate(window, reason);
+        else ShutdownBlockReasonDestroy(window);
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool ShutdownBlockReasonCreate(IntPtr window, string reason);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShutdownBlockReasonDestroy(IntPtr window);
 
     private void ExitFromTray()
     {

@@ -30,6 +30,7 @@ public sealed partial class AuthApi(
     ProfileController profiles,
     ProfileHistory history,
     ProfileUploads uploads,
+    ModInstaller installer,
     PlayerActivity players,
     SecurityNotices notices,
     HttpResponseUtil responses,
@@ -89,6 +90,11 @@ public sealed partial class AuthApi(
         if (method != "POST")
         {
             await Http.ErrorAsync(context, StatusCodes.Status405MethodNotAllowed, "method_not_allowed");
+            return;
+        }
+        if (action == "uploadmods")
+        {
+            await UploadModsAsync(context, token, ip, cancellationToken);
             return;
         }
         if (action == "logout")
@@ -299,9 +305,16 @@ public sealed partial class AuthApi(
             {
                 var expires = DateTime.UtcNow.AddHours(Options.SetupCodeHours);
                 string code = SetupCodes.Create();
-                store.ReplaceSetupCode(account.ProfileId, SetupCodes.Hash(code), expires);
-                SetupCodes.Append(settings.Paths.SetupCodes, [(account.Username, code)], expires, "password reset requested from " + ip);
-                logger.Warning($"[Authenticator] Password reset requested for {account.Username} from {ip}; setup code written to {settings.Paths.SetupCodes}");
+                // the answer stays the same in both cases: it must not tell whether the account exists
+                if (SetupCodes.TryAppend(settings.Paths.SetupCodes, [(account.Username, code)], expires, "password reset requested from " + ip) is { } problem)
+                {
+                    logger.Error($"[Authenticator] Password reset requested for {account.Username} from {ip}, but the file for the setup code cannot be written: {problem}. Create a code yourself: setupcode {account.Username}");
+                }
+                else
+                {
+                    store.ReplaceSetupCode(account.ProfileId, SetupCodes.Hash(code), expires);
+                    logger.Warning($"[Authenticator] Password reset requested for {account.Username} from {ip}; setup code written to {settings.Paths.SetupCodes}");
+                }
             }
         }
         else
@@ -454,6 +467,15 @@ public sealed partial class AuthApi(
         store.DeleteAccount(account.ProfileId);
         store.Audit("profile_removed", account.ProfileId, account.Username, ip.ToString());
         logger.Info($"[Authenticator] Profile removed: {account.Username}");
+        try
+        {
+            await uploads.CloseOrphansAsync();
+        }
+        catch (Exception ex)
+        {
+            // the profile is gone, that is what the player asked for; the regular check of the uploads tries again
+            logger.Warning($"[Authenticator] Open upload of a removed profile not closed yet: {ex.Message}");
+        }
         await Http.WriteJsonAsync(context, StatusCodes.Status200OK, new { ok = true });
     }
 
@@ -614,6 +636,21 @@ public sealed partial class AuthApi(
             return;
         }
         await Http.WriteJsonAsync(context, StatusCodes.Status200OK, UploadPayload(upload));
+    }
+
+    /// <summary>After an upload the launcher names the server mods of the player, so that the owner sees which are missing here.</summary>
+    private async Task UploadModsAsync(HttpContext context, string? token, IPAddress ip, CancellationToken cancellationToken)
+    {
+        if (await PlayerAsync(context, token, ip) is not { } account || !await MayTransferAsync(context, "uploadmods", account.ProfileId))
+        {
+            return;
+        }
+        if (await Http.ReadJsonAsync(context, ModInstaller.MaxListBytes, cancellationToken) is not { } json || !installer.Take(account.ProfileId, json))
+        {
+            await Http.ErrorAsync(context, StatusCodes.Status400BadRequest, "invalid_request");
+            return;
+        }
+        await Http.WriteJsonAsync(context, StatusCodes.Status200OK, new { ok = true });
     }
 
     /// <summary>What the launcher shows; who decided stays on the server.</summary>

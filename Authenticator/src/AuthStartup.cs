@@ -24,10 +24,9 @@ public sealed class AuthStartup(AuthSettings settings, AuthStore store, Sessions
             return Task.CompletedTask;
         }
 
-        var profiles = saves.GetProfiles()
+        store.SyncAccounts(() => saves.GetProfiles()
             .Where(p => !string.IsNullOrEmpty(p.Value.ProfileInfo?.Username))
-            .ToDictionary(p => p.Key.ToString(), p => p.Value.ProfileInfo!.Username!);
-        store.SyncAccounts(profiles);
+            .ToDictionary(p => p.Key.ToString(), p => p.Value.ProfileInfo!.Username!));
         sessions.LoadFromStore();
 
         // Fika headless profiles (MemberCategory UnitTest) never sign in with a password; they use a service token
@@ -38,20 +37,29 @@ public sealed class AuthStartup(AuthSettings settings, AuthStore store, Sessions
 
         var accounts = store.GetAccounts();
         var pending = accounts.Where(a => a.PasswordHash is null && !a.Disabled && !headless.Contains(a.ProfileId)).ToList();
-        var issued = new List<(string Username, string Code)>();
+        var issued = new List<(Account Account, string Code)>();
         var expires = DateTime.UtcNow.AddHours(settings.Options.SetupCodeHours);
         foreach (var account in pending.Where(a => !store.HasValidSetupCode(a.ProfileId)))
         {
-            string code = SetupCodes.Create();
-            store.ReplaceSetupCode(account.ProfileId, SetupCodes.Hash(code), expires);
-            store.Audit("setup_code_issued", account.ProfileId, account.Username, null);
-            issued.Add((account.Username, code));
+            issued.Add((account, SetupCodes.Create()));
         }
 
         if (issued.Count > 0)
         {
-            SetupCodes.Append(settings.Paths.SetupCodes, issued, expires, "profiles without a password");
-            logger.Warning($"[Authenticator] {issued.Count} new setup codes for profiles without a password: {settings.Paths.SetupCodes}");
+            // the file first: a code that nobody can read must not count as issued
+            if (SetupCodes.TryAppend(settings.Paths.SetupCodes, issued.Select(i => (i.Account.Username, i.Code)).ToList(), expires, "profiles without a password") is { } problem)
+            {
+                logger.Error($"[Authenticator] No setup codes for {issued.Count} profiles without a password, the file cannot be written: {problem}. Tried again at the next start; for one player: setupcode <name>");
+            }
+            else
+            {
+                foreach (var (account, code) in issued)
+                {
+                    store.ReplaceSetupCode(account.ProfileId, SetupCodes.Hash(code), expires);
+                    store.Audit("setup_code_issued", account.ProfileId, account.Username, null);
+                }
+                logger.Warning($"[Authenticator] {issued.Count} new setup codes for profiles without a password: {settings.Paths.SetupCodes}");
+            }
         }
         int withPassword = accounts.Count(a => a.PasswordHash is not null);
         string headlessNote = headless.Count > 0 ? $", {headless.Count} headless (service token only)" : string.Empty;
@@ -82,7 +90,21 @@ public static class SetupCodes
         return Sessions.Hash("setup:" + normalised);
     }
 
-    public static void Append(string file, List<(string Username, string Code)> codes, DateTime expiresUtc, string reason)
+    /// <summary>As <see cref="Append"/>; the reason when the file cannot be written.</summary>
+    public static string? TryAppend(string file, List<(string Username, string Code)> codes, DateTime expiresUtc, string reason)
+    {
+        try
+        {
+            Append(file, codes, expiresUtc, reason);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ex.Message;
+        }
+    }
+
+    private static void Append(string file, List<(string Username, string Code)> codes, DateTime expiresUtc, string reason)
     {
         var text = new StringBuilder();
         if (!File.Exists(file))

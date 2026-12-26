@@ -109,6 +109,7 @@ The other server needs Authenticator 1.10.0 or later. If something is not possib
 
 - **Download:** "Put into my SPT" places the profile directly in your local SPT; an existing state is backed up first. If your local server is still running, SPT AUTH stops it for this. It starts again when you choose "Local". Then play on at home with the same SPT version and the same server mods.
 - **Upload:** the launcher finds your profile by itself and shows name, level and date. The server owner approves the upload (unless they switched the approval off), then it replaces the state on the server; nothing is merged.
+- **Mods sent along:** with the upload the launcher (from 1.13.0) also sends names, identifiers and versions of your server mods and which items of your profile their files mention. This shows the server owner which mods are missing there. No files are transferred.
 - **After the upload** the launcher shows at the bottom whether it still waits. Once it is in place, the new level appears by itself within seconds.
 - This only works with the profile that came from this server. A profile created separately at home has another number, even with the same name.
 - If the owner has switched the function off, both menu entries are missing.
@@ -116,7 +117,7 @@ The other server needs Authenticator 1.10.0 or later. If something is not possib
 ### Updates
 
 Settings, "Check now": SPT AUTH looks on GitHub for a new version for your SPT and shows version, size and changes.
-It downloads only after "Update now". If you like, it also looks at startup.
+It downloads only after "Update now". It looks by itself at startup, you can switch that off in the settings.
 
 - Only files signed with the key of SPT AUTH are installed. Versions without a valid signature are only named as a
   warning. The game and SPT AUTH Host must be closed; SPT AUTH stops the server of the launcher by itself.
@@ -127,6 +128,19 @@ It downloads only after "Update now". If you like, it also looks at startup.
   subfolders over the game folder, one after the other from the newest to the wanted one.
 - If an update is cut off, SPT AUTH restores the old version by itself, at the next start at the latest.
 
+### Mod updates (Forge)
+
+"Mods", "Check for updates" compares your installed mods with the Forge (sp-mod.com). SPT AUTH installs nothing, a click
+on the status opens the page of the mod.
+
+- From the first click on, SPT AUTH checks by itself when it opens and then once a day. If there are updates, their number
+  is shown at the top next to "Mods". To switch it off, untick "Check once a day". Without that click it never asks.
+- It checks by itself only with "Local". On the server of somebody else its owner decides about the versions, so the
+  number is not shown there.
+- Server part and plugin of a mod are compared one by one. If the author raised the number in one part only,
+  the other one keeps showing "Update" although the mod is current.
+- "Not checkable" and "Not on the Forge" do not mean that the mod is current.
+
 ### Network access
 
 SPT AUTH collects no data and has no telemetry. It only connects to:
@@ -136,9 +150,12 @@ SPT AUTH collects no data and has no telemetry. It only connects to:
   You see the files beforehand and can cancel.
 - api.ipify.org: only after a click on "Get public IP" in the window for friends. The service sees your
   public IP address, nothing else is sent.
-- GitHub (api.github.com, github.com and its download servers): only after a click on "Check now" in the settings
-  or when you switch on the check at startup (off by default). An update is downloaded only after "Update now".
+- GitHub (api.github.com, github.com and its download servers): the update check at startup (on by default, can be
+  switched off in the settings) and after a click on "Check now". An update is downloaded only after "Update now".
   GitHub then sees your IP address and the name and version of the program.
+- The Forge (sp-mod.com): mod updates, only after the first click on "Check for updates", from then on when SPT AUTH opens
+  and once a day (can be switched off). The Forge then sees ids and versions of your mods, the SPT version, your IP address
+  and the name and version of the program.
 
 Links to The Forge, GitHub and the Fika wiki open your browser, only when you click them.
 
@@ -150,7 +167,7 @@ Links to The Forge, GitHub and the Fika wiki open your browser, only when you cl
 3. Delete the folder user/SptAuthChannel. user/SptAuthBackups holds your profile backups: delete it only if
    you no longer need them.
 4. Delete the folder user/mods/SptAuth.Server, but not if you keep using SPT AUTH Host.
-5. In the game folder delete, if present: SptAuth-sync, README.txt and the files `LICENSE-SPT-AUTH*.txt`.
+5. In the game folder delete, if present: SptAuth-sync, SptAuth-update, README.txt and the files `LICENSE-SPT-AUTH*.txt`.
 
 Profiles are kept. Mods that came with mod sync stay in BepInEx.
 

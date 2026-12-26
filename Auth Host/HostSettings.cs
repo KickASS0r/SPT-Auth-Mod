@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace SptAuth.Host;
 
@@ -37,8 +38,14 @@ public sealed class HostSettings
     /// <summary>Show a desktop message when the server crashes or restarts on its own.</summary>
     public bool Notifications { get; set; } = true;
 
-    /// <summary>Look for newer releases on GitHub when the host opens (off by default: no contact without asking).</summary>
-    public bool CheckUpdates { get; set; }
+    /// <summary>Look for newer releases on GitHub when the host opens and then once a day. Only looks: nothing is downloaded without a click.</summary>
+    public bool CheckUpdates { get; set; } = true;
+
+    /// <summary>False in files written up to 1.12.0, where the search was off unless chosen: <see cref="Load"/> turns it on once.</summary>
+    public bool UpdatesOnByDefault { get; set; }
+
+    /// <summary>Compare the mods with the Forge when the host opens and then once a day. Null until the first check by hand: the Forge sees the list of mods.</summary>
+    public bool? CheckModUpdates { get; set; }
 
     /// <summary>Fika headless clients (SPT 4.1): which game folder runs which headless profile.</summary>
     public List<HeadlessSetting> Headless { get; set; } = [];
@@ -86,34 +93,115 @@ public sealed class HostSettings
 
     public string ServerExePath => Path.GetFullPath(Path.IsPathRooted(ServerExe) ? ServerExe : Path.Combine(BaseDir, ServerExe));
 
+    /// <summary>Copy of a file that could not be read completely, made by the last <see cref="Load"/>; null when all was fine.</summary>
+    [JsonIgnore]
+    public string? Unreadable { get; private set; }
+
+    /// <summary>The file, or its copy, could not be made safe: nothing is saved until the next start, so that it stays as it is.</summary>
+    [JsonIgnore]
+    public bool Locked { get; private set; }
+
+    /// <summary>Names of the values that <see cref="Load"/> could not read. A name goes once the value differs from its default at a save: it was chosen anew then, also when it returns to the default.</summary>
+    private HashSet<string> _lost = [];
+
+    /// <summary>
+    /// Each value on its own: one that was written wrong by hand gets its default and does not cost the others.
+    /// The next save replaces the file, so it is kept as a copy then. A null just means the default.
+    /// </summary>
     public static HostSettings Load()
     {
+        var settings = new HostSettings();
+        bool readable = true;
         try
         {
-            if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<HostSettings>(File.ReadAllText(FilePath)) ?? new HostSettings();
+            if (!File.Exists(FilePath)) return settings;
+            using var file = JsonDocument.Parse(ReadPatiently(), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            foreach (var value in file.RootElement.EnumerateObject())
+            {
+                if (value.Value.ValueKind == JsonValueKind.Null || typeof(HostSettings).GetProperty(value.Name) is not { SetMethod.IsPublic: true } property) continue;
+                try
+                {
+                    if (property.Name == nameof(Headless)) settings.Headless = [.. value.Value.EnumerateArray().Select(ReadHeadless).OfType<HeadlessSetting>()];
+                    else property.SetValue(settings, value.Value.Deserialize(property.PropertyType));
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException) { readable = false; settings._lost.Add(property.Name); }
+            }
         }
-        catch
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { readable = false; settings.LoseAll(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // broken file: start with defaults, it is rewritten on the next save
+            settings.Locked = true;
+            settings.LoseAll();
+            return settings;
         }
-        return new HostSettings();
+        settings.History.RemoveAll(line => line is null);
+        // the "off" of the update search in files up to 1.12.0 was the default, not a choice
+        if (!settings.UpdatesOnByDefault) settings.CheckUpdates = true;
+        if (!readable)
+            try
+            {
+                var copy = FilePath + ".broken";
+                File.Copy(FilePath, copy, true);
+                settings.Unreadable = copy;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { settings.Locked = true; }
+        return settings;
     }
 
-    /// <summary>Takes over the file after a restore; where the backups are kept stays as it is.</summary>
-    public void Reload()
+    private void LoseAll() => _lost = [.. typeof(HostSettings).GetProperties().Select(p => p.Name)];
+
+    /// <summary>A virus scanner may hold the file for a moment.</summary>
+    private static string ReadPatiently()
+    {
+        for (int attempt = 1; ; attempt++)
+            try { return File.ReadAllText(FilePath); }
+            catch (Exception ex) when (attempt < 10 && ex is IOException or UnauthorizedAccessException) { Thread.Sleep(100); }
+    }
+
+    private static HeadlessSetting? ReadHeadless(JsonElement client)
+    {
+        if (client.ValueKind == JsonValueKind.Null) return null;
+        string? Value(string name) => client.TryGetProperty(name, out var value) ? value.GetString() : null;
+        return Value(nameof(HeadlessSetting.ProfileId)) is { } profile && Value(nameof(HeadlessSetting.Folder)) is { } folder
+            ? new() { ProfileId = profile, Folder = folder, AutoStart = !client.TryGetProperty(nameof(HeadlessSetting.AutoStart), out var start) || start.ValueKind != JsonValueKind.False } : null;
+    }
+
+    /// <summary>Takes over the file after a restore; where the backups are kept stays as it is, unless it could not be read before and was not chosen anew since.</summary>
+    /// <param name="all">The file is the one from before a restore that was taken back: what is in memory may come from that restore.</param>
+    public void Reload(bool all = false)
     {
         var fresh = Load();
+        if (fresh.Locked)
+        {
+            Locked = true; // the restored file counts from the next start on
+            return;
+        }
+        FindChosen();
         foreach (var property in typeof(HostSettings).GetProperties())
-            if (property.CanWrite && property.GetMethod is { IsStatic: false } && !property.Name.StartsWith("Backup", StringComparison.Ordinal) && property.Name != nameof(ServerExe))
-                property.SetValue(this, property.GetValue(fresh));
+        {
+            if (!property.CanWrite || property.GetMethod is not { IsStatic: false }) continue;
+            bool stays = !all && (property.Name.StartsWith("Backup", StringComparison.Ordinal) || property.Name == nameof(ServerExe));
+            if (!stays || _lost.Contains(property.Name)) property.SetValue(this, property.GetValue(fresh));
+            else fresh._lost.Remove(property.Name); // this one was not taken from the file
+        }
+        _lost = fresh._lost;
         Save();
+    }
+
+    private void FindChosen()
+    {
+        if (_lost.Count == 0) return;
+        var defaults = new HostSettings();
+        _lost.RemoveWhere(name => typeof(HostSettings).GetProperty(name) is { } property && !Equals(property.GetValue(this), property.GetValue(defaults)));
     }
 
     public void Save()
     {
+        FindChosen();
+        if (Locked) return;
         try
         {
+            UpdatesOnByDefault = true; // from here on the file holds the user's own choice
             if (History.Count > 100) History.RemoveRange(0, History.Count - 100);
             var temporary = FilePath + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(this, Json));

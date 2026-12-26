@@ -139,12 +139,12 @@ public sealed class AccountConsoleCommandProvider(AdminService admin, AuthStore 
         {
             return Fail("disabled", "The Authenticator is switched off (config.json: Enabled), service tokens are not used.");
         }
-        string name = words.Count > 2 ? string.Join(' ', words.Skip(2)) : DefaultTokenName;
+        string name = words.Count > 2 ? AdminService.ServiceTokenName(string.Join(' ', words.Skip(2))) : DefaultTokenName;
         string? secret = null;
         string answer = WithAccount(words[0], (id, user) =>
         {
-            var old = sessions.ServiceTokens().Where(t => t.ProfileId == id && t.Label.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
-            var (token, error) = admin.IssueServiceToken(id, name, words[1], Who, Via);
+            var old = sessions.ServiceTokens().Where(t => t.ProfileId == id && AdminService.ServiceTokenName(t.Label).Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+            var (token, error, label, ips) = admin.IssueServiceToken(id, name, words[1], Who, Via);
             if (token is null)
             {
                 return Fail(error ?? "failed", error == "service-bad-ip"
@@ -155,11 +155,9 @@ public sealed class AccountConsoleCommandProvider(AdminService admin, AuthStore 
             {
                 admin.RevokeServiceToken(t.TokenHash, Who, Via);
             }
-            var issued = sessions.ServiceTokens().LastOrDefault(t => t.ProfileId == id);
-            var ips = issued?.AllowedIps ?? [];
             secret = json
-                ? "@secret @json servicetoken " + JsonSerializer.Serialize(new { profile = id, user, label = issued?.Label ?? name, ips, token, replaced = old.Count })
-                : $"@secret Service token \"{issued?.Label ?? name}\" for {user}: {token} (only from {string.Join(", ", ips)}). "
+                ? "@secret @json servicetoken " + JsonSerializer.Serialize(new { profile = id, user, label, ips, token, replaced = old.Count })
+                : $"@secret Service token \"{label}\" for {user}: {token} (only from {string.Join(", ", ips)}). "
                   + "Put it into HeadlessConfig.json as ProfileId." + (old.Count > 0 ? $" {old.Count} older token(s) with this name revoked." : "");
             return secret;
         });

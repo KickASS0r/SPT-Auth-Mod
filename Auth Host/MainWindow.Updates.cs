@@ -6,12 +6,15 @@ namespace SptAuth.Host;
 
 /// <summary>
 /// Updates: compares the installed versions with the releases on GitHub and installs them on request. Looks only after a
-/// click or, when switched on, once when the host opens; downloads and replaces files only after the question was
+/// click or, when switched on, when the host opens and then once a day; downloads and replaces files only after the question was
 /// answered with yes. Download, signature, backup and undo: <see cref="SelfUpdate"/>, shared with the launcher.
 /// </summary>
 public partial class MainWindow
 {
     private bool _checkingUpdates, _updating;
+    private bool _askedUpdates; // the running check answers a click, also one that came after it had begun
+    private DateTime _nextUpdateCheck = DateTime.MaxValue; // UTC; due once the window has opened
+    private string? _announcedUpdate, _foundUpdate;
 
     private void WireUpdates()
     {
@@ -33,15 +36,33 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Every second: a host that stays in the notification area for weeks must hear of new versions too.</summary>
+    private void CheckUpdateSchedule()
+    {
+        if (_settings.CheckUpdates && DateTime.UtcNow >= _nextUpdateCheck) _ = CheckUpdates(manual: false);
+    }
+
+    /// <summary>Null when the server mods of SPT AUTH are at least as new as this host.</summary>
+    private string? OlderMods() =>
+        SelfUpdate.OlderMods(RuntimeFolder, Assembly.GetExecutingAssembly().GetName().Version!) is { Count: > 0 } older
+            ? Text.F("updOlderMods", string.Join(", ", older.Select(m => $"{m.Mod} {m.Version}")), Assembly.GetExecutingAssembly().GetName().Version!.ToString(3)) : null;
+
     private static string UpdateMessage(Exception ex) => ex is not UpdateException update ? Text.F("updFailed", ex.Message)
         : update.Problem == UpdateProblem.Locked ? Text.T("updLocked") : Text.F("upd" + update.Problem, update.Detail);
 
     private async Task CheckUpdates(bool manual)
     {
-        if (_checkingUpdates || _updating) return;
-        _checkingUpdates = true;
-        UpdateButton.IsEnabled = false;
+        if (_updating) return;
         if (manual) Report(Text.T("updChecking"), false);
+        if (_checkingUpdates)
+        {
+            _askedUpdates |= manual;
+            return;
+        }
+        _checkingUpdates = true;
+        _askedUpdates = manual;
+        _nextUpdateCheck = DateTime.UtcNow.AddDays(1);
+        UpdateButton.IsEnabled = false;
         try
         {
             var place = SelfUpdate.Find(HostSettings.BaseDir);
@@ -50,17 +71,35 @@ public partial class MainWindow
             var releases = await SelfUpdate.ReleasesAsync();
             var (offers, unsigned) = await SelfUpdate.CheckAsync(place, releases);
             var lines = new List<string>();
+            var older = OlderMods();
+            if (older != null) lines.Add(older);
             foreach (var part in place.Parts)
-                lines.Add(offers.FirstOrDefault(o => o.Part == part) is { } offer ? Describe(offer, place) : Text.F("updCurrent", part.Name, part.Version));
+            {
+                // two for the host when the newest version needs a newer SPT and the own version repairs older server mods
+                var own = offers.Where(o => o.Part == part).ToList();
+                if (own.Count == 0) lines.Add(Text.F("updCurrent", part.Name, part.Version));
+                lines.AddRange(own.Select(o => Describe(o, place)));
+            }
             if (GiftCodeLock() is { } gift && releases.Where(r => r.Prefix == "gift-code-lock-v").Select(r => r.Release).MaxBy(r => r.Version) is { } newest)
                 lines.Add(newest.Version > gift ? Text.F("updNewer", "Gift Code Lock", gift, newest.Version) : Text.F("updCurrent", "Gift Code Lock", gift));
             // no link and no way to install: a release that does not come from the owner of the key looks like this
             if (unsigned.Count > 0) lines.Add(Text.F("updUnsigned", string.Join(", ", unsigned)));
-            Report(string.Join("\n", lines), manual || offers.Count > 0 || unsigned.Count > 0);
+            var result = string.Join("\n", lines);
+            manual = _askedUpdates;
+            // the daily check says the same thing only once
+            bool known = !manual && result == _announcedUpdate;
+            _announcedUpdate = result;
+            Report(result, manual || !known && (offers.Count > 0 || unsigned.Count > 0 || older != null));
             var ready = offers.Where(o => !o.NeedsNewerSpt(place)).ToList();
+            // what can be installed; is there nothing, the version that needs a newer SPT, and which
+            _foundUpdate = offers.Count == 0 ? null : string.Join(", ", ready.Count > 0 ? ready.Select(o => $"{o.Part.Name} {o.Release.Version}")
+                : offers.Select(o => $"{o.Part.Name} {o.Release.Version} (SPT {o.Signed.MinSpt}+)"));
+            UpdateTray(_trayStatus);
+            if (known) return;
             if (ready.Count == 0)
             {
-                if (offers.Count > 0 && !manual) Notify(Text.T("updTitle"), string.Join("\n", lines), problem: false);
+                if (offers.Count > 0 && !manual) Notify(Text.T("updTitle"), result, problem: false);
+                if (manual) ShowCovered(result);
                 return;
             }
             // found on its own: a message is enough, the server may be starting right now
@@ -70,16 +109,15 @@ public partial class MainWindow
                 if (!DialogOpen || SettingsPanel.IsVisible) await OfferUpdate(place, ready);
             }
             else
-                Notify(Text.T("updTitle"), string.Join("\n", ready.Select(o => $"{o.Part.Name} {o.Release.Version}")), problem: false, open: () =>
-                {
-                    ShowFromTray();
-                    // looks again: the message may be hours old
-                    if (!DialogOpen) _ = CheckUpdates(manual: true);
-                });
+                Notify(Text.T("updTitle"), string.Join("\n", ready.Select(o => $"{o.Part.Name} {o.Release.Version}")), problem: false, open: OpenFoundUpdate);
         }
         catch (Exception ex)
         {
+            // started with Windows the network may not be there yet
+            _nextUpdateCheck = DateTime.UtcNow.AddHours(1);
+            manual = _askedUpdates;
             Report(UpdateMessage(ex), manual);
+            if (manual) ShowCovered(UpdateMessage(ex));
         }
         finally
         {
@@ -88,8 +126,25 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Players, mods and the like cover the console: what was asked for from the icon needs a window of its own there.</summary>
+    private void ShowCovered(string text)
+    {
+        if (ModalBackdrop.IsVisible && !SettingsPanel.IsVisible && !DialogOpen) _ = Confirm(Text.T("updTitle"), text, "OK", Text.T("cancel"));
+    }
+
+    /// <summary>From the message or the menu of the icon. Looks again: what was found may be days old.</summary>
+    private void OpenFoundUpdate()
+    {
+        ShowFromTray();
+        if (DialogOpen) return;
+        // open settings cover the console: the result must be on the page that is in front
+        ShowSettingsPage(UpdatesTab);
+        _ = CheckUpdates(manual: true);
+    }
+
     private static string Describe(SelfUpdate.Offer offer, SelfUpdate.Place place) =>
         offer.NeedsNewerSpt(place) ? Text.F("updNeedsSpt", offer.Part.Name, offer.Release.Version, offer.Signed.MinSpt, place.Spt)
+        : offer.Release.Version == offer.Part.Version ? Text.F("updRepair", offer.Part.Name, offer.Release.Version, (offer.Signed.Size / 1048576.0).ToString("0.0"))
         : Text.F("updReady", offer.Part.Name, offer.Part.Version, offer.Release.Version, (offer.Signed.Size / 1048576.0).ToString("0.0"));
 
     private Version? GiftCodeLock()
@@ -122,6 +177,7 @@ public partial class MainWindow
             await Confirm(Text.T("updTitle"), blocker, "OK", Text.T("cancel"));
             return;
         }
+        ShowSettingsPage(UpdatesTab); // the progress is shown there
         _updating = _busy = true;
         UpdateButton.IsEnabled = StartButton.IsEnabled = false;
         bool done = false;
@@ -167,6 +223,8 @@ public partial class MainWindow
     private string? UpdateBlocker(SelfUpdate.Place place) =>
         _server.Running || _state == State.Foreign ? Text.T("updStopServer")
         : _busy || BackupBusy ? Text.T("updBusy")
+        // taking the restore back later would also take back the new server mods
+        : Backup.Unfinished(RuntimeFolder) ? Text.T("bakUnfinished")
         : SelfUpdate.Blockers(place) is { Count: > 0 } running ? Text.F("updRunning", string.Join(", ", running)) : null;
 
     private void Report(string text, bool show)

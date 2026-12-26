@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
@@ -146,6 +147,17 @@ public static partial class Diagnosis
     /// <summary>The last frame of an exception that ended the start. The server then waits for a key nobody can press.</summary>
     public static bool IsStartFailure(string line) => line.StartsWith("   at SPTarkov.Server.Program.Main(", StringComparison.Ordinal);
 
+    private const string StartMark = "[SPT AUTH] Log started ", StartFormat = "yyyy-MM-dd HH:mm:ss zzz";
+
+    /// <summary>First line of a new server log. The date of the file is no help: it changes with every line.</summary>
+    public static string StartLine(DateTimeOffset time) => StartMark + time.ToString(StartFormat, CultureInfo.InvariantCulture);
+
+    /// <summary>When the server of this log was started; logs of older versions only have the date of the file.</summary>
+    private static DateTime StartTime(List<string> lines, string logPath) =>
+        lines.Count > 0 && lines[0].StartsWith(StartMark, StringComparison.Ordinal)
+        && DateTimeOffset.TryParseExact(lines[0][StartMark.Length..], StartFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+            ? time.LocalDateTime : File.GetLastWriteTime(logPath);
+
     /// <summary>Reads the log of the last server start.</summary>
     public static HealthReport Server(string runtime, string title, string logPath)
     {
@@ -280,7 +292,7 @@ public static partial class Diagnosis
             foreach (var mod in installed.Where(m => !failedFolders.Contains(m.Name)))
                 mods.Add(new(mod.Name, mod.Version, Health.Unknown, Text.T("dgSwitchedOff")));
         var notice = off ? Text.T(Protection.Installed(runtime) ? "dgAllOffOpen" : "dgAllOff") : crashed ? Text.T("dgStartAborted") : null;
-        return new(title, File.GetLastWriteTime(logPath), notice, Sort(mods));
+        return new(title, StartTime(lines, logPath), notice, Sort(mods));
     }
 
     private static (string Key, Match? Match) Match(List<(string Key, Regex Pattern)> templates, string text)

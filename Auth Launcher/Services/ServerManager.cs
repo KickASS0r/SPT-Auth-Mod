@@ -1,8 +1,19 @@
 using System.Diagnostics;
 using System.Text;
+using SptAuth.Shared;
 using System.Text.RegularExpressions;
 
 namespace SptAuth.Services;
+
+/// <summary>
+/// The running server did not react at all: its mods are switched off (a broken one switches off all) or missing. Nothing
+/// can save or stop it cleanly then. A save that failed is a different error and never leads to a forced end.
+/// </summary>
+public sealed class ServerSilentException(string message, Exception? inner = null) : IOException(message, inner)
+{
+    /// <summary>The server has confirmed the save, only its end does not come: ending it by force loses nothing.</summary>
+    public bool Saved { get; init; }
+}
 
 /// <summary>Поднимает SPT.Server.exe в фоне и ждёт, пока он ответит на ping.</summary>
 public sealed partial class ServerManager
@@ -46,7 +57,7 @@ public sealed partial class ServerManager
         }
 
         if(api.PendingFingerprint!=null) throw new IOException(Loc.Message("Certificate verification failed."));
-        if(_process is { HasExited:true })Release();
+        CleanUp();
         ServerPorts.VerifyConfiguration(serverExe,api.Address);
         var alreadyBooting = IsRunning(serverExe);
 
@@ -102,11 +113,42 @@ public sealed partial class ServerManager
         }
     }
 
+    /// <summary>
+    /// SPT AUTH Host (Backup.cs) was interrupted while it put a backup back: some folders are old, some new. What is played
+    /// on them would be thrown away as soon as the host takes the restore back.
+    /// </summary>
+    internal static bool RestoreUnfinished(string runtime)
+    {
+        string game = Path.GetDirectoryName(runtime.TrimEnd('\\', '/')) ?? runtime;
+        string[] places = [runtime, Path.Combine(runtime, "user"), Path.Combine(runtime, "SPT_Data"), Path.Combine(runtime, "user", "mods", "Authenticator"), Path.Combine(game, "BepInEx")];
+        return places.Any(p => Directory.Exists(p) && Directory.EnumerateFileSystemEntries(p, "*.sptauth-new").Any());
+    }
+
+    /// <summary>
+    /// SPT AUTH Host was ended while it tried out new server mods. The launcher does not watch over them, so they are taken
+    /// out like at the next start of the host. Mods that only wait for a restart are left to the host.
+    /// </summary>
+    internal static void TakeOutUntested(string runtime)
+    {
+        try
+        {
+            if (ModInstall.Read(runtime) is { State: ModInstall.Trial } trial) ModInstall.Undo(runtime, trial, "interrupted");
+        }
+        catch (ModInstall.DamagedException) { } // says nothing about mods; the host only warns as well
+        catch (IOException ex)
+        {
+            throw new IOException(Loc.Message("New server mods were not tried out completely and cannot be taken out again, the server does not start. Close programs that use the game folder and try again.") + "\n\n" + ex.Message, ex);
+        }
+    }
+
     private void Start(string serverExe, IProgress<string> progress)
     {
         Release();
         if (SelfUpdate.Unfinished(Path.GetDirectoryName(serverExe)!))
-            throw new IOException(Loc.Message("An SPT AUTH update is not finished, the server does not start. Close SPT AUTH and open it again. The previous files are in SptAuth-update\\backup. If that does not help: close SPT AUTH, copy the contents of its newest subfolder over the game folder and only then delete SptAuth-update\\journal.json."));
+            throw new IOException(Loc.Message("An SPT AUTH update is not finished, the server does not start. Close SPT AUTH and open it again. The previous files are in SptAuth-update\\backup. If that does not help: close SPT AUTH, copy the contents of its newest subfolder over the game folder and only then delete SptAuth-update\\journal.json.").Replace('\\', Path.DirectorySeparatorChar));
+        if (RestoreUnfinished(Path.GetDirectoryName(serverExe)!))
+            throw new IOException(Loc.Message("A restore was cut off, the server does not start. Open SPT AUTH Host, it puts the folders back."));
+        TakeOutUntested(Path.GetDirectoryName(serverExe)!);
         LinuxGame.MakeExecutable(serverExe);
         lock (_tail) _tail.Clear();
         _log = new StreamWriter(Settings.ServerLogPath, append: false, Encoding.UTF8) { AutoFlush = true };
@@ -163,7 +205,8 @@ public sealed partial class ServerManager
             if (HasSaveChannel)
             {
                 // SPT AUTH server mod: save and graceful shutdown in one step
-                await StopThroughChannel(p,30000);
+                // longer than the 30 seconds the web server itself waits for open requests
+                await StopThroughChannel(p,45000);
                 WriteLog("[launcher] server stopped gracefully (SPT AUTH server mod)");
             }
             else
@@ -171,11 +214,31 @@ public sealed partial class ServerManager
                 await ConfirmServerSave();
                 if (ModManager.GameRunning(gamePath)) throw new InvalidOperationException(Loc.T("exitGameRunning"));
                 if(!await Task.Run(()=>TrySoftStop(p,10000)) && !p.HasExited)
-                    throw new IOException(Loc.Message("Server did not stop within 10 seconds. Forced shutdown was cancelled to protect saved data."));
+                    throw new ServerSilentException(Loc.Message("Server did not stop within 10 seconds. Forced shutdown was cancelled to protect saved data."));
                 WriteLog("[launcher] server stopped gracefully (Ctrl+C)");
             }
         }
         Release();
+    }
+
+    /// <summary>Ends the server without saving. Only after the user confirmed it, see <see cref="ServerSilentException"/>.</summary>
+    public async Task KillAsync(string gamePath)
+    {
+        if (ModManager.GameRunning(gamePath)) throw new InvalidOperationException(Loc.T("exitGameRunning"));
+        if (_process is { HasExited: false } p)
+        {
+            WriteLog("[launcher] server does not answer, forced end confirmed by the user");
+            try { p.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) { } // ended by itself
+            if (!await Task.Run(() => p.WaitForExit(10000))) throw new IOException(Loc.T("saveNotConfirmed"));
+        }
+        Release();
+    }
+
+    /// <summary>Puts away what is left of a server that has ended by itself, for example its last answer in user/SptAuthChannel.</summary>
+    public void CleanUp()
+    {
+        if(_process is { HasExited:true })Release();
     }
 
     private void Release()

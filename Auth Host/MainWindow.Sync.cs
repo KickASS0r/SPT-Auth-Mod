@@ -29,6 +29,7 @@ public partial class MainWindow
         public long Bytes, SentBytes;
         public double Rate, Seconds;
         public DateTime? Ended;
+        public DateTime Reported;
         public required TextBlock Head, Current, Stats;
         public required ProgressBar Bar;
         public required Border Card;
@@ -86,7 +87,8 @@ public partial class MainWindow
         view.Files = (int)Math.Min(int.MaxValue, Num("files")); view.Bytes = (long)Num("bytes");
         view.SentFiles = (int)Math.Min(int.MaxValue, Num("sentFiles")); view.SentBytes = (long)Num("sentBytes");
         view.Rate = Num("rate"); view.Seconds = Num("seconds");
-        view.Ended = state is "done" or "cancel" or "failed" ? DateTime.Now : null;
+        view.Reported = DateTime.Now;
+        view.Ended = state is "done" or "cancel" or "failed" ? view.Reported : null;
         if (state == "start") SyncOverlay.IsVisible = true; // a new sync always shows the card, even after it was closed
         RenderSyncView(view);
         _syncTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => SweepSyncViews());
@@ -125,8 +127,9 @@ public partial class MainWindow
 
     private void SweepSyncViews()
     {
+        // the server ends a sync it hears nothing of after a minute; a card without any news for longer lost that message
         foreach (var (id, view) in _syncViews.ToList())
-            if (view.Ended is { } ended && DateTime.Now - ended > TimeSpan.FromSeconds(8))
+            if (DateTime.Now - view.Reported > (view.Ended is null ? TimeSpan.FromMinutes(3) : TimeSpan.FromSeconds(8)))
             {
                 _syncViews.Remove(id);
                 SyncOverlayList.Children.Remove(view.Card);
@@ -136,6 +139,15 @@ public partial class MainWindow
             SyncOverlay.IsVisible = false;
             _syncTimer?.Stop();
         }
+    }
+
+    /// <summary>The server ended: nothing reports the end of its transfers any more.</summary>
+    private void ClearSyncViews()
+    {
+        _syncViews.Clear();
+        SyncOverlayList.Children.Clear();
+        SyncOverlay.IsVisible = false;
+        _syncTimer?.Stop();
     }
 
     // ---------- rules (sync.json) ----------
@@ -152,6 +164,7 @@ public partial class MainWindow
     private SyncConfig _syncConfig = SyncConfig.Default();
     private List<SyncEntry> _syncEntries = [];
     private int _syncLoad;
+    private bool _syncBroken, _syncLocked;
 
     private void ShowSync()
     {
@@ -164,10 +177,15 @@ public partial class MainWindow
     {
         int generation = ++_syncLoad;
         SyncStatus.Text = "";
+        SyncStatus.Tag = null;
+        _syncBroken = _syncLocked = false;
         try { _syncConfig = File.Exists(SyncConfigFile) ? SyncConfig.Load(SyncConfigFile) : SyncConfig.Default(); }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
-            SyncStatus.Text = ex.Message;
+            // damaged: "Save" writes a new one and keeps the old. In use or not readable: the rules in it may be fine
+            _syncBroken = ex is JsonException;
+            _syncLocked = !_syncBroken;
+            SyncStatus.Text = Text.F(_syncBroken ? "syncBroken" : "syncLocked", ex.Message);
             _syncConfig = SyncConfig.Default();
         }
         var config = _syncConfig;
@@ -182,7 +200,7 @@ public partial class MainWindow
         SyncWarningText.Text = rejected.Count > 0 ? Text.F("syncRejected", ShortList(rejected), string.Join(", ", SyncRules.AllowedRoots)) : "";
         bool modThere = Directory.Exists(Path.Combine(ServerModsFolder, "SptAuth.Server"));
         bool gameThere = Directory.Exists(Path.Combine(GameRoot, "BepInEx"));
-        SyncSaveButton.IsEnabled = modThere;
+        SyncSaveButton.IsEnabled = modThere && !_syncLocked;
         if (!modThere) SyncStatus.Text = Text.T("syncNoMod");
         else if (!gameThere) SyncStatus.Text = Text.T("syncNoGame");
 
@@ -295,8 +313,8 @@ public partial class MainWindow
         foreach (var (kind, pick) in new (string, Func<SyncEntry, CheckBox>)[] { ("player", e => e.Player), ("headless", e => e.Headless) })
         {
             var profile = config.Profile(kind);
-            // keep the patterns that are not one of the listed entries, then add every unticked entry
-            var keep = profile.Exclude.Where(p => !_syncEntries.Any(e => Same(p, e.Path))).ToList();
+            // keep the patterns that are not one of the entries with boxes (an ignored one has none), then add every unticked entry
+            var keep = profile.Exclude.Where(p => !_syncEntries.Any(e => !e.Ignored && Same(p, e.Path))).ToList();
             keep.AddRange(_syncEntries.Where(e => !e.Ignored && pick(e).IsEnabled && pick(e).IsChecked != true).Select(e => e.Path));
             profile.Exclude = keep;
             config.Profiles[kind] = profile;
@@ -304,6 +322,8 @@ public partial class MainWindow
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SyncConfigFile)!);
+            if (_syncBroken && File.Exists(SyncConfigFile)) File.Copy(SyncConfigFile, SyncConfigFile + ".broken", overwrite: true);
+            _syncBroken = false;
             config.Save(SyncConfigFile);
             SyncStatus.Tag = null;
             SyncStatus.Text = Text.T("syncSaved");
@@ -344,8 +364,9 @@ public partial class MainWindow
             var config = SyncConfig.Load(SyncConfigFile);
             if (!config.Enabled || !Directory.Exists(Path.Combine(root, "BepInEx"))) return;
             HeadlessLine(setting, Text.T("hlSyncing"));
-            var (fetched, bytes, removed) = await Task.Run(() => LocalSync(root, setting.Folder, config));
+            var (fetched, bytes, removed, skipped) = await Task.Run(() => LocalSync(root, setting.Folder, config));
             if (fetched + removed > 0) HeadlessLine(setting, Text.F("hlSynced", fetched, SyncRules.FormatBytes(bytes), removed));
+            if (skipped.Count > 0) HeadlessLine(setting, Text.F("hlSyncSkipped", ShortList(skipped)), LineKind.Warning);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
@@ -354,7 +375,7 @@ public partial class MainWindow
     }
 
     /// <summary>Same rules as for players, profile "headless"; files come from the game folder as hard links (copies across drives).</summary>
-    private static (int Fetched, long Bytes, int Removed) LocalSync(string root, string folder, SyncConfig config)
+    private static (int Fetched, long Bytes, int Removed, List<string> Skipped) LocalSync(string root, string folder, SyncConfig config)
     {
         var manifest = SyncRules.BuildManifest(root, config, "headless", SyncHashes);
         var plan = SyncRules.Plan(manifest, folder, SyncHashes);
@@ -388,7 +409,7 @@ public partial class MainWindow
                 File.Move(full, target, overwrite: true);
             }
         }
-        return (plan.Download.Count, plan.DownloadBytes, plan.Remove.Count);
+        return (plan.Download.Count, plan.DownloadBytes, plan.Remove.Count, manifest.Skipped);
     }
 
     /// <summary>Free text of a file, made safe to show: one line, no control characters, not longer than the window.</summary>

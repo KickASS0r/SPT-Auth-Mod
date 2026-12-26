@@ -100,7 +100,7 @@ public partial class MainWindow
             if(found==null){Error(problem!);return;}
             target=found;
         }
-        catch(Exception ex) when(ex is HttpRequestException or OperationCanceledException or IOException or System.Text.Json.JsonException){Error(ex.Message);}
+        catch(Exception ex){Error(ex.Message);} // called from a click: anything not caught here would end the launcher
         finally
         {
             if(target==null)api?.Dispose();
@@ -244,6 +244,7 @@ public partial class MainWindow
                     +"\n\n"+(target.State.Approval
                         ?R("Владелец сервера должен одобрить загрузку.","The server owner has to approve the upload.")
                         :R("Профиль заменяется сам, как только игра на этом сервере будет закрыта.","The profile is replaced by itself once your game on this server is closed."))
+                    +"\n\n"+ModsNote
                     +(target.State.UploadState!=null?"\n\n"+R("Последняя загрузка","Last upload")+": "+UploadStateText(target.State):"")
                 :R("Профиль на твоём ПК будет заменён. Прогресс не объединяется. Текущая версия сохранится в резервной копии.","The profile on your PC gets replaced. Progress is not merged. The current state is backed up first.");
             // sending needs no stop where the own server hands out its current state itself
@@ -292,6 +293,7 @@ public partial class MainWindow
                 {
                     var bytes=data??await File.ReadAllBytesAsync(own);
                     var reply=bytes.Length>target.State.MaxBytes?new AuthReply{Error="file_too_large"}:await target.Api.UploadProfileAsync(bytes);
+                    if(reply.Ok)await NameMods(target.Api,bytes);
                     message=reply.Ok?target.Name+":  "+UploadStateText(reply)+"\n\n"+R("Пока не играй дальше дома: новый прогресс надо переносить ещё раз.","Whatever you play at home from now on has to be sent again."):TransferMessage(reply);
                 }
                 else

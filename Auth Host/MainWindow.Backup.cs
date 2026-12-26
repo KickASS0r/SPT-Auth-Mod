@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using SptAuth.Services;
 
 namespace SptAuth.Host;
 
@@ -280,31 +281,35 @@ public partial class MainWindow
         var parts = boxes.Where(b => b.Value.IsChecked == true).Aggregate(BackupParts.None, (all, b) => all | b.Key);
         if (parts == 0) { BackupStatus.Text = Text.T("bakNothingChosen"); return; }
 
-        if (_server.Running && !await StopServer()) return;
-        CheckSetup();
-        if (_state == State.Foreign) { BackupStatus.Text = Text.T("foreignHint"); return; }
-        if ((parts & (BackupParts.ClientMods | BackupParts.Settings)) != 0 && Headless.GameProcesses(Backup.RootOf(runtime)).Count > 0)
-        {
-            BackupStatus.Text = Text.T("bakGameRuns");
-            return;
-        }
+        // the question was open for a while: the daily backup may have started
+        if (BackupBusy || _busy || _updating) { BackupStatus.Text = Text.T("updBusy"); return; }
 
-        _restoring = _busy = true;
+        // from here on no other backup starts, also not while the server stops
+        _restoring = true;
         UpdateBackupButtons();
         try
         {
+            if (_server.Running && !await StopServer()) return;
+            CheckSetup();
+            if (_state == State.Foreign) { BackupStatus.Text = Text.T("foreignHint"); return; }
+            if ((parts & (BackupParts.ClientMods | BackupParts.Settings)) != 0 && Headless.GameProcesses(Backup.RootOf(runtime)).Count > 0)
+            {
+                BackupStatus.Text = Text.T("bakGameRuns");
+                return;
+            }
+            _busy = true;
+            // first what an earlier restore left behind, so that the safety copy holds the real state
+            if (await Task.Run(() => Backup.Recover(runtime))) Recovered();
             // the way back from the way back: exactly what is replaced now
             var safety = await RunBackup(Backup.BeforeRestore, parts);
             if (safety == null) return;
             if (safety.Manifest.Skipped.Count > 0) throw new IOException(Text.F("bakSafetyIncomplete", safety.Manifest.Skipped[0]));
             var progress = BackupMeter(Text.T("bakRestoring"));
-            await Task.Run(() => Backup.Restore(backup, runtime, parts, progress));
+            var program = typeof(MainWindow).Assembly.GetName().Version!;
+            var kept = await Task.Run(() => Backup.Restore(backup, runtime, parts, program, progress));
             if (parts.HasFlag(BackupParts.Settings))
             {
-                _settings.Reload();
-                Text.Apply(_settings.EffectiveLanguage);
-                AppTheme.Apply(_settings.EffectiveTheme);
-                Localize();
+                ReloadSettings();
             }
             // an older config.json may leave the registration open again: ask again
             _settings.InvitationHintShown = false;
@@ -312,6 +317,16 @@ public partial class MainWindow
             var done = Text.F("bakRestored", m.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss"), Path.GetFileName(safety.File));
             HostLine(done, LineKind.Host);
             BackupStatus.Text = done;
+            if (kept.Count > 0)
+            {
+                HostLine(Text.F("bakKeptMods", string.Join(", ", kept)), LineKind.Host);
+                BackupStatus.Text += " " + Text.F("bakKeptMods", string.Join(", ", kept));
+            }
+            if (parts.HasFlag(BackupParts.Mods) && OlderMods() is { } old)
+            {
+                BackupStatus.Text += "\n" + old;
+                HostLine(old, LineKind.Warning);
+            }
         }
         catch (Exception ex)
         {
@@ -326,12 +341,30 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>The settings of the host can be part of it: those in memory may come from the restore that was taken back.</summary>
+    private void Recovered()
+    {
+        ReloadSettings(all: true);
+        CheckSetup();
+        HostLine(Text.T("bakRecovered"), LineKind.Warning);
+    }
+
+    private void ReloadSettings(bool all = false)
+    {
+        _settings.Reload(all);
+        MoveLink();
+        ReportSettings();
+        Text.Apply(_settings.EffectiveLanguage);
+        AppTheme.Apply(_settings.EffectiveTheme);
+        Localize();
+    }
+
     /// <summary>A restore that was cut off is finished or undone before anything starts.</summary>
     private void RecoverRestore()
     {
         try
         {
-            if (_state != State.Foreign && Backup.Recover(RuntimeFolder)) HostLine(Text.T("bakRecovered"), LineKind.Warning);
+            if (_state != State.Foreign && Backup.Recover(RuntimeFolder)) Recovered();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

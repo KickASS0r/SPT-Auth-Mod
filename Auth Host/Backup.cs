@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace SptAuth.Host;
@@ -42,6 +44,8 @@ public static partial class Backup
     public const string ManifestName = "sptauth-backup.json";
     public const string Manual = "manual", Auto = "auto", BeforeRestore = "before-restore";
     private const string New = ".sptauth-new", Old = ".sptauth-old", Trash = ".sptauth-trash";
+    /// <summary>Beside a part that did not exist before the restore: taking it back means removing it again.</summary>
+    private const string Absent = ".sptauth-absent";
     private const int MaxStable = 256 * 1024 * 1024;
 
     // paths relative to the SPT folder (the parent of SPT_Runtime)
@@ -143,8 +147,11 @@ public static partial class Backup
     {
         var root = RootOf(runtime);
         targetFolder = Path.GetFullPath(targetFolder);
+        // half of a restore is no state worth keeping: the real one may lie beside it and would be missing in the archive
+        if (Unfinished(runtime)) throw new IOException(Text.T("bakUnfinished"));
         var (sources, folders) = Collect(runtime, parts, targetFolder);
-        if (sources.Count == 0) throw new IOException(Text.F("bakNothing", root));
+        // before a restore even nothing is a state: a server that lost its profiles must be able to get them back
+        if (sources.Count == 0 && kind != BeforeRestore) throw new IOException(Text.F("bakNothing", root));
         Directory.CreateDirectory(targetFolder);
         long total = sources.Sum(f => f.Size);
         CheckSpace(targetFolder, total);
@@ -212,7 +219,9 @@ public static partial class Backup
     private static void CheckSpace(string folder, long needed)
     {
         long free;
-        try { free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(folder))!).AvailableFreeSpace; }
+        // on Linux the root "/" is often another file system than the folder
+        var full = Path.GetFullPath(folder);
+        try { free = new DriveInfo(OperatingSystem.IsWindows() ? Path.GetPathRoot(full)! : full).AvailableFreeSpace; }
         catch (ArgumentException) { return; } // network share: no drive letter to ask
         if (free < needed + 50 * 1024 * 1024) throw new IOException(Text.F("bakNoSpace", FormatSize(needed), FormatSize(free)));
     }
@@ -353,19 +362,24 @@ public static partial class Backup
     /// Puts the chosen parts back. Everything is unpacked and checked next to the live folders first, then the folders are
     /// swapped by renaming; when one cannot be swapped, all go back to where they were.
     /// The caller stops the server and makes a safety backup before.
+    /// The program files of <see cref="OwnMods"/> are no part of the state of that day: an older backup would bring back
+    /// holes that are closed since. They stay, see <see cref="KeepOwnMods"/>; the result names those that would have changed.
     /// </summary>
-    public static void Restore(BackupInfo backup, string runtime, BackupParts parts, IProgress<(long Done, long Total)>? progress)
+    public static List<string> Restore(BackupInfo backup, string runtime, BackupParts parts, Version program, IProgress<(long Done, long Total)>? progress)
     {
         Recover(runtime);
+        // the swap needs these names; an old state that cannot be put away must never be taken for the current one
+        if (Roots.Select(r => OnDisk(runtime, r.Path) + Old).FirstOrDefault(Exists) is { } stuck) throw new IOException(stuck);
         var manifest = backup.Manifest;
         if (parts.HasFlag(BackupParts.Mods)) parts &= ~BackupParts.Accounts; // already part of the mods
-        var roots = Roots.Where(r => parts.HasFlag(r.Part) && (manifest.Folders.Contains(r.Path)
+        var roots = Roots.Where(r => parts.HasFlag(r.Part) && !(r.Path.StartsWith("BepInEx/", StringComparison.Ordinal) && WithoutGame(runtime)) && (manifest.Folders.Contains(r.Path)
             || manifest.Files.Any(f => f.Path == r.Path || f.Path.StartsWith(r.Path + "/", StringComparison.Ordinal)))).Select(r => r.Path).ToList();
         if (roots.Count == 0) throw new IOException(Text.T("bakNothingChosen"));
         string? RootFor(string path) => roots.FirstOrDefault(r => path == r || path.StartsWith(r + "/", StringComparison.Ordinal));
         var files = manifest.Files.Where(f => RootFor(f.Path) != null).ToList();
         long total = files.Sum(f => f.Size), done = 0;
         CheckSpace(runtime, total);
+        List<string> kept = [];
 
         var swaps = roots.Select(r => OnDisk(runtime, r)).ToList();
         // a linked folder is not in the backup, the swap would lose the link
@@ -406,9 +420,14 @@ public static partial class Backup
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Copy(now, target);
             }
+            // before the swap: at no moment the old program files are the live ones, also not after a power loss
+            if (roots.Contains(ModsRoot)) kept = KeepOwnMods(OnDisk(runtime, ModsRoot), OnDisk(runtime, ModsRoot) + New, program);
+            foreach (var file in roots.Where(r => SearchSettings.Contains(r))) KeepSearchChoice(OnDisk(runtime, file), OnDisk(runtime, file) + New);
+            if (roots.Contains(HostSettingsFile)) AskAboutRegistration(OnDisk(runtime, HostSettingsFile) + New);
             foreach (var live in swaps)
             {
                 if (Exists(live)) Move(live, live + Old);
+                else File.WriteAllText(live + Absent, "");
                 Move(live + New, live);
             }
         }
@@ -417,27 +436,143 @@ public static partial class Backup
             Rollback(swaps);
             throw;
         }
-        Commit(swaps);
+        try { Commit(swaps); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // restored; the old state is put away by the next Recover
+        return kept;
     }
+
+    /// <summary>A Linux server without the folder BepInEx: the service may not create it there, and nothing would read it.</summary>
+    public static bool WithoutGame(string runtime) => !OperatingSystem.IsWindows() && !Directory.Exists(Path.Combine(RootOf(runtime), "BepInEx"));
+
+    /// <summary>The backup holds settings or mods of the game that <see cref="Restore"/> leaves out here.</summary>
+    public static bool LeavesOutGame(BackupInfo backup, string runtime, BackupParts parts) => WithoutGame(runtime)
+        && Roots.Any(r => parts.HasFlag(r.Part) && r.Path.StartsWith("BepInEx/", StringComparison.Ordinal) && backup.Manifest.Folders.Contains(r.Path));
+
+    private const string HostSettingsFile = "SPT_Runtime/SptAuthHost.json";
+    private static readonly string[] SearchSettings = ["SPT_Runtime/SptAuth.json", HostSettingsFile];
+
+    /// <summary>
+    /// A search on the internet that was switched off since the backup stays off: the daily comparison of the mods with the
+    /// Forge, and the search for updates when the backup is from 1.12.0 or older and says nothing about it.
+    /// </summary>
+    private static void KeepSearchChoice(string live, string restored)
+    {
+        const string mods = "CheckModUpdates", updates = "CheckUpdates", chosen = "UpdatesOnByDefault";
+        try
+        {
+            if (!File.Exists(live) || !File.Exists(restored)) return;
+            if (ReadSettings(live) is not { } now || ReadSettings(restored) is not { } then) return;
+            bool changed = false;
+            if (Is(now, mods, false) && !Is(then, mods, false)) (then[mods], changed) = (false, true);
+            if (Is(now, chosen, true) && Is(now, updates, false) && !Is(then, chosen, true)) (then[updates], then[chosen], changed) = (false, true, true);
+            if (changed) File.WriteAllText(restored, then.ToJsonString(new() { WriteIndented = true }));
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException) { } // damaged settings: each program handles its own
+
+        static bool Is(JsonObject settings, string name, bool value) => settings[name] is JsonValue v && v.TryGetValue(out bool b) && b == value;
+    }
+
+    /// <summary>
+    /// The restored settings of the mods may leave the registration open again, so the hint about it counts as not shown yet.
+    /// Written before the swap: the host may not get hold of the file right after it.
+    /// </summary>
+    private static void AskAboutRegistration(string restored)
+    {
+        const string shown = "InvitationHintShown";
+        try
+        {
+            if (!File.Exists(restored) || ReadSettings(restored) is not { } settings || !settings.ContainsKey(shown)) return;
+            settings[shown] = false;
+            File.WriteAllText(restored, settings.ToJsonString(new() { WriteIndented = true }));
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException) { } // damaged settings: the host handles its own
+    }
+
+    /// <summary>The programs also read what was written by hand, with comments.</summary>
+    private static JsonObject? ReadSettings(string path) =>
+        JsonNode.Parse(File.ReadAllText(path), null, new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject;
+
+    private const string ModsRoot = "SPT_Runtime/user/mods";
+    private static readonly string[] OwnMods = ["Authenticator", "SptAuth.Server"];
+
+    /// <summary>
+    /// Puts the installed program files of the own mods into the unpacked mods; settings, accounts and sync rules stay those
+    /// of the backup. A mod of the backup is only taken when it is newer than the installed one and that one does not belong
+    /// to this program, or when none is installed. With the same version on both sides the files of the backup are used, so
+    /// that a restore repairs a damaged mod; only files that the backup lacks stay.
+    /// </summary>
+    private static List<string> KeepOwnMods(string live, string restored, Version program)
+    {
+        var kept = new List<string>();
+        foreach (var mod in OwnMods)
+        {
+            string from = Path.Combine(live, mod), to = Path.Combine(restored, mod);
+            if (ModVersion(from) is not { } installed) continue;
+            var other = ModVersion(to);
+            if (other > installed && installed != Short(program)) continue;
+            bool same = other == installed;
+            // all of them, so that no library of the other version is left beside the new ones
+            foreach (var file in same ? [] : ProgramFiles(to))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+                File.Delete(file);
+            }
+            foreach (var file in ProgramFiles(from))
+            {
+                var target = Path.Combine(to, Path.GetRelativePath(from, file));
+                if (same && File.Exists(target)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target);
+            }
+            if (!same) kept.Add(mod);
+        }
+        return kept;
+    }
+
+    /// <summary>Everything of a mod folder but its settings and data.</summary>
+    private static List<string> ProgramFiles(string mod) => !Directory.Exists(mod) ? [] : Directory.EnumerateFiles(mod, "*", Walk)
+        .Where(f => !Regex.IsMatch(Path.GetRelativePath(mod, f).Replace('\\', '/'), @"^(config\.json|sync\.json)|^data/", RegexOptions.IgnoreCase)).ToList();
+
+    private static Version Short(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
+
+    private static Version? ModVersion(string mod)
+    {
+        try { return AssemblyName.GetAssemblyName(Path.Combine(mod, Path.GetFileName(mod) + ".dll")).Version is { } v ? Short(v) : null; }
+        catch (Exception ex) when (ex is IOException or BadImageFormatException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>A restore was cut off and not taken back yet: folders can be missing or from two states, no server may start on them.</summary>
+    public static bool Unfinished(string runtime) => Roots.Any(r => Exists(OnDisk(runtime, r.Path) + New));
 
     /// <summary>Finishes or undoes a restore that was cut off (power loss, ended process). True when there was one.</summary>
     public static bool Recover(string runtime)
     {
         var all = Roots.Select(r => OnDisk(runtime, r.Path)).ToList();
-        if (!all.Any(p => Exists(p + New) || Exists(p + Old) || Exists(p + Trash))) return false;
-        // the first ".trash" is written after the last swap: from then on the restored state counts
-        if (all.Any(p => Exists(p + Trash))) Commit(all);
-        else Rollback(all);
-        return true;
+        bool cutOff = all.Any(p => Exists(p + New) || Exists(p + Old) || Exists(p + Absent));
+        // the last swap uses up the last ".new": without one the restored state counts. The trash says nothing, a file in
+        // use can keep it there for weeks.
+        if (all.Any(p => Exists(p + New))) Rollback(all);
+        else Commit(all);
+        return cutOff;
     }
+
+    /// <summary>What is left of replaced folders; more than one when a program held files of an earlier one.</summary>
+    private static List<string> TrashOf(string path) =>
+        Path.GetDirectoryName(path) is { } parent && Directory.Exists(parent) ? Directory.EnumerateFileSystemEntries(parent, Path.GetFileName(path) + Trash + "*").ToList() : [];
 
     private static void Commit(List<string> paths)
     {
         foreach (var path in paths)
-            if (Exists(path + Old)) Move(path + Old, path + Trash);
-        foreach (var path in paths)
         {
-            try { Delete(path + Trash); }
+            if (File.Exists(path + Absent)) File.Delete(path + Absent); // Delete alone fails when the parent folder is missing
+            if (!Exists(path + Old)) continue;
+            var trash = path + Trash;
+            for (int n = 2; Exists(trash); n++) trash = path + Trash + n;
+            Move(path + Old, trash);
+        }
+        foreach (var trash in paths.SelectMany(TrashOf))
+        {
+            try { Delete(trash); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // tried again at the next start
         }
     }
@@ -446,6 +581,11 @@ public static partial class Backup
     {
         foreach (var path in paths)
         {
+            if (Exists(path + Absent))
+            {
+                Delete(path);
+                File.Delete(path + Absent);
+            }
             if (Exists(path + Old))
             {
                 // the new content is still in the archive

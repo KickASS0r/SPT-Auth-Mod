@@ -76,6 +76,7 @@ The file is created on first start. SPT AUTH Host switches `Enabled` too (settin
 | `ProfileUpload.Enabled` | `true` | Taking profiles along (from 1.10.0). `false` switches the whole function off: no download, no upload, nothing is put in place |
 | `ProfileUpload.RequireApproval` | `true` | Every upload waits for the server owner's approval. `false`: it is put in place by itself once the player is offline |
 | `ProfileUpload.MaxMegabytes` | `25` | Largest accepted profile file (1 to 28) |
+| `AllowModInstall` | `true` | From 1.13.0: missing mods can be installed from the Forge in the SIC, see "Installing missing mods". `false`: links only |
 
 A broken `config.json` does **not** turn protection off. The mod logs an error and keeps working with the defaults.
 
@@ -123,12 +124,27 @@ Players download their profile in the SPT AUTH launcher, play on their own serve
 
 - **Approval:** an upload waits in the SIC under "Profile uploads" (and in SPT AUTH Host under "Players"), with level, items and roubles before and after. Once approved, it replaces the profile as soon as the player has closed the game (after a crash only after `ActiveBlockMinutes`).
 - **Switches:** in the SIC or on the console you can switch off the approval (`uploads approval off`) or the whole function (`uploads off`). While it is off nobody can download or upload, and the launcher does not offer it. Waiting uploads stay where they are.
-- **No merging:** an upload replaces the state on the server. If the player goes on playing on the server between approval and replacement, the upload waits for a new decision.
+- **No merging:** an upload replaces the state on the server. If the player goes on playing on the server between approval (or upload, while the approval is off) and replacement, the upload waits for a new decision.
 - **Undo:** the state before is in the profile history. No uploads are taken while the profile history is off.
-- **Checks:** profile ID, account and user name, same SPT line, duplicate names, whether the server can load the file. Uploads with items the server does not know always wait for approval.
+- **Checks:** profile ID, account and user name, same SPT line, duplicate names, whether the server can load the file. Items the server does not know are reported in the SIC and the server log, but do not hold back an upload while the approval is off.
 - **Not detectable:** whether a player edited the profile on their own PC.
 - **Console:** `uploads [on|off] [approval on|off]`, `approveupload <profile> <#number>`, `rejectupload <profile> <#number>` (`uploads` shows the number, so the decision hits exactly the upload you looked at), `importprofile <file>`. `importprofile` takes a profile file from the server PC, also one of a new player; then issue a setup code with `setupcode <profile>`.
 - **Several servers:** every server needs the profile with the same ID. The first time, the owner of the second server brings it in with `importprofile`; after that the player can upload there. Nothing is synchronised by itself; the state uploaded last counts.
+
+## Installing missing mods (from 1.13.0)
+When a player uploads a profile, the launcher (1.13.0 or later) also sends a list of the mods they have at home. If the server lacks some of them, the SIC shows the button "Missing mods (3)…" under "Profile uploads", with links to the mod pages on the Forge (sp-mod.com).
+
+- **Order:** mods whose files mention items of the profile that the server does not know come first. Nothing is preselected. This is a hint, not proof, and not every unknown item can be traced to a mod.
+- **Installing:** choose mods, "Check selection…", then "Install and restart the server". Nothing is loaded before you agree; it is the newest checked version for your SPT, together with the mods it needs. If a mod asks for another one in a certain version, that one is taken. A needed mod that is already there in another version stays, and the page names it.
+- **SIC password:** before installing, the page asks for user and password of a SIC administrator, also on the server PC. The starting password does not count. If you changed accounts since the server started, restart the server first. Whoever gets into the SIC on the server PC without signing in can set a password there, though; only `requireCredentialsOnLocalhost: true` in `http.json` closes that completely.
+- **Restart:** the server saves and restarts by itself. Players in the game are warned one minute before. Under SPT 5.0 it also waits for a running raid, 30 minutes at most; SPT 4.1 does not tell whether a raid is running. Until then the installation can be taken back.
+- **If it goes wrong,** SPT AUTH takes all mods of this installation out again and starts the server without them: when it does not start, when SPT switches all mods off, when the password protection does not answer, or when the server fails within 30 seconds after that. The SIC names the reason.
+- **What is there stays:** nothing is replaced or updated. If a folder with that name exists, if the package has files outside the mod folders, or if it differs from the file list of the Forge, it is refused. Please install it by hand then.
+- **Mods with a part for the game:** if the game lies next to the server, this part goes into the folder `BepInEx` and the mod sync hands it out. Otherwise players need it from the mod page.
+- **Needed:** the server was started by SPT AUTH Host or SPT AUTH for Linux 1.13.0 or later, and the SIC is not open to everybody. Otherwise there are only the links. Linux needs `libarchive-tools` for .7z packages.
+- **Trust:** a mod is a program and runs with all rights of the server. The list comes from the player and is only a suggestion. Only install what you trust yourself. The Forge names no checksum; SPT AUTH only compares size and file list.
+- **What the Forge learns:** when you open the list, the server asks it for the identifiers of the missing mods and your SPT version, without any player or profile data.
+- **Switching it off:** `"AllowModInstall": false` in `config.json`, then restart the server. The list with the links stays.
 
 ## Fika (SPT 4.1)
 Tested with Fika server 2.4.1 and 2.4.2, Fika.Headless 1.5.3 and the Fika Headless Manager on SPT 4.1.6. Nothing to set up for normal players:
@@ -191,6 +207,7 @@ MIT, see `LICENSE-SPT-AUTH.txt` in the SPT folder. Bundled libraries (Microsoft.
 | `GET /profile` | – | your own profile file; 403 `transfer_disabled` when the function is off |
 | `GET /upload` | – | `{ok, transferEnabled, uploadEnabled, approval, maxBytes, uploadState, uploadTimeUtc, uploadNote}` |
 | `POST /upload` | profile file | same as `GET /upload`; states `pending`, `approved`, `applied`, `rejected`, `failed` |
+| `POST /uploadmods` | `{mods:[{guid, name, version, items}]}` | `{ok}`; mods of the player for their last upload, once and at most 10 minutes after it |
 | `POST /logout` | `{}` | `{ok}` |
 | `POST /password` | `{currentPassword, newPassword}` | `{ok}`, ends all other sessions |
 | `POST /remove` | `{password}` | `{ok}` |

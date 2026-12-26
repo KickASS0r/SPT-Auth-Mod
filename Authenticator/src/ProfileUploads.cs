@@ -2,6 +2,7 @@ using SptAuth.Shared;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.Data.Sqlite;
 using SPTarkov.Common.Models.Logging;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.DI;
@@ -62,9 +63,23 @@ public sealed partial class ProfileUploads(
 
     public int MaxBytes => Options.MaxMegabytes * 1024 * 1024;
 
-    public List<ProfileUpload> List() => data.Uploads();
-    public ProfileUpload? Latest(string profileId) => data.Uploads(profileId).FirstOrDefault();
-    public ProfileUpload? OpenOf(string profileId) => data.Uploads(profileId).FirstOrDefault(u => u.Open);
+    public List<ProfileUpload> List() => ReadUploads(null);
+    public ProfileUpload? Latest(string profileId) => ReadUploads(profileId).FirstOrDefault();
+    public ProfileUpload? OpenOf(string profileId) => ReadUploads(profileId).FirstOrDefault(u => u.Open);
+
+    /// <summary>For display: a damaged database must not take the page or the launcher's question down.</summary>
+    private List<ProfileUpload> ReadUploads(string? profileId)
+    {
+        try
+        {
+            return data.Uploads(profileId);
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            history.Stop(ex);
+            return [];
+        }
+    }
 
     /// <summary>What the player gets now: level, items and roubles of the profile on this server.</summary>
     public ProfileSummary? Current(string profileId)
@@ -113,8 +128,8 @@ public sealed partial class ProfileUploads(
             return (null, error);
         }
         int unknown = Unknown(file);
-        // items this server does not know are a reason to look at it, whatever the switch says
-        bool automatic = !Options.RequireApproval && unknown == 0;
+        // approval off means off: items this server does not know are only reported, the state before stays in the history
+        bool automatic = !Options.RequireApproval;
         long id;
         await _gate.WaitAsync();
         try
@@ -129,6 +144,10 @@ public sealed partial class ProfileUploads(
         if (automatic)
         {
             logger.Info($"[Authenticator] {username} uploaded a profile (#{id}); approval is off, it is put in place as soon as the player is offline.");
+            if (unknown > 0)
+            {
+                logger.Warning($"[Authenticator] Profile upload #{id} of {username} has {unknown} item(s) this server does not know; a mod may be missing here.");
+            }
             await ProcessAsync(id);
         }
         else
@@ -169,17 +188,32 @@ public sealed partial class ProfileUploads(
                 return (null, "history-off");
             }
             data.SetUpload(id, "approved", by, null, Stamp(upload.ProfileId));
+            _givenUp.TryRemove(id, out _); // an earlier attempt failed, this one counts
             store.Audit("profile_upload_approved", upload.ProfileId, Username(upload.ProfileId), null, $"#{id} ({by})");
+        }
+        catch (Exception ex) when (ProfileHistory.Unreadable(ex))
+        {
+            GiveUp(id, ex);
+            return (null, "failed");
         }
         finally
         {
             _gate.Release();
         }
-        await ProcessAsync(id);
-        return (data.Upload(id), null);
+        try
+        {
+            await ProcessAsync(id);
+            return (data.Upload(id), null);
+        }
+        catch (Exception ex) when (ProfileHistory.Unreadable(ex))
+        {
+            GiveUp(id, ex);
+            return (null, "failed");
+        }
     }
 
-    public async Task<bool> RejectAsync(long id, string by)
+    /// <returns>True when refused, false when the upload does not wait any more, null when it failed.</returns>
+    public async Task<bool?> RejectAsync(long id, string by)
     {
         await _gate.WaitAsync();
         try
@@ -193,9 +227,33 @@ public sealed partial class ProfileUploads(
             logger.Info($"[Authenticator] Profile upload #{id} of {Username(upload.ProfileId)} rejected by {by}.");
             return true;
         }
+        catch (Exception ex) when (ProfileHistory.Unreadable(ex))
+        {
+            GiveUp(id, ex);
+            return null;
+        }
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Refuses uploads whose profile was removed, whatever removed it: nobody could approve or refuse them any more. A
+    /// profile the server only failed to read still has its file, its upload stays.
+    /// </summary>
+    public async Task CloseOrphansAsync()
+    {
+        if (!history.Enabled)
+        {
+            return;
+        }
+        foreach (var upload in data.Uploads().Where(u => u.Open && !_givenUp.ContainsKey(u.Id)))
+        {
+            if (!saves.ProfileExists(new MongoId(upload.ProfileId)) && !File.Exists(Path.Combine("user", "profiles", upload.ProfileId + ".json")))
+            {
+                await RejectAsync(upload.Id, "profile removed");
+            }
         }
     }
 
@@ -214,15 +272,39 @@ public sealed partial class ProfileUploads(
 
     // ---------- putting it in place ----------
 
+    /// <summary>Uploads that failed in a way that could not even be noted: not tried again every ten seconds.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, bool> _givenUp = [];
+
+    private void GiveUp(long id, Exception ex)
+    {
+        _givenUp[id] = true;
+        logger.Error($"[Authenticator] Profile upload #{id} stopped until the next start of the server: {ex.Message}");
+    }
+
     public async Task<bool> OnUpdateAsync(long secondsSinceLastRun, CancellationToken cancellationToken)
     {
         if (secondsSinceLastRun < 10 || !Available)
         {
             return false;
         }
-        foreach (var id in data.ApprovedUploads())
+        try
         {
-            await ProcessAsync(id);
+            await CloseOrphansAsync();
+            foreach (var id in data.ApprovedUploads().Where(id => !_givenUp.ContainsKey(id)))
+            {
+                try
+                {
+                    await ProcessAsync(id);
+                }
+                catch (Exception ex) when (ProfileHistory.Unreadable(ex))
+                {
+                    GiveUp(id, ex);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            history.Stop(ex); // the list of the uploads itself: the database of the history
         }
         return true;
     }
@@ -246,7 +328,17 @@ public sealed partial class ProfileUploads(
                 Ask(user, id);
                 return;
             }
-            if (data.UploadData(id) is not { } json)
+            byte[]? json;
+            try
+            {
+                json = data.UploadData(id);
+            }
+            catch (Exception ex) when (ProfileHistory.Unreadable(ex))
+            {
+                logger.Error($"[Authenticator] Profile upload #{id} cannot be read: {ex.Message}");
+                json = null;
+            }
+            if (json is null)
             {
                 data.SetUpload(id, "failed", upload.By, "no-data");
                 return;
@@ -267,7 +359,15 @@ public sealed partial class ProfileUploads(
                 }
                 return;
             }
-            data.SetUpload(id, "applied", upload.By, "#" + undo);
+            try
+            {
+                data.SetUpload(id, "applied", upload.By, "#" + undo);
+            }
+            catch (Exception ex) when (ProfileHistory.Unreadable(ex))
+            {
+                logger.Error($"[Authenticator] Profile upload #{id} of {user} is in place, the state before is copy #{undo}, but that could not be noted.");
+                throw;
+            }
             store.Audit("profile_upload_applied", upload.ProfileId, user, null, $"#{id}, undo #{undo} ({upload.By})");
             logger.Warning($"[Authenticator] Profile upload #{id} of {user} is in place; the state before is copy #{undo}.");
 
@@ -345,7 +445,8 @@ public sealed partial class ProfileUploads(
         {
             return (null, "not_a_profile");
         }
-        if (file is null)
+        // unknown items are only reported, but an id that is none was never written by a game
+        if (file is null || file.Templates.Any(t => !IdPattern().IsMatch(t)))
         {
             return (null, "not_a_profile");
         }
@@ -387,7 +488,7 @@ public sealed partial class ProfileUploads(
         return (file, null);
     }
 
-    private static readonly string ServerVersion =
+    internal static readonly string ServerVersion =
         typeof(SaveServer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
 
     /// <summary>Some editors put a byte order mark in front, which the JSON reader refuses.</summary>
@@ -433,6 +534,8 @@ public sealed partial class ProfileUploads(
     /// <summary>Items whose template this server does not have, usually from a mod that is missing here.</summary>
     private int Unknown(ProfileFile file) =>
         file.Templates.Count(t => !IdPattern().IsMatch(t) || !items.IsItemInDb(new MongoId(t)));
+
+    internal static bool IsId(string text) => IdPattern().IsMatch(text);
 
     private string? Username(string profileId) => Profile(profileId, out var profile) ? profile.ProfileInfo?.Username : null;
 

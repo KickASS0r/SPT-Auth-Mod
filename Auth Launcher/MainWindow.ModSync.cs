@@ -47,8 +47,16 @@ public partial class MainWindow
         try { manifest = await api.GetSyncManifestAsync("player", CancellationToken.None); }
         catch (UnauthorizedAccessException ex) { throw new IOException(ex.Message); }
         if (manifest is null) return true; // server without mod sync
-        var plan = await Task.Run(() => ModSyncService.Plan(manifest, gamePath));
-        if (plan.Empty) return true;
+        if (await PlanSyncAsync(manifest, gamePath) is not { } plan)
+        {
+            SetStatus(R("Синхронизация модов отменена.", "Mod sync cancelled."));
+            return false;
+        }
+        if (plan.Empty)
+        {
+            if (SyncPanel.IsVisible) await DismissAsync(ShowMain);
+            return true;
+        }
 
         ShowSyncChoice(api.Address, manifest, plan);
         _syncChoice = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -77,11 +85,16 @@ public partial class MainWindow
             await Task.Delay(500);
             return true;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
             await api.ReportSyncAsync("cancel");
             SetStatus(R("Синхронизация модов отменена.", "Mod sync cancelled."));
             return false;
+        }
+        catch (OperationCanceledException ex) // nobody cancelled: a time limit ran out
+        {
+            await api.ReportSyncAsync("failed");
+            throw new IOException(R("Синхронизация модов не удалась: ", "Mod sync failed: ") + Loc.Message("The server did not answer in time. Please try again."), ex);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or HttpRequestException or UnauthorizedAccessException)
         {
@@ -92,6 +105,44 @@ public partial class MainWindow
         {
             _syncCancel = null;
             await DismissAsync(ShowMain);
+        }
+    }
+
+    /// <summary>
+    /// Compares the files, null when the player cancelled. Reading a large mod folder for the first time takes a while:
+    /// after a moment a window with "Cancel" appears instead of a launcher that seems to hang.
+    /// </summary>
+    private async Task<SyncPlan?> PlanSyncAsync(SyncManifest manifest, string gamePath)
+    {
+        using var cancel = new CancellationTokenSource();
+        _syncCancel = cancel;
+        bool done = false;
+        try
+        {
+            var token = cancel.Token;
+            var work = Task.Run(() => ModSyncService.Plan(manifest, gamePath, token), token);
+            if (await Task.WhenAny(work, Task.Delay(1500)) != work)
+            {
+                SyncTitle.Text = R("Синхронизация модов", "Mod sync");
+                SyncSummary.Text = R("Проверка модов…", "Checking mods…");
+                SyncCancel.Content = R("Отмена", "Cancel");
+                SyncRemove.IsVisible = false;
+                ShowSyncProgress();
+                SyncFile.Text = "";
+                SyncFileBar.IsVisible = false;
+                SyncTotalBar.IsIndeterminate = true;
+                ShowModal(SyncPanel);
+            }
+            var plan = await work.WaitAsync(token); // one large file may still be read to its end behind it
+            done = true;
+            return plan;
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { return null; }
+        finally
+        {
+            _syncCancel = null;
+            SyncTotalBar.IsIndeterminate = false;
+            if (!done && SyncPanel.IsVisible) await DismissAsync(ShowMain);
         }
     }
 

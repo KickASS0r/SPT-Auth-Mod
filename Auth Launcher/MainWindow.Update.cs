@@ -12,9 +12,14 @@ public partial class MainWindow
 {
     bool _checkingUpdates;
 
+    static bool CanUpdate => OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
+
+    SelfUpdate.Place UpdatePlace() => OperatingSystem.IsWindows() ? SelfUpdate.Find(Settings.BaseDir)
+        : SelfUpdate.FindLinuxLauncher(Settings.BaseDir, typeof(MainWindow).Assembly.GetName().Version!, IsGameRunning);
+
     void SetupUpdates()
     {
-        UpdateRow.IsVisible = OperatingSystem.IsWindows();
+        UpdateRow.IsVisible = CanUpdate;
         CheckUpdateButton.Click += async (_, _) => await CheckUpdatesAsync(manual: true);
     }
 
@@ -27,10 +32,10 @@ public partial class MainWindow
     /// <summary>An update that just happened, or one that was cut off by a power loss.</summary>
     string? UpdateNotice()
     {
-        if (!OperatingSystem.IsWindows()) return null;
+        if (!CanUpdate) return null;
         try
         {
-            if (SelfUpdate.Recover(SelfUpdate.Find(Settings.BaseDir)))
+            if (SelfUpdate.Recover(UpdatePlace()))
                 return R("Последнее обновление было прервано. Прежние файлы восстановлены, обнови ещё раз.", "The last update was cut off. The previous files are back, please update again.");
         }
         catch (UpdateException ex) when (ex.Problem == UpdateProblem.Place) { }
@@ -49,6 +54,8 @@ public partial class MainWindow
             UpdateProblem.Package => R("Ничего не установлено: в пакете есть лишнее для обновления.", "Nothing was installed: the package holds something that does not belong into an update."),
             UpdateProblem.Running => R("Сначала закрой эти программы:", "Close these programs first:"),
             UpdateProblem.Locked => R("Другое окно SPT AUTH сейчас обновляет эту папку.", "Another SPT AUTH window is updating this folder right now."),
+            // on Linux only the running program knows its version, so only a new start can tell the one that lies there now
+            UpdateProblem.Changed when !OperatingSystem.IsWindows() => R("Установленная версия тем временем изменилась. Перезапусти SPT AUTH и проверь обновления ещё раз.", "The installed version has changed meanwhile. Please restart SPT AUTH and check for updates again."),
             UpdateProblem.Changed => R("Установленная версия тем временем изменилась. Проверь обновления ещё раз.", "The installed version has changed meanwhile. Please check for updates again."),
             UpdateProblem.Write => R("Не удалось заменить файлы, прежняя версия восстановлена.", "The files could not be replaced, the previous version is back."),
             _ => R("Обновление не удалось, и не все прежние файлы возвращены. Они в папке резервной копии:", "The update failed and not every previous file could be put back. They are in the backup folder:"),
@@ -58,21 +65,24 @@ public partial class MainWindow
 
     static string Describe(SelfUpdate.Offer offer, SelfUpdate.Place place)
     {
-        var line = $"{offer.Part.Name}: {offer.Part.Version} → {offer.Release.Version}";
+        var line = offer.Release.Version == offer.Part.Version
+            ? $"{offer.Part.Name} {offer.Part.Version}: " + R("серверные моды старее, установить подходящие заново", "its server mods are older, install the matching ones again")
+            : $"{offer.Part.Name}: {offer.Part.Version} → {offer.Release.Version}";
         if (offer.NeedsNewerSpt(place)) return line + "\n" + R("Сначала обнови SPT, нужна версия", "Update SPT first, it needs version") + " " + offer.Signed.MinSpt + $" (SPT {place.Spt})";
         return line + $" ({offer.Signed.Size / 1048576.0:0.0} MB)";
     }
 
-    async Task CheckUpdatesAsync(bool manual)
+    /// <param name="quiet">Only a line in the status, no question: the game is about to start on its own.</param>
+    async Task CheckUpdatesAsync(bool manual, bool quiet = false)
     {
-        if (_checkingUpdates || !OperatingSystem.IsWindows()) return;
+        if (_checkingUpdates || !CanUpdate) return;
         _checkingUpdates = true;
         CheckUpdateButton.IsEnabled = false;
         var title = R("Обновление SPT AUTH", "SPT AUTH update");
         try
         {
             if (manual) ShowUpdateState(R("Запрос к GitHub…", "Asking GitHub…"));
-            var place = SelfUpdate.Find(Settings.BaseDir);
+            var place = UpdatePlace();
             var (offers, unsigned) = await SelfUpdate.CheckAsync(place, await SelfUpdate.ReleasesAsync());
             // no link and no way to install: a release that does not come from the owner of the key looks like this
             var warning = unsigned.Count == 0 ? "" : R("На GitHub есть версии без действительной подписи SPT AUTH. Не устанавливай их и сообщи об этом:", "There are versions on GitHub without a valid signature of SPT AUTH. Do not install them, please report this:") + " " + string.Join(", ", unsigned);
@@ -87,7 +97,7 @@ public partial class MainWindow
             if (warning != "") body.Append("\n\n").Append(warning);
             if (manual) ShowUpdateState(body.ToString());
             // found on its own: never in front of another dialog or while something runs
-            else if (Locked || ModalBackdrop.IsVisible || AcknowledgeOverlay.IsVisible || !IsVisible || IsGameRunning())
+            else if (quiet || Locked || ModalBackdrop.IsVisible || AcknowledgeOverlay.IsVisible || !IsVisible || IsGameRunning())
             {
                 SetStatus(R("Доступно обновление SPT AUTH, см. настройки.", "An SPT AUTH update is available, see the settings."));
                 return;
@@ -98,7 +108,7 @@ public partial class MainWindow
                 body.Append("\n\n").Append(first.Release.Url);
                 body.Append("\n\n").Append(R(
                     "Файлы загружаются с GitHub, их подпись проверяется, затем лаунчер перезапускается. Сервер этого лаунчера сохраняется и останавливается. Профили и настройки остаются, прежние файлы лежат в SptAuth-update\\backup.",
-                    "The files are downloaded from GitHub, their signature is checked, then the launcher restarts. The server of this launcher is saved and stopped for it. Profiles and settings stay, the previous files are kept in SptAuth-update\\backup."));
+                    "The files are downloaded from GitHub, their signature is checked, then the launcher restarts. The server of this launcher is saved and stopped for it. Profiles and settings stay, the previous files are kept in SptAuth-update\\backup.").Replace('\\', Path.DirectorySeparatorChar));
                 // last and with a heading: whoever controls the page on GitHub controls this text
                 if (SelfUpdate.Notes(first.Release.Notes, Loc.Language == "de") is { Length: > 0 } notes)
                     body.Append("\n\n").Append(R("Текст релиза на GitHub (не подписан):", "Text of the release on GitHub (not signed):")).Append("\n").Append(notes);
@@ -114,7 +124,8 @@ public partial class MainWindow
         catch (Exception ex)
         {
             if (manual) ShowUpdateState(UpdateMessage(ex));
-            else SetStatus(UpdateMessage(ex));
+            // nobody asked: playing without internet is no problem worth a message at every start
+            else if (ex is not UpdateException { Problem: UpdateProblem.Network or UpdateProblem.Place }) SetStatus(UpdateMessage(ex));
         }
         finally
         {
@@ -136,6 +147,12 @@ public partial class MainWindow
             await ShowAcknowledgement(title, Loc.T(IsGameRunning() ? "exitGameRunning" : "exitOperationInProgress"));
             return;
         }
+        // taking the restore back later would also take back the new server mods
+        if (ServerManager.RestoreUnfinished(place.Runtime))
+        {
+            await ShowAcknowledgement(title, Loc.Message("A restore was cut off, the server does not start. Open SPT AUTH Host, it puts the folders back."));
+            return;
+        }
         // before the download: a server of this launcher can be stopped here, everything else only by the user
         if (SelfUpdate.Blockers(place, ignoreServer: _server.StartedByUs) is { Count: > 0 } running)
         {
@@ -146,7 +163,7 @@ public partial class MainWindow
         _editing = true;
         UpdatePlayButton();
         string? failed = null;
-        bool stopped = false;
+        bool stopped = false, left = false;
         try
         {
             ShowLoading(title);
@@ -162,8 +179,13 @@ public partial class MainWindow
                 LoadingDetail.Text = Loc.T("waitingForServerStop");
                 stopped = true;
                 await StopOwned();
+                if (!LoadingPanel.IsVisible) ShowLoading(title); // a question took its place
             }
-            else if (!Local || _serverState == ServerState.Online) await LeaveServerAsync(_api);
+            else if (!Local || _serverState == ServerState.Online)
+            {
+                left = true;
+                await LeaveServerAsync(_api);
+            }
             LoadingDetail.Text = R("Подпись верна, замена файлов…", "The signature is valid, replacing the files…");
             await Task.Run(() => SelfUpdate.Install(place, packages));
             try { SelfUpdate.StartNew(); }
@@ -185,8 +207,13 @@ public partial class MainWindow
             _editing = false;
             UpdatePlayButton();
         }
-        if (stopped || !_ready) await InitAsync();
-        else ShowMain();
+        // signed off or stopped above: only a new connection makes the launcher usable again
+        if (stopped || left || !_ready) await InitAsync();
+        else
+        {
+            ShowMain();
+            RevealConnectionContent(); // ShowLoading had hidden it
+        }
         await ShowAcknowledgement(title, failed);
     }
 }

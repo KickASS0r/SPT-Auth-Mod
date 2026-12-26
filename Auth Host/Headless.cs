@@ -624,8 +624,11 @@ public sealed class HeadlessRun
 {
     public required HeadlessSetting Setting { get; init; }
     public Process? Game { get; private set; }
-    public bool Preparing { get; private set; }
+    /// <summary>Set by the host before the mod sync, so that a stop also reaches a client that is not started yet.</summary>
+    public bool Preparing { get; set; }
     public bool UserStop { get; set; }
+    /// <summary>Counts the stops: a start that waits for the end of this run is called off by another one.</summary>
+    public int Stops { get; private set; }
     public DateTime StartedAt { get; private set; }
     public readonly List<DateTime> QuickEnds = [];
     private TimeSpan _lastCpu;
@@ -642,7 +645,6 @@ public sealed class HeadlessRun
         var info = Headless.Inspect(folder);
         if (!info.HasGame || !info.HasManager) return Text.F("hlNoGame", folder);
         if (info.ProfileId is null || info.BackendUrl is null) return Text.T("hlNotSetUp");
-        UserStop = false;
         Preparing = true;
         try
         {
@@ -712,6 +714,7 @@ public sealed class HeadlessRun
     public void Stop()
     {
         UserStop = true;
+        Stops++;
         try { if (_manager is { HasExited: false } manager) manager.Kill(true); } catch { }
         try { if (Game is { HasExited: false } game) game.Kill(true); } catch { }
     }

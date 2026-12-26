@@ -8,6 +8,9 @@ public sealed record BundleManifestItem(string FileName,string ModPath,uint Crc,
 
 public static class GameReadiness
 {
+    /// <summary>Trying again does not help: neither the game file nor its backup is the one the patch was made for.</summary>
+    private sealed class OtherGameVersionException(string message):IOException(message);
+
     /// <summary>
     /// Brings the patched client files in line with the server's current deltas, like the SPT 5.0 launcher
     /// (SPTushonka.Core/Patching/FilePatcher.cs) does on every start (SPT 4.1 ships the same
@@ -41,7 +44,7 @@ public static class GameReadiness
                 if(new FileInfo(original).Length!=expectedOriginal)
                 {
                     if(!File.Exists(target) || new FileInfo(target).Length!=expectedOriginal)
-                        throw new InvalidDataException(Loc.F("stockPatchNeeded",path));
+                        throw new OtherGameVersionException(Loc.F("stockPatchOther",path));
                     File.Copy(target,original,overwrite:true);
                 }
 
@@ -52,7 +55,7 @@ public static class GameReadiness
                 File.Move(temp,target,overwrite:true);
                 rewritten++;
             }
-            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException or InvalidOperationException)
+            catch(Exception ex) when(ex is not OtherGameVersionException && ex is (IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException or InvalidOperationException or FormatException))
             {
                 throw new InvalidDataException(Loc.F("stockPatchFailed",path),ex);
             }

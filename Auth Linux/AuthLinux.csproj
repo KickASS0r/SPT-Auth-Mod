@@ -13,6 +13,8 @@
     <Product>SPT AUTH for Linux</Product>
     <AssemblyTitle>SPT AUTH for Linux - runs and manages the SPT server</AssemblyTitle>
     <SptTarget Condition="'$(SptTarget)' == ''">5.0</SptTarget>
+    <!-- only for tools/update-test: own release server and own key -->
+    <DefineConstants Condition="'$(SptAuthUpdateTest)' == 'true'">$(DefineConstants);SPTAUTH_UPDATE_TEST</DefineConstants>
     <DefineConstants Condition="'$(SptTarget)' == '4.1'">$(DefineConstants);SPT41</DefineConstants>
     <InvariantGlobalization>true</InvariantGlobalization>
     <DebugType>embedded</DebugType>
@@ -25,10 +27,13 @@
   <ItemGroup>
     <!-- the same code as SPT AUTH Host -->
     <Compile Include="..\Auth Server\ConsoleChannel.cs" Link="Shared\ConsoleChannel.cs" />
+    <Compile Include="..\Auth Server\ModInstall.cs" Link="Shared\ModInstall.cs" />
     <Compile Include="..\Auth Host\Text.cs" Link="Shared\Text.cs" />
     <Compile Include="..\Auth Host\Backup.cs" Link="Shared\Backup.cs" />
     <Compile Include="..\Auth Host\Diagnosis.cs" Link="Shared\Diagnosis.cs" />
     <Compile Include="..\Auth Host\Protection.cs" Link="Shared\Protection.cs" />
+    <Compile Include="..\Auth Launcher\Services\SelfUpdate.cs" Link="Shared\SelfUpdate.cs" />
     <Compile Include="..\Auth Launcher\Services\ModScanner.cs" Link="Shared\ModScanner.cs" />
+    <Compile Include="..\Auth Launcher\Services\ServerModInfo.cs" Link="Shared\ServerModInfo.cs" />
   </ItemGroup>
 </Project>

@@ -38,7 +38,11 @@ public sealed class AdminService(AuthSettings settings, AuthStore store, Session
         if (options.Enabled)
         {
             // profiles created while the server runs (e.g. in the SIC) appear without a restart
-            store.SyncAccounts(ReadProfiles());
+            foreach (var gone in store.SyncAccounts(ReadProfiles))
+            {
+                sessions.RevokeAll(gone);
+                sessions.RevokeServicesOf(gone);
+            }
             sessions.LoadFromStore();
         }
         return new AdminOverview(
@@ -145,21 +149,35 @@ public sealed class AdminService(AuthSettings settings, AuthStore store, Session
     public const int MaxServiceIps = 8;
 
     /// <summary>
+    /// The name a service token is stored with. Looking for tokens with the same name needs it, too. A name that went
+    /// through it once must not change any more, so the space that a cut may leave at the end goes as well.
+    /// </summary>
+    public static string ServiceTokenName(string label)
+    {
+        string name = SptAuth.Shared.ConsoleChannel.Clean(label ?? "").Trim();
+        if (name.Length > 40)
+        {
+            name = name[..(char.IsHighSurrogate(name[39]) ? 39 : 40)].TrimEnd();
+        }
+        return name.Length == 0 ? "service" : name;
+    }
+
+    /// <summary>
     /// New service token for an unattended client (e.g. a Fika headless client) of an enabled account. Needs at
     /// least one fixed address; the token is returned once and only its hash is stored.
     /// </summary>
-    public (string? Token, string? Error) IssueServiceToken(string profileId, string label, string addresses, string admin, string via = "SIC")
+    public (string? Token, string? Error, string Label, IReadOnlyList<string> Ips) IssueServiceToken(string profileId, string label, string addresses, string admin, string via = "SIC")
     {
         if (store.GetAccount(profileId) is not { Disabled: false } account)
         {
-            return (null, "failed");
+            return (null, "failed", label, []);
         }
         var ips = new List<string>();
         foreach (var part in addresses.Split([',', ' ', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             if (!System.Net.IPAddress.TryParse(part, out var ip))
             {
-                return (null, "service-bad-ip");
+                return (null, "service-bad-ip", label, []);
             }
             ip = ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip;
             if (!ips.Contains(ip.ToString()))
@@ -169,18 +187,17 @@ public sealed class AdminService(AuthSettings settings, AuthStore store, Session
         }
         if (ips.Count is 0 or > MaxServiceIps)
         {
-            return (null, "service-bad-ip");
+            return (null, "service-bad-ip", label, []);
         }
-        string name = string.IsNullOrWhiteSpace(label) ? "service" : label.Trim();
-        name = SptAuth.Shared.ConsoleChannel.Clean(name.Length > 40 ? name[..40] : name);
+        string name = ServiceTokenName(label);
 
         if (sessions.IssueService(account.ProfileId, name, ips) is not { } token)
         {
-            return (null, "failed");
+            return (null, "failed", label, []);
         }
         store.Audit("service_token_issued", account.ProfileId, account.Username, null, $"{via}: {admin}; {name}; {string.Join(",", ips)}");
         logger.Warning($"[Authenticator] {via} user '{admin}' issued service token '{name}' for '{account.Username}', valid from {string.Join(", ", ips)}.");
-        return (token, null);
+        return (token, null, name, ips);
     }
 
     public bool RevokeServiceToken(string tokenHash, string admin, string via = "SIC")

@@ -16,6 +16,18 @@ public partial class MainWindow
         && (!_authServer || SignedIn) && !IsGameRunning();
 
     /// <summary>
+    /// With "ExitAfterGame" the launcher is gone after the game, so the search for updates would never get its turn.
+    /// It then runs before the countdown, briefly and without a question. True when it did.
+    /// </summary>
+    async Task<bool> CheckBeforeAutoPlayAsync()
+    {
+        if (!_settings.PlayOnOpen || !_settings.ExitAfterGame || !_settings.CheckUpdates
+            || _current is not { } profile || !CanAutoPlay(profile.ProfileId)) return false;
+        await Task.WhenAny(CheckUpdatesAsync(manual: false, quiet: true), Task.Delay(5000));
+        return true;
+    }
+
+    /// <summary>
     /// Setting "PlayOnOpen": called once after the launcher was opened, never after a reconnect, a server change or a game.
     /// The countdown is the way out: with "ExitAfterGame" also on, the settings could not be reached otherwise.
     /// </summary>
@@ -32,7 +44,7 @@ public partial class MainWindow
         bool start = true;
         try
         {
-            hint = Loc.F("playOnOpenHint", profile.DisplayName);
+            hint = Loc.F("playOnOpenHint", profile.DisplayName) + (string.IsNullOrEmpty(before) ? "" : "\n" + before);
             SetStatus(hint);
             for (int left = AutoPlaySeconds; left > 0 && start; left--)
             {

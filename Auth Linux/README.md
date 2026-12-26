@@ -32,17 +32,20 @@ Mit `--yes --open` läuft es ohne Fragen, `--port 6970` setzt den Port, `--unins
 | `sudo sptauth console` | Live-Ausgabe mit Eingabe; Strg+C verlässt sie, der Server läuft weiter |
 | `sudo sptauth logs` | Protokoll mitlesen |
 | `sudo sptauth backup`, `backups` | Jetzt sichern, Sicherungen auflisten |
-| `sudo sptauth restore <Datei> [Teile]` | Sicherung zurückspielen; Teile: `profiles,mods,settings` |
+| `sudo sptauth restore <Datei> [Teile]` | Sicherung zurückspielen; Teile: `profiles,mods,settings`. SPT AUTH selbst behält seine Version |
 | `sudo sptauth import <Datei>` | Profile und Konten aus einer Sicherung des Windows-Hosts übernehmen |
 | `sudo sptauth schedule restart 05:00` | Täglicher Neustart, `off` schaltet ihn aus |
 | `sudo sptauth schedule backup 04:30` | Tägliche Sicherung, die neuesten 7 bleiben |
 | `sudo sptauth network open 6969` | Für andere Rechner öffnen, `local` schließt wieder |
 | `sudo sptauth protect on` | Passwortschutz an oder aus |
 | `sudo sptauth diagnose` | Welche Mods geladen wurden und welche warum nicht |
+| `sudo sptauth update` | Neue Version von SPT AUTH installieren, `update check` sucht nur |
 
 Alles andere geht an die Server-Konsole, z. B. `sudo sptauth players`, `sudo sptauth msg all Hallo`, `sudo sptauth setupcode Alice` oder `sudo sptauth accounts`. `sudo sptauth help` listet alles.
 
 Spieler können ihr Profil mitnehmen und wieder hochladen: `sudo sptauth uploads` zeigt wartende Uploads, `approveupload <profil> <nummer>` und `rejectupload <profil> <nummer>` entscheiden, `uploads off` schaltet die Funktion ganz aus.
+
+Fehlen dem Server Mods, die ein Spieler zu Hause hat (ab 1.13.0), zeigt die SIC sie unter „Profil-Uploads“ mit Link zur Forge. Dort kannst du sie auch installieren: Der Dienst warnt die Spieler eine Minute vorher, startet den Server neu (unter SPT 5.0 erst nach einem laufenden Raid) und nimmt die Mods wieder heraus, wenn er damit nicht richtig startet. Für Mods als .7z-Datei vorher `sudo apt install libarchive-tools`. Einzelheiten stehen in der Anleitung des Authenticators.
 
 Eine Profildatei übernimmst du selbst mit `sudo sptauth importprofile /opt/spt/<Datei>.json`, auch die eines neuen Spielers (danach `sudo sptauth setupcode <Name>`). Leg sie dafür in den SPT-Ordner: `/tmp` und den übrigen Inhalt von `/home` sieht der Server nicht. Der Benutzer, unter dem der Server läuft, muss sie lesen dürfen. Lösche sie danach wieder.
 
@@ -74,7 +77,9 @@ Lass den Passwortschutz an, wenn der Server aus dem Internet erreichbar ist.
 - **Täglicher Neustart:** Spieler bekommen 10 Minuten und 1 Minute vorher eine Nachricht. Unter SPT 5.0 wartet er bis zu 30 Minuten auf laufende Raids.
 - **Sicherungen** liegen in `/var/backups/sptauth` und enthalten Kontodaten. Nicht dabei sind Anmeldungen der Web-Konsole und Zertifikate.
 - **Mods hinzufügen:** in `/opt/spt/SPT_Runtime/user/mods` kopieren, dann `sudo sptauth restart`. Außerhalb von `/home` oder nach dem Kopieren als root vorher den Besitzer setzen, z. B. `sudo chown -R sptauth: /opt/spt/SPT_Runtime`.
-- **Aktualisieren:** zuerst `sudo sptauth stop`, dann das neue Paket über den SPT-Ordner entpacken und `install-linux.sh` erneut ausführen. Das Skript startet den Server wieder. Konten und Einstellungen bleiben.
+- **Aktualisieren:** `sudo sptauth update` (ab 1.12.1) zeigt die neue Version und lädt sie nach deiner Bestätigung von GitHub. Angenommen werden nur Pakete mit gültiger Signatur von SPT AUTH. Der Server speichert und stoppt, bekommt die neuen Dateien und startet wieder. Klappt etwas nicht, kommt der bisherige Stand zurück. Das Update läuft auch zu Ende, wenn deine Verbindung abreißt; die Ausgabe steht in `/usr/local/lib/sptauth/update.log`. Konten und Einstellungen bleiben. SPT selbst wird nicht aktualisiert.
+- **Hinweis auf neue Versionen:** Der Dienst fragt einmal am Tag bei GitHub nach und schreibt neue Versionen ins Protokoll und in `sudo sptauth status`. Er lädt und installiert nichts von selbst. Abschalten: `"CheckUpdates": false` in `/etc/sptauth/config.json`.
+- **Von Hand aktualisieren** (nötig bei 1.12.0 und älter): zuerst `sudo sptauth stop`, dann das neue Paket über den SPT-Ordner entpacken und `install-linux.sh` erneut ausführen. Das Skript startet den Server wieder.
 - **.NET aktuell halten:** Hat das Skript .NET selbst geholt, liegt es in `/usr/local/lib/sptauth/dotnet` und wird nicht vom System aktualisiert. Für eine neuere Fassung diesen Ordner löschen und das Skript erneut ausführen.
-- **Weitere Einstellungen:** `/etc/sptauth/config.json` (`RestartWarnMinutes`, `BackupKeep`, `BackupFolder`).
+- **Weitere Einstellungen:** `/etc/sptauth/config.json` (`RestartWarnMinutes`, `BackupKeep`, `BackupFolder`, `CheckUpdates`).
 - **Fika:** Der Server-Mod läuft auf dem Linux-Server mit. Headless-Clients sind das Windows-Spiel und laufen nicht über dieses Paket.

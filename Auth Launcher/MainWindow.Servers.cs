@@ -60,6 +60,7 @@ public partial class MainWindow
         var remote = _settings.SelectedRemote;
         ServerStatusText.Text = remote?.Name ?? Loc.T("local");
         ToolTip.SetTip(ServerStatusText,_settings.CurrentAddress);
+        RenderForgeBadge();
     }
 
     private async Task OnServerSelectedAsync()
@@ -230,10 +231,17 @@ public partial class MainWindow
         if (!Local||Locked||IsGameRunning()||!info.FikaInstalled||info.ConfigPath is null||info.Ip==null)return;
         try
         {
-            if(!info.IsOpen && !await Confirm(R("Открыть сервер Fika?","Enable Fika hosting?"),
+            if(!info.IsOpen)
+            {
+            bool yes=await Confirm(R("Открыть сервер Fika?","Enable Fika hosting?"),
                R("После перезапуска сервер будет слушать все IPv4-интерфейсы. Подключаться смогут другие устройства, которым доступен сервер. Проверь права доступа.","After restart the server will listen on all IPv4 interfaces. Review network access first.")+
-               "\n\nfika.jsonc · ip / backendIp → 0.0.0.0",R("Открыть","Enable"),null,true))return;
+               "\n\nfika.jsonc · ip / backendIp → 0.0.0.0",R("Открыть","Enable"),null,true);
             if(Locked||IsGameRunning())return;
+            // the question took the place of this panel: whatever the answer, its result is shown here
+            RefreshHostingPanel();
+            ShowModal(HostPanel);
+            if(!yes)return;
+            }
             Hosting.Change(info.ConfigPath,!info.IsOpen);
             RefreshHostingPanel();
             HostOpenedText.Text = Loc.T("hostOpened");

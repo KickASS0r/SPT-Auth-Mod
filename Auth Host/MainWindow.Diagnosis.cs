@@ -38,7 +38,9 @@ public partial class MainWindow
 
     private void UpdateModsButton()
     {
-        ModsButton.Content = Text.T("mods") + (_serverProblems > 0 ? $"  ⚠ {_serverProblems}" : "");
+        int updates = _forge.Updates(AllMods());
+        ModsButton.Content = SptAuth.Services.ForgeView.Label(Text.T("mods") + (_serverProblems > 0 ? $"  ⚠ {_serverProblems}" : ""), updates);
+        ToolTip.SetTip(ModsButton, updates > 0 ? SptAuth.Services.ForgeText.F("Badge", updates) : null);
         ModsDiagnosisTab.Content = Text.T("dgTab") + (_serverProblems > 0 ? $"  ⚠ {_serverProblems}" : "");
     }
 
@@ -258,6 +260,7 @@ public partial class MainWindow
             Notify(Text.T("portTakenTitle"), taken, problem: true);
             return;
         }
+        if (FailTrial("not-ready")) return;
         // the exact reason is already on screen when the server is too old
         var text = _runNotice ?? Text.T("notReady");
         if (_protectionWanted && !text.Contains(Text.T("protectionOff"), StringComparison.Ordinal) && await ProtectionMissing(url))
@@ -294,8 +297,17 @@ public partial class MainWindow
         int port = new Uri(url).Port;
         if (!(PortOwner.Is(port, pid) ?? Diagnosis.IsListening(port))) return;
         _protectionChecked = started;
-        if (!await ProtectionMissing(url)) return;
-        if (_state != State.Running || _modsOff || !_server.Running || _server.StartedAt != started) return;
+        if (!await ProtectionMissing(url))
+        {
+            if (_server.StartedAt == started) _trialWorks ??= DateTime.Now;
+            return;
+        }
+        if (_state != State.Running || _modsOff || !_server.Running || _server.StartedAt != started)
+        {
+            _protectionChecked = default; // a stop that fails leaves the server running: it is asked again then
+            return;
+        }
+        if (FailTrial("protection")) return;
         var text = Text.T("authMissing") + " " + Text.T("protectionOff");
         if (_runNotice == null || !_runNotice.Contains(Text.T("protectionOff"), StringComparison.Ordinal))
         {
@@ -341,6 +353,7 @@ public partial class MainWindow
     {
         if (_modsOff) return;
         _modsOff = true;
+        if (FailTrial("mods-off")) return;
         _ = CheckServerMods();
         if (Protection.Wanted(RuntimeFolder))
         {
@@ -366,6 +379,7 @@ public partial class MainWindow
         {
             if (_startFailed || _state != State.Starting || !_server.Running || _server.StartedAt != started) return;
             _startFailed = true;
+            if (FailTrial("not-ready")) return;
             _ = CheckServerMods();
             Notice(Text.T("dgServerFailed"));
             _server.Kill();

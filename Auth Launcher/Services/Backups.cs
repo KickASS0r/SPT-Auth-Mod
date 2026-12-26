@@ -60,6 +60,12 @@ public sealed class Backups(string runtime)
             throw new InvalidDataException(Loc.Message("Invalid SPT profile"));
         return (id,user);
     }
+    /// <summary>Null when the file is not a readable SPT profile.</summary>
+    static (string Id, string User)? TryInspect(byte[] data)
+    {
+        try { return Inspect(data); }
+        catch (Exception e) when (e is JsonException or InvalidDataException or InvalidOperationException or KeyNotFoundException or ArgumentException) { return null; }
+    }
     public string Save(string id, string user, string reason)
     {
         var data = File.ReadAllBytes(ProfilePath(id));
@@ -119,11 +125,18 @@ public sealed class Backups(string runtime)
         foreach(var other in Directory.EnumerateFiles(Path.GetDirectoryName(target)!,"*.json"))
         {
             if (string.Equals(target,other,StringComparison.OrdinalIgnoreCase)) continue;
-            var identity=Inspect(File.ReadAllBytes(other));
+            // a damaged profile of somebody else must not stand in the way
+            if (TryInspect(File.ReadAllBytes(other)) is not {} identity) continue;
             if (item.User.Equals(identity.User,StringComparison.OrdinalIgnoreCase) || item.Id==identity.Id)
                 throw new InvalidOperationException(Loc.Message("Another profile uses the same login or ID."));
         }
-        if (File.Exists(target)) Save(item.Id,item.User,"restore");
+        if (File.Exists(target))
+        {
+            var current=File.ReadAllBytes(target);
+            if (TryInspect(current)!=null) Save(item.Id,item.User,"restore");
+            // the damaged file is what the backup replaces: keep it as it is, the list of backups does not show it
+            else SafeFile.Write(Path.Combine(Root,item.Id,$"{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}-damaged.json"),current);
+        }
         if (!isOffline()) throw new InvalidOperationException(Loc.Message("The server is running."));
         SafeFile.Write(target,data);
     }

@@ -2,6 +2,7 @@ using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.DI;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Services.Profile;
+using SPTarkov.Server.Core.Servers;
 
 namespace Authenticator;
 
@@ -198,9 +199,9 @@ public sealed class PlayerStateProvider(AuthSettings settings, Sessions sessions
     }
 }
 
-/// <summary>Closes WebSockets whose session reached its maximum age.</summary>
+/// <summary>Closes WebSockets whose session reached its maximum age and ends the access of profiles that were deleted, whatever deleted them.</summary>
 [Injectable(InjectionType.Singleton)]
-public sealed class SocketAgeCheck(AuthSettings settings, Sessions sessions) : IOnUpdate
+public sealed class SocketAgeCheck(AuthSettings settings, Sessions sessions, SaveServer saves) : IOnUpdate
 {
     public Task<bool> OnUpdateAsync(long secondsSinceLastRun, CancellationToken cancellationToken)
     {
@@ -209,6 +210,15 @@ public sealed class SocketAgeCheck(AuthSettings settings, Sessions sessions) : I
             return Task.FromResult(false);
         }
         sessions.CloseAgedSockets();
+        foreach (var id in sessions.Active().Select(s => s.ProfileId).Concat(sessions.ServiceTokens().Select(t => t.ProfileId)).Distinct().ToList())
+        {
+            // a profile the server only failed to read still has its file
+            if (!saves.ProfileExists(new MongoId(id)) && !File.Exists(Path.Combine("user", "profiles", id + ".json")))
+            {
+                sessions.RevokeAll(id);
+                sessions.RevokeServicesOf(id);
+            }
+        }
         return Task.FromResult(true);
     }
 }

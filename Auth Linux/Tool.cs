@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using SptAuth.Host;
+using SptAuth.Services;
 
 namespace SptAuth.Linux;
 
@@ -37,6 +38,7 @@ public static class Tool
         ("network open|local [port]", "Allow other computers, or only this one"),
         ("protect on|off", "Password sign-in for players"),
         ("diagnose", "Which mods loaded, which did not and why"),
+        ("update [check]", "Install a new version of SPT AUTH, or only look for one"),
         ("version", "Version of this tool"),
     ];
 
@@ -48,73 +50,183 @@ public static class Tool
         {
             case "version" or "--version": Console.WriteLine($"SPT AUTH for Linux {Version} (SPT {Line})"); return 0;
             case "check": return Check(rest.Length > 0 ? rest[0] : throw Usage("check <SPT_Runtime>"));
-            case "run": return await new Service().Run();
+            case "run":
+                OwnFiles.Mask();
+                return await new Service().Run();
             case "help" or "--help" or "-h": return await Help();
         }
 
+        Update.Remember();
         var config = Config.Load();
         bool root = IsRoot;
         if (!OperatingSystem.IsWindows() && !root && Environment.UserName != config.User)
             throw new UserError($"Please run it as root: sudo sptauth {string.Join(' ', args)}");
         switch (command)
         {
-            case "start" or "stop" or "restart": return Service(command);
+            case "start" or "stop" or "restart":
+                if (!root) throw new UserError($"Please run it as root: sudo sptauth {command}");
+                using (Update.Lock())
+                {
+                    if (command != "restart") return Service(command);
+                    using var unbroken = new Unbroken();
+                    return Service(command);
+                }
             case "status": return await Status(config);
-            case "logs": return Execute("journalctl", ["-u", Unit, "-n", "100", "-f", "-o", "cat"]);
+            // not "-o cat": that prints entries raw, and a mod can write to the journal past the filter of this program
+            case "logs": return Execute("journalctl", ["-u", Unit, "-n", "100", "-f", "--no-hostname"]);
             case "console" or "attach": return await Attach(config);
             case "schedule": return Schedule(config, rest);
             case "restore": return Restore(config, rest);
             case "import": return Import(config, rest);
+            case "update":
+                if (rest is not ([] or ["check"])) throw Usage("update [check]");
+                if (!root && !OperatingSystem.IsWindows()) throw new UserError("Please run it as root: sudo sptauth update");
+                return await Update.Run(config, rest.Length > 0);
             case "backup":
-                if (await Ask(config, "backup") is { } answer) return Show(answer);
+                // an answer without a word: the service ended before it could say whether there is a backup
+                if (await Ask(config, "backup") is { } answer) return answer.Count > 0 ? Show(answer) : throw new UserError(Stopping);
                 break; // service stopped: done below without it
-            case "backups" or "network" or "protect" or "diagnose" or "offline-restore": break;
+            case "backups" or "network" or "protect" or "diagnose" or "offline-restore" or "offline-update": break;
             default:
                 return Show(await Ask(config, "command " + string.Join(' ', args)) ?? throw NotRunning());
         }
 
+        // a backup without the service must not read files that are just being replaced
+        if (command == "backup" && !root && Update.Running()) throw new UserError(Update.Busy);
+        using var single = command == "backup" && root ? Update.Lock() : null;
         // from here on files of the server are touched: never as root, its folders belong to the service user
         if (root && !OperatingSystem.IsWindows()) return Execute("runuser", ["-u", config.User, "--", Environment.ProcessPath!, .. args]);
+        OwnFiles.Mask();
         switch (command)
         {
             case "backup":
-                Console.WriteLine(Describe(Backup.Create(config.Runtime, config.BackupFolder, BackupContent, Backup.Manual, Version, null, default)));
+                using (ServiceLock(config, "The server is just starting, or its files are being replaced. Please try again."))
+                    Console.WriteLine(Describe(Backup.Create(config.Runtime, config.BackupFolder, BackupContent, Backup.Manual, Version, null, default)));
                 return 0;
             case "backups": return ListBackups(config);
             case "network": return NetworkCommand(config, rest);
             case "protect": return Protect(config, rest);
             case "diagnose": return Diagnose(config);
+            case "offline-update": return Update.Offline(config, rest);
             default: return OfflineRestore(config, rest);
         }
     }
 
     // ---------- helpers ----------
 
+#if SPTAUTH_UPDATE_TEST
+    private static bool IsRoot => true;
+#else
     private static bool IsRoot => Environment.IsPrivilegedProcess;
+#endif
     private static UserError Usage(string text) => new("Usage: sptauth " + text);
+    private const string Stopping = "The service has just ended or is stopping. Please try again.";
     private static UserError NotRunning() => new("The service is not running. Start it with: sudo sptauth start");
 
-    private static int Execute(string file, string[] args)
+    /// <summary>
+    /// For an update: Ctrl+C and a closed terminal reach every program of the session. "systemctl stop" would end while
+    /// systemd goes on stopping the service, so the programs get a session of their own.
+    /// They also write through this program: a terminal that is gone would end the installer at its next line.
+    /// </summary>
+    public static bool Detached { get; set; }
+
+    private static ProcessStartInfo Command(string file, string[] args) =>
+        Detached ? new(FullPath("setsid"), ["--wait", FullPath(file), .. args]) { UseShellExecute = false } : new(FullPath(file), args) { UseShellExecute = false };
+
+#if SPTAUTH_UPDATE_TEST
+    private static readonly string[] SystemFolders = [Environment.GetEnvironmentVariable("SPTAUTH_TEST_PROGRAMS") ?? ""];
+    private const string Suffix = ".exe";
+#else
+    private static readonly string[] SystemFolders = ["/usr/sbin", "/usr/bin", "/sbin", "/bin"];
+    private const string Suffix = "";
+#endif
+
+    /// <summary>Programs of the system only from its own folders: .NET does not look for a bare name the way a shell does.</summary>
+    private static string FullPath(string file) =>
+        Path.IsPathRooted(file) ? file
+            : SystemFolders.Select(folder => Path.Combine(folder, file + Suffix)).FirstOrDefault(File.Exists) ?? throw new UserError($"{file} was not found on this system.");
+
+    public static int Execute(string file, string[] args)
     {
         // Ctrl+C ends the child (journalctl), this process waits for it
         ConsoleCancelEventHandler keep = (_, e) => e.Cancel = true;
         Console.CancelKeyPress += keep;
         try
         {
-            using var process = Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = false })!;
+            var start = Command(file, args);
+            start.RedirectStandardOutput = start.RedirectStandardError = Detached;
+            using var process = Process.Start(start)!;
+            Task[] output = Detached ? [Pass(process.StandardOutput, Console.Out), Pass(process.StandardError, Console.Error)] : [];
             process.WaitForExit();
+            Task.WaitAll(output, TimeSpan.FromSeconds(5));
             return process.ExitCode;
         }
         catch (System.ComponentModel.Win32Exception ex) { throw new UserError($"{file}: {ex.Message}"); }
         finally { Console.CancelKeyPress -= keep; }
+
+        // in pieces, not in lines: a question of the installer has no line end
+        static async Task Pass(StreamReader from, TextWriter to)
+        {
+            var buffer = new char[4096];
+            while (await from.ReadAsync(buffer) is > 0 and var count) to.Write(new string(buffer, 0, count));
+        }
     }
 
-    private static int Service(string verb)
+    public static string Output(string file, string[] args)
     {
-        if (!IsRoot) throw new UserError($"Please run it as root: sudo sptauth {verb}");
+        try
+        {
+            var start = Command(file, args);
+            start.RedirectStandardOutput = true;
+            using var process = Process.Start(start)!;
+            var text = process.StandardOutput.ReadToEnd().Trim();
+            process.WaitForExit();
+            return text;
+        }
+        catch (System.ComponentModel.Win32Exception ex) { throw new UserError($"{file}: {ex.Message}"); }
+    }
+
+    /// <summary>
+    /// The server runs or systemd is about to start it again after a crash ("activating"): it has to be stopped before
+    /// files are replaced, and started afterwards. While it ends it is not known yet which of both follows.
+    /// </summary>
+    public static bool Wanted()
+    {
+        for (int second = 0; ; second++)
+        {
+            var answer = Output("systemctl", ["show", "-p", "ActiveState", "-p", "Job", Unit]).Split('\n', StringSplitOptions.TrimEntries);
+            var state = answer.FirstOrDefault(l => l.StartsWith("ActiveState=", StringComparison.Ordinal))?["ActiveState=".Length..];
+            if (string.IsNullOrEmpty(state)) throw new UserError("systemctl does not say whether the server runs. Nothing was changed.");
+            if (state == "deactivating" && second < 180) { Thread.Sleep(1000); continue; }
+            // a job of a stopped service: it is about to start, for example after the network is there
+            return state is "active" or "activating" or "reloading" or "deactivating" || answer.Any(l => l.StartsWith("Job=", StringComparison.Ordinal) && l is not ("Job=" or "Job=0"));
+        }
+    }
+
+    /// <summary>Only with the lock (<see cref="Update.Lock"/>).</summary>
+    public static int Service(string verb)
+    {
+        if (verb == "restart")
+        {
+            // in two steps, so that a stop without confirmed saving is not lost in the restart
+            int stopped = Service("stop");
+            if (stopped is not (0 or Linux.Service.NotSaved)) return stopped;
+            return Service("start") is not 0 and var failed ? failed : stopped;
+        }
         // "start" after giving up: forget the earlier failures
         if (verb != "stop") Execute("systemctl", ["reset-failed", Unit]);
+        bool active = verb == "stop" && Wanted();
         int code = Execute("systemctl", [verb, Unit]);
+        if (code == 0 && verb == "stop")
+        {
+            if (!active) { Console.WriteLine("The server was not running."); return 0; }
+            // systemctl reports success as soon as the service has ended, whatever happened to the profiles
+            if (Output("systemctl", ["show", "-p", "ExecMainStatus", "--value", Unit]) != "0")
+            {
+                Console.Error.WriteLine("The server is stopped, but it did NOT confirm that the profiles are saved. The newest progress can be missing, \"sptauth logs\" shows the reason.");
+                return Linux.Service.NotSaved;
+            }
+        }
         if (code == 0) Console.WriteLine(verb == "stop" ? "Server saved and stopped." : "Server is starting, \"sptauth console\" shows the output.");
         return code;
     }
@@ -143,7 +255,8 @@ public static class Tool
         await stream.WriteAsync(Encoding.UTF8.GetBytes(request.ReplaceLineEndings(" ") + "\n"));
         using var reader = new StreamReader(stream, new UTF8Encoding(false));
         var lines = new List<string>();
-        while (await reader.ReadLineAsync() is { } line) lines.Add(line);
+        try { while (await reader.ReadLineAsync() is { } line) lines.Add(line); }
+        catch (IOException) { throw new UserError(Stopping); }
         return lines;
     }
 
@@ -181,9 +294,10 @@ public static class Tool
 
     private static async Task<int> Status(Config config)
     {
-        if (await Ask(config, "info") is not { } info)
+        if (await Ask(config, "info") is not { Count: > 0 } info)
         {
-            Console.WriteLine("Service:    stopped");
+            bool stopping = Update.HasSystem && Output("systemctl", ["show", "-p", "ActiveState", Unit]) == "ActiveState=deactivating";
+            Console.WriteLine($"Service:    {(stopping ? "stopping, the server is still saving" : "stopped")}{(Update.Running() ? ", an update is running" : "")}");
             return 3;
         }
         Show(info);
@@ -276,7 +390,7 @@ public static class Tool
         Console.WriteLine($"Last start: {(report.LogTime is { } time ? time.ToString("yyyy-MM-dd HH:mm") : "none")}");
         if (report.Notice != null) Console.WriteLine(report.Notice);
         foreach (var mod in report.Mods.OrderByDescending(m => m.State))
-            Console.WriteLine($"  {(mod.State switch { Health.Ok => "ok", Health.Unknown => "?", Health.Warning => "WARNING", _ => "FAILED" }),-8} {mod.Name} {mod.Version}{(mod.Reason.Length > 0 && mod.State != Health.Ok ? "\n           " + mod.Reason : "")}");
+            Console.WriteLine($"  {(mod.State switch { Health.Ok => "ok", Health.Unknown => "?", Health.Warning => "WARNING", _ => "FAILED" }),-8} {Plain.Line(mod.Name)} {Plain.Line(mod.Version)}{(mod.Reason.Length > 0 && mod.State != Health.Ok ? "\n           " + Plain.Line(mod.Reason) : "")}");
         return report.Problems > 0 ? 1 : 0;
     }
 
@@ -284,18 +398,23 @@ public static class Tool
 
     public static string Describe(BackupInfo info) =>
         Text.F("bakDone", info.File, Backup.FormatSize(info.Size), info.Manifest.Files.Count)
-        + (info.Manifest.Skipped.Count > 0 ? " " + Text.F("bakSkipped", info.Manifest.Skipped.Count) + ": " + string.Join("; ", info.Manifest.Skipped) : "");
+        + (info.Manifest.Skipped.Count > 0 ? " " + Text.F("bakSkipped", info.Manifest.Skipped.Count) + ": " + Plain.Line(string.Join("; ", info.Manifest.Skipped)) : "");
 
     private static int ListBackups(Config config)
     {
         var list = Backup.List(config.BackupFolder);
         if (list.Count == 0) Console.WriteLine($"No backups in {config.BackupFolder}");
         foreach (var b in list)
-            Console.WriteLine($"  {b.Manifest.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  {b.Manifest.Kind,-14}  SPT {b.Manifest.SptVersion}  {Backup.FormatSize(b.Size),8}  {Path.GetFileName(b.File)}");
+            Console.WriteLine($"  {b.Manifest.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}  {Plain.Line(b.Manifest.Kind),-14}  SPT {Plain.Line(b.Manifest.SptVersion)}  {Backup.FormatSize(b.Size),8}  {Plain.Line(Path.GetFileName(b.File))}");
         return 0;
     }
 
-    private static string BackupPath(Config config, string name) => File.Exists(name) ? Path.GetFullPath(name) : Path.Combine(config.BackupFolder, name);
+    /// <summary>A bare name is one from the list of backups; a file of the current folder only when there is none.</summary>
+    private static string BackupPath(Config config, string name)
+    {
+        var listed = Path.Combine(config.BackupFolder, name);
+        return Path.GetFileName(name) == name && File.Exists(listed) || !File.Exists(name) ? listed : Path.GetFullPath(name);
+    }
 
     private static BackupParts Parts(string text) => text.Split(',', StringSplitOptions.RemoveEmptyEntries).Aggregate(BackupParts.None, (all, p) => all | p.Trim().ToLowerInvariant() switch
     {
@@ -317,7 +436,8 @@ public static class Tool
         // server mods and settings of another version can keep the server from starting
         var parts = args.Length == 2 ? args[1] : backup.Manifest.SptVersion == current ? "profiles,mods,settings" : "profiles";
         Parts(parts);
-        if (backup.Manifest.SptVersion != current) Console.WriteLine(Text.F("bakOtherSpt", backup.Manifest.SptVersion, current));
+        if (backup.Manifest.SptVersion != current) Console.WriteLine(Text.F("bakOtherSpt", Plain.Line(backup.Manifest.SptVersion), Plain.Line(current)));
+        Console.WriteLine($"File: {file}");
         Console.WriteLine($"Restore {parts} from {backup.Manifest.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}? They are replaced completely; the current state is backed up first. The server stops for this.");
         if (parts.Contains("mods", StringComparison.Ordinal)) Console.WriteLine("Accounts and passwords return to that day, and so do blocks, invitations, codes and service tokens you have revoked since.");
         return Confirmed(config, file, parts);
@@ -335,50 +455,100 @@ public static class Tool
         var paths = backup.Manifest.Files.Select(f => f.Path).ToList();
         int profiles = paths.Count(p => p.StartsWith(ProfileFolder, StringComparison.Ordinal) && p.EndsWith(".json", StringComparison.Ordinal) && !p[ProfileFolder.Length..].Contains('/'));
         if (profiles == 0) throw new UserError("The backup contains no profiles.");
-        string from = backup.Manifest.SptVersion, to = Backup.SptVersion(config.Runtime);
+        string from = Plain.Line(backup.Manifest.SptVersion), to = Plain.Line(Backup.SptVersion(config.Runtime));
         bool known = System.Version.TryParse(from, out var old) & System.Version.TryParse(to, out var now);
         if (known && old > now) throw new UserError($"The backup is from SPT {from}, this server is {to}. Profiles cannot go back to an older version.");
         bool accounts = Protection.Installed(config.Runtime) && paths.Contains(AccountData + "authenticator.db");
 
+        Console.WriteLine($"File: {file}");
         Console.WriteLine($"Backup of {backup.Manifest.CreatedUtc.ToLocalTime():yyyy-MM-dd HH:mm}, SPT {from}: {profiles} profile(s), {(accounts ? "accounts, passwords and profile history" : "no accounts")}");
         if (from != to) Console.WriteLine($"Note: this server is SPT {to}. Check SPT's release notes whether it accepts profiles of {from}.");
         if (!accounts) Console.WriteLine("Note: players need a new setup code when the password protection is on (sptauth setupcode <name>).");
         var here = Path.Combine(config.Runtime, "user", "mods");
         var missing = paths.Where(p => p.StartsWith(ModFolder, StringComparison.Ordinal) && p[ModFolder.Length..].Contains('/')).Select(p => p[ModFolder.Length..].Split('/')[0])
             .Distinct().Where(m => !Directory.Exists(Path.Combine(here, m))).Order().ToList();
-        if (missing.Count > 0) Console.WriteLine($"Note: these server mods are in the backup but not on this server: {string.Join(", ", missing)}. If profiles contain items of them, install them first.");
+        if (missing.Count > 0) Console.WriteLine($"Note: these server mods are in the backup but not on this server: {Plain.Line(string.Join(", ", missing))}. If profiles contain items of them, install them first.");
         Console.WriteLine("All profiles and accounts on this server are replaced; the current state is backed up first. Mods and settings stay. The server stops for this.");
         if (accounts) Console.WriteLine("Blocks, invitations, codes and service tokens revoked since then are valid again.");
         return Confirmed(config, file, accounts ? "profiles,accounts" : "profiles");
     }
 
-    private static int Confirmed(Config config, string file, string parts)
+    public static bool Yes()
     {
         Console.Write("Type \"yes\" to continue: ");
-        if (Console.ReadLine()?.Trim().ToLowerInvariant() != "yes") { Console.WriteLine("Nothing changed."); return 1; }
-        if (OperatingSystem.IsWindows()) return OfflineRestore(config, [file, parts]);
-        bool active = Execute("systemctl", ["is-active", "--quiet", Unit]) == 0;
-        if (active && Service("stop") != 0) return 1;
-        int code = Execute("runuser", ["-u", config.User, "--", Environment.ProcessPath!, "offline-restore", file, parts]);
-        // a failed restore has put everything back, so the server may start in both cases
-        if (active) Service("start");
-        return code;
+        if (Console.ReadLine()?.Trim().ToLowerInvariant() == "yes") return true;
+        Console.WriteLine("Nothing changed.");
+        return false;
     }
+
+    private static int Confirmed(Config config, string file, string parts)
+    {
+        if (!Yes()) return 1;
+        if (!Update.HasSystem) return OfflineRestore(config, [file, parts]);
+        using var single = Update.Lock();
+        using var unbroken = new Unbroken();
+        bool active = Wanted();
+        try
+        {
+            // what was not saved is gone in both cases; the backup before the restore holds the state on the disk
+            if (active && Service("stop") is not (0 or Linux.Service.NotSaved))
+            {
+                Console.Error.WriteLine("The server could not be stopped, nothing was changed.");
+                return 1;
+            }
+            return Execute("runuser", ["-u", config.User, "--", Environment.ProcessPath!, "offline-restore", file, parts]);
+        }
+        // a failed restore has put everything back, so the server may start in both cases
+        finally { if (active) Service("start"); }
+    }
+
+    /// <summary>After the service got another user, for example because the SPT folder moved.</summary>
+    public static string NotMine(Config config) =>
+        $"{config.StateFolder} does not belong to the user {Environment.UserName}. Run \"sudo bash install-linux.sh\" in the SPT folder again, it sets the rights.";
+
+    /// <summary>The lock of the service: nobody may write profiles or start the server meanwhile.</summary>
+    /// <param name="wait">A backup that was already running may take a while; the caller has stopped the service itself.</param>
+    public static FileStream ServiceLock(Config config, string busy = "Stop the server first.", bool wait = false)
+    {
+        Directory.CreateDirectory(config.StateFolder);
+        for (int second = 0; ; second++)
+        {
+            try { return new FileStream(Path.Combine(config.StateFolder, "service.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) when (wait && second < LockSeconds)
+            {
+                if (second == 0) Console.WriteLine("Waiting for a running backup ...");
+                Thread.Sleep(1000);
+            }
+            catch (IOException) { throw new UserError(busy); }
+            catch (UnauthorizedAccessException) { throw new UserError(NotMine(config)); }
+        }
+    }
+
+#if SPTAUTH_UPDATE_TEST
+    private const int LockSeconds = 5;
+#else
+    private const int LockSeconds = 300;
+#endif
 
     private static int OfflineRestore(Config config, string[] args)
     {
         if (args.Length != 2) throw Usage("restore <file> [profiles,mods,settings]");
-        // the lock of the service: nobody may write the profiles meanwhile
-        Directory.CreateDirectory(config.StateFolder);
-        FileStream single;
-        try { single = new FileStream(Path.Combine(config.StateFolder, "service.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-        catch (IOException) { throw new UserError("Stop the server first."); }
-        using var _ = single;
+        using var single = ServiceLock(config, wait: true);
         var backup = Backup.Read(args[0]) ?? throw new UserError($"{args[0]} is not a complete SPT AUTH backup or cannot be read by the user {config.User}.");
-        var safety = Backup.Create(config.Runtime, config.BackupFolder, BackupContent, Backup.BeforeRestore, Version, null, default);
-        if (safety.Manifest.Skipped.Count > 0) throw new UserError(Text.F("bakRestoreFailed", Text.F("bakSafetyIncomplete", string.Join("; ", safety.Manifest.Skipped))));
-        try { Backup.Restore(backup, config.Runtime, Parts(args[1]), null); }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { throw new UserError(Text.F("bakRestoreFailed", ex.Message)); }
+        BackupInfo safety;
+        try
+        {
+            // first what an earlier restore left behind, so that the safety copy holds the real state
+            if (Backup.Recover(config.Runtime)) Console.WriteLine("An interrupted restore was cleaned up first.");
+            safety = Backup.Create(config.Runtime, config.BackupFolder, BackupContent, Backup.BeforeRestore, Version, null, default);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { throw new UserError(Text.F("bakRestoreFailed", Plain.Line(ex.Message))); }
+        if (safety.Manifest.Skipped.Count > 0) throw new UserError(Text.F("bakRestoreFailed", Text.F("bakSafetyIncomplete", Plain.Line(string.Join("; ", safety.Manifest.Skipped)))));
+        List<string> kept;
+        try { kept = Backup.Restore(backup, config.Runtime, Parts(args[1]), System.Version.Parse(Version), null); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { throw new UserError(Text.F("bakRestoreFailed", Plain.Line(ex.Message))); }
+        if (Backup.LeavesOutGame(backup, config.Runtime, Parts(args[1]))) Console.WriteLine("BepInEx of the backup was left out: this server has no such folder.");
+        if (kept.Count > 0) Console.WriteLine($"{string.Join(", ", kept)}: the installed version stays, with the settings and accounts of the backup.");
         Console.WriteLine(Text.F("bakRestored", backup.Manifest.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), safety.File));
         return 0;
     }
